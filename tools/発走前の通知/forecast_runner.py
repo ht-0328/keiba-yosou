@@ -26,11 +26,14 @@ class ForecastRunner:
     買い目の記録・まとめも書き直す。forecast.py の出力（表と進み具合）は ``reports/発走前の通知/logs/<開催日>.log`` に足す。
     ``program`` を渡すと、forecast.py の代わりにそのプログラム（``uv run --project <project>`` の後ろ）を ``run`` で動かせる
     （地方の ``LocalForecastRunner`` が使う）。``log_name`` は記録のファイル名の頭（地方は「地方-」）。
+    ``facts_cache`` を渡すと、朝と発走前の forecast.py に ``--facts-cache`` で渡す（事実表の写しの置き場所。朝の全レースの予想が写しを作り、
+    発走前の1レースは写しから事実表を用意するので、事実表を全部作り直さずに済む）。
     """
 
     def __init__(self, *, project: Path = PROJECT, script: Path = FORECAST_SCRIPT, log_folder: Path = LOG_FOLDER,
                  log: Callable[[str], None] = _stderr, run: Callable[..., subprocess.CompletedProcess] = subprocess.run, uv: str | None = None,
-                 now: Callable[[], datetime] = datetime.now, program: Sequence[str] | None = None, log_name: str = "") -> None:
+                 now: Callable[[], datetime] = datetime.now, program: Sequence[str] | None = None, log_name: str = "",
+                 facts_cache: Path | None = None) -> None:
         self._project = project
         self._program = tuple(program) if program else ("python", str(script))
         self._log_name = log_name
@@ -39,12 +42,13 @@ class ForecastRunner:
         self._run_process = run
         self._uv = uv
         self._now = now
+        self._facts_cache = ["--facts-cache", str(facts_cache)] if facts_cache is not None else []
 
     def run_day(self, day: str) -> None:
-        self.run(["--date", day, "--skip-saved"], f"{day} の全レースの予想", day)
+        self.run(["--date", day, "--skip-saved", *self._facts_cache], f"{day} の全レースの予想", day)
 
     def run_race(self, rid: str, day: str) -> None:
-        self.run([rid, "--no-review"], f"{rid} の予想", day)
+        self.run([rid, "--no-review", *self._facts_cache], f"{rid} の予想", day)
 
     def log_path(self, day: str) -> Path:
         return self._log_folder / f"{self._log_name}{day}.log"

@@ -27,6 +27,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date
 
 import duckdb
 
@@ -256,15 +257,20 @@ class EntryScope:
             raise ValueError(f"馬場状態コードは {', '.join(codes.TRACK_CONDITION)} のどれかです: {self.condition_code}")
 
 
-def _row_scope(entry: EntryScope | None, source: FactsSource, rows: EntryRows) -> tuple[str, str, str]:
+def _row_scope(entry: EntryScope | None, source: FactsSource, rows: EntryRows,
+               since: str | None = None) -> tuple[str, str, str]:
     """レースの行・出走の行・血統の表から読む行の条件。既定は ``source`` の競馬場の確定成績だけ（血統は全部）。
 
     ``entry`` があれば、そのレースの行（確定前でもよい）を足し、出走の行はそのレースの出走馬の行だけに絞る。
     確定前のレースは、いちばん新しいデータ区分の行だけを使う（出走馬名表にだけ居て出馬表で消えた馬を拾わない）。
+    ``since``（``YYYY-MM-DD``）があれば、出走の行と血統を、その日から後に確定成績のある馬の行だけに絞る（``recent_facts_sql`` が使う）。
     ``rows`` は出走の行を読む関係（既定は ``se``）。rid は検証済みの16桁の数字なので、そのまま SQL に埋める。
     """
     venues = source.venue_filter()
     final = f"{venues} AND {keys.final_only()}"
+    if since is not None:
+        horses = f"(SELECT {keys.q(keys.HORSE_KEY)} FROM {rows.runner} WHERE {final} AND {keys.race_date_expr()} >= '{since}')"
+        return final, f"{final} AND {keys.q(keys.HORSE_KEY)} IN {horses}", f"{keys.q(keys.HORSE_KEY)} IN {horses}"
     if entry is None:
         return final, final, "TRUE"
     this_race = f"{keys.rid_expr()} = '{entry.rid}'"
@@ -292,18 +298,19 @@ def _condition_code_sql(entry: EntryScope | None) -> str:
 
 
 def facts_sql(con: duckdb.DuckDBPyConnection, entry: EntryScope | None = None,
-              source: FactsSource | None = None, rows: EntryRows | None = None) -> str:
+              source: FactsSource | None = None, rows: EntryRows | None = None, since: str | None = None) -> str:
     """事実表を作る SQL。列の意味は ``FACT_COLUMNS``。
 
     ``entry`` を渡すと、確定成績に加えてそのレースの行も読み、そのレースの出走馬の行だけに絞る
     （``build_entry_facts`` が使う。そのレース以外の行はレース単位の列が正しくないので使わない）。
+    ``since`` を渡すと、その日から後に確定成績のある馬の行だけに絞る（``recent_facts_sql`` が使う。その日より前の行は使わない）。
     ``source`` は元データの決めごと（中央か地方か）。省略すると元DB の表から見分ける（``detect_source``）。
     ``rows`` はレースの行と出走の行を読む関係（省略すると ``ra``・``se``。特別登録の予想が登録馬の行を渡す）。
     """
     source = source or detect_source(con)
     rows = rows or EntryRows()
     rid = keys.rid_expr()
-    race_rows, runner_rows, pedigree_rows = _row_scope(entry, source, rows)
+    race_rows, runner_rows, pedigree_rows = _row_scope(entry, source, rows, since)
     not_ran = keys.sql_list(keys.NOT_RAN_CODES)
     no_place = keys.sql_list(keys.OUT_OF_RACE_CODES)
     win_table = optional_relation(con, "hr__単勝払戻", _PAYOUT_COLUMNS)
@@ -580,6 +587,17 @@ def facts_sql(con: duckdb.DuckDBPyConnection, entry: EntryScope | None = None,
            CASE WHEN prev_venue IS NULL THEN '前走なし' WHEN prev_venue = venue THEN '同じ' ELSE '別' END AS venue_change
     FROM complete
     """
+
+
+def recent_facts_sql(con: duckdb.DuckDBPyConnection, since: str, source: FactsSource | None = None) -> str:
+    """事実表のうち、``since``（``YYYY-MM-DD``）から後の行だけを作る SQL。全部の事実表のその行と同じ値になる。
+
+    その日から後に走った馬の行だけで窓を作るので、全部の事実表を作るより速い（地方の1日ぶんで約2秒。全部は約70秒）。
+    その日から後のレースは出走馬が全部そろうので、レース単位の列（頭数・逃げ候補の数・持ち時計の順位）も全部の事実表と同じになる。
+    前の日までの行は、作っておいた写しを使う（``共通.facts_cache``）。
+    """
+    day = date.fromisoformat(since).isoformat()
+    return f"SELECT * FROM ({facts_sql(con, source=source, since=day)}) WHERE race_date >= '{day}'"
 
 
 def facts_ready(con: duckdb.DuckDBPyConnection, name: str = FACTS_TABLE) -> bool:

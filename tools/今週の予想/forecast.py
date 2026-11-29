@@ -28,6 +28,8 @@ reports/近走と適性からWIN5の買い目を決める/記録/<開催日>.jso
 plan.json と表1に書き、まとめに WIN5 の節を足す。予想の前には、終わったレースの回顧（レースの回顧・馬の回顧ノート）を自動で書き足し、
 買い目の記録に払戻を入れる（tools/回顧/review.py と同じ。--no-review で飛ばす）。
 1レースに数十秒かかる（はじめの1レースは、事実表とスピード指数を作るので数分）。
+--facts-cache <置き場所> を渡すと、事実表を全部作る代わりに、その置き場所の写し（前の日まで）＋その日から後の行で作る（共通.facts_cache。
+写しが無いか古ければ全部作って写しを書く）。予想の中身は変わらず、速くなるだけ（発走前の通知が渡す）。
 """
 
 from __future__ import annotations
@@ -40,6 +42,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parents[0])]
 
 from 共通 import card, cli, db, race  # noqa: E402
+from 共通.facts_cache import FactsCache  # noqa: E402
 from 共通.render import Table  # noqa: E402
 
 from yosou.review import DEFAULT_REVIEW_DB, ReviewStore, ReviewWorkflow, names as review_names  # noqa: E402
@@ -75,6 +78,7 @@ def main(args) -> None:
     forecaster = RaceForecaster(args.models, args.favorite_models, review_store=review, high_payout_models=args.high_payout_models)
     tables: list[Table] = []
     with db.open_db(args.db) as con:
+        _prepare_facts(con, args)
         if not args.no_review:
             _update_review(con, review, store)
         race_ids = _race_ids(con, args)
@@ -105,6 +109,14 @@ def main(args) -> None:
     _write_summaries(store, race_ids)
     cli.emit(tables, args)
     print(f"\n保存先: {args.out_dir}", file=sys.stderr)
+
+
+def _prepare_facts(con, args) -> None:
+    """``--facts-cache`` があれば、事実表を写しから用意して、何をしたかを出す。写しに入れるのは、rid の日か --date の日（無ければ今日）より前の行。"""
+    if args.facts_cache is None:
+        return
+    day = f"{args.rid[:4]}-{args.rid[4:6]}-{args.rid[6:8]}" if args.rid else (args.date or date.today().isoformat())
+    print(FactsCache(args.facts_cache).prepare(con, db.resolve_db(args.db), day), file=sys.stderr, flush=True)
 
 
 def _update_review(con, review: ReviewStore, store: ForecastStore) -> None:
@@ -212,6 +224,7 @@ def build_parser():
     parser.add_argument("--out-dir", type=Path, default=DEFAULT_FOLDER, help="結果を書く場所（既定: reports/今週の予想）")
     parser.add_argument("--review-db", type=Path, default=DEFAULT_REVIEW_DB, help="回顧の DuckDB の場所（既定: reports/回顧/review.duckdb）")
     parser.add_argument("--no-review", action="store_true", help="予想の前に、終わったレースの回顧を書き足さない")
+    parser.add_argument("--facts-cache", type=Path, default=None, help="事実表の写しの置き場所（省略すると事実表を全部作る）")
     parser.add_argument("--no-plan", action="store_true", help="予想のあとに、買うレースの計画を決めない")
     parser.add_argument("--plan-only", action="store_true", help="予想はせず、保存してある予想から買うレースの計画だけを決め直す")
     return parser
