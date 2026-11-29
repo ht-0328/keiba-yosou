@@ -20,7 +20,7 @@ from 発走前の通知.banei_race_message import BaneiRaceMessage
 from 発走前の通知.database_snapshot import DatabaseSnapshot
 from 発走前の通知.day_notifier_protocols import Fetcher, Message, Runner, SavedAt, Schedule, Win5
 from 発走前の通知.figure_cache_copy import FigureCacheCopy
-from 発走前の通知.folders import WIN5_LOG_NAME, WIN5_PROGRAM
+from 発走前の通知.folders import FACTS_CACHE_FOLDER, WIN5_LOG_NAME, WIN5_PROGRAM
 from 発走前の通知.forecast_runner import ForecastRunner
 from 発走前の通知.local_forecast_runner import LocalForecastRunner
 from 発走前の通知.local_forecast_store import LocalForecastStore
@@ -52,13 +52,13 @@ class NotifierParts:
 
     @classmethod
     def jra(cls) -> NotifierParts:
-        """中央: 今週の出馬表のレース一覧、jvstore、forecast.py、馬場の傾向と印と実際に買う買い目の文と表の画像（と全頭の予想根拠）、
+        """中央: 今週の出馬表のレース一覧、jvstore、forecast.py（事実表の写しを使う）、馬場の傾向と印と実際に買う買い目の文と表の画像（と全頭の予想根拠）、
         今週の予想の保存。WIN5 の段（``Win5Job``。元DB の写しで WIN5 の予想を裏で動かす）も付ける。"""
         store = ForecastStore()
         schedule = RaceSchedule()
         message = RaceMessage(store, schedule=schedule, tendencies=TrackTendencies(default=db.JRA), styles=RaceStyles())
         fetcher = StoreFetcher()
-        return cls(schedule=schedule, fetcher=fetcher, runner=ForecastRunner(), message=message, store=store,
+        return cls(schedule=schedule, fetcher=fetcher, runner=ForecastRunner(facts_cache=FACTS_CACHE_FOLDER), message=message, store=store,
                    win5=cls.win5_job(store, fetcher))
 
     @staticmethod
@@ -72,7 +72,7 @@ class NotifierParts:
 
     @classmethod
     def local(cls) -> NotifierParts:
-        """地方: 地方の元DB のレース一覧、nvstore、地方の予想（predict と荒れ具合）、馬場の傾向と印と印の買い目の文と表の画像、予想の JSON の保存。
+        """地方: 地方の元DB のレース一覧、nvstore、地方の予想（predict と荒れ具合。朝に事実表の写しを作り、予想はそれを使う）、馬場の傾向と印と印の買い目の文と表の画像、予想の JSON の保存。
         印の買い目の係数（reports/地方の推奨買目/係数.json）が無ければここで止まる。発走前に、そのレースの時系列オッズ（直前の買い目の材料）も取る。
         ばんえい（帯広）のレースも同じ一覧に入れ、予想・文・保存先だけを道具「ばんえいの予想」のものに振り分ける（取り込みは地方と同じ nvstore）。"""
         store = LocalForecastStore()
@@ -81,5 +81,5 @@ class NotifierParts:
         message = LocalRaceMessage(store, schedule, mark_bets=LocalMarkBets(),
                                    tendencies=TrackTendencies(default=db.LOCAL), styles=RaceStyles.local())
         return cls(schedule=schedule, fetcher=StoreFetcher.local(history=store.odds_history_path),
-                   runner=VenueRoutedRunner(LocalForecastRunner(store=store), BaneiForecastRunner(store=banei_store)),
+                   runner=VenueRoutedRunner(LocalForecastRunner(store=store, facts_cache=FACTS_CACHE_FOLDER), BaneiForecastRunner(store=banei_store)),
                    message=VenueRoutedMessage(message, BaneiRaceMessage(banei_store)), store=VenueRoutedStore(store, banei_store))

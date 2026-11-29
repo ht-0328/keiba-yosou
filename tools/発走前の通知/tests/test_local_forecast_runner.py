@@ -65,3 +65,20 @@ def test_朝の全レースの予想は何もしない(tmp_path: Path) -> None:
     LocalForecastRunner(store=LocalForecastStore(tmp_path), process=process, log=logs.append).run_day("2026-11-05")
     assert process.calls == []
     assert logs and "地方" in logs[0]
+
+
+def test_写しの置き場所を渡すと_朝に写しを作り_予想にも渡す(tmp_path: Path) -> None:
+    process, warm = _Process(), _Process()
+    cache = tmp_path / "写し"
+    runner = LocalForecastRunner(store=LocalForecastStore(tmp_path), process=process, log=lambda _: None, facts_cache=cache, warm=warm)
+    runner.run_day("2026-11-05")
+    runner.run_race(RID, "2026-11-05")
+    assert warm.calls == [["--local", "--day", "2026-11-05", "--facts-cache", str(cache)]]
+    assert process.calls[0][:2] == ["--facts-cache", str(cache)] and "predict" in process.calls[0]
+
+
+def test_写しを作れなくても朝の準備は止めない(tmp_path: Path) -> None:
+    warm = _Process(fail_first="BlockingIOError: DB を別の画面で使用中です")
+    logs: list[str] = []
+    LocalForecastRunner(store=LocalForecastStore(tmp_path), process=_Process(), log=logs.append, facts_cache=tmp_path, warm=warm).run_day("2026-11-05")
+    assert len(warm.calls) == 1 and any("写しを作れませんでした" in line for line in logs)

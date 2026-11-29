@@ -28,6 +28,11 @@ LOCAL_STORE_DB = "nvdata.duckdb"
 LOCAL_FOLDER = DEFAULT_FOLDER / "地方"
 #: 地方の予想の入口（予想モデルの predict と荒れ具合の予想を同じ接続で出す。別プロセスで動かす）。
 LOCAL_PREDICT_SCRIPT = PROJECT / "tools" / "発走前の通知" / "local_predict.py"
+#: 事実表の写し（前の日までの事実表。``<元DB のファイル名の幹>-<開催日>.parquet``）の置き場所。予想のプロセスが ``--facts-cache`` で受け取る
+#: （部品 ``共通.facts_cache``。レースごとの予想で事実表を全部作り直さないため）。
+FACTS_CACHE_FOLDER = DEFAULT_FOLDER / "事実表の写し"
+#: 地方の朝の準備で事実表の写しを作る入口（別プロセスで動かす）。
+FACTS_WARM_SCRIPT = PROJECT / "tools" / "発走前の通知" / "warm_facts.py"
 #: 地方の記録のファイル名の頭（中央の記録と分ける）。
 LOCAL_LOG_NAME = "地方-"
 #: WIN5 の予想（予想「近走と適性からWIN5の買い目を決める」の predict。予算と線は予想のパッケージの formation/buying_defaults.py の既定）。
