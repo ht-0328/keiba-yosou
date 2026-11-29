@@ -67,29 +67,31 @@ def test_AIが見送るレースは数えず_ロジックで見送ったレー�
 def test_表は結果の届いたレースだけを合計し_届いていないレースは結果待ち() -> None:
     done, waiting = RaceResult(_forecast(), FINISHES, _Payouts(), SLOW), RaceResult(_forecast(), [], _Payouts(known=False), {})
     races, totals = DayTables().build(date(2026, 11, 28), [(_forecast(), done), (_forecast(), waiting)])
-    # 最後の3列は高配当の買い目と公開ルールの2段。どれもこの予想には入っていないので「買わない」
-    assert races.rows[0][3:] == ["1着 5◎・2着 7○・3着 9－", "1着", "1,600円 → 4,200円（うち 100円は払戻を読めない券種）", "5,000円 → 20,000円", "見送り（展開）",
+    # ◎ の次の列は推奨買目、最後の3列は高配当の買い目と公開ルールの2段。どれもこの予想には入っていないので「買わない」
+    assert races.rows[0][3:] == ["1着 5◎・2着 7○・3着 9－", "1着", "買わない", "1,600円 → 4,200円（うち 100円は払戻を読めない券種）", "5,000円 → 20,000円", "見送り（展開）",
                                  "買わない", "買わない", "買わない"]
     assert races.rows[1][3] == WAITING and len(races.rows[1]) == len(races.columns)
-    assert totals.rows[:5] == [["実際に買う買い目", 1, 1, "1,600円", "4,200円", "262.5%", "+2,600円"],
+    assert totals.rows[:6] == [["推奨買目", 0, 0, "0円", "0円", "-", "+0円"],
+                               ["実際に買う買い目", 1, 1, "1,600円", "4,200円", "262.5%", "+2,600円"],
                                ["印の買い目（AI だけ）", 1, 1, "5,000円", "20,000円", "400.0%", "+15,000円"],
                                ["印の買い目（AI＋ロジック）", 0, 0, "0円", "0円", "-", "+0円"],
                                ["公開ルール（全レース）", 0, 0, "0円", "0円", "-", "+0円"],
                                ["公開ルール（勝負）", 0, 0, "0円", "0円", "-", "+0円"]]
     # 高配当の買い目の行は、今の対象の券種ごとと合計。どのレースも買っていないので 0
-    assert [row[0] for row in totals.rows[5:]] == [f"高配当の買い目（{ticket_type.label}）" for ticket_type in HIGH_PAYOUT_TICKET_TYPES] + [HIGH_PAYOUT_TOTAL]
-    assert all(row[1:] == [0, 0, "0円", "0円", "-", "+0円"] for row in totals.rows[5:])
+    assert [row[0] for row in totals.rows[6:]] == [f"高配当の買い目（{ticket_type.label}）" for ticket_type in HIGH_PAYOUT_TICKET_TYPES] + [HIGH_PAYOUT_TOTAL]
+    assert all(row[1:] == [0, 0, "0円", "0円", "-", "+0円"] for row in totals.rows[6:])
     assert "結果の届いたレース 1／予想のあるレース 2" in totals.note
 
 
 def _with_high_payout() -> dict:
-    """高配当の買い目が、馬連 5-7・3-5 とワイド 5-9・外した 3連単 1点の予想（当日。決まりは期待値 1.05 以上）。"""
+    """高配当の買い目が、馬連 5-7・3-5 とワイド 5-9・5-7・外した 3連単 1点の予想（当日。決まりは期待値 1.05 以上）。"""
     forecast = _forecast()
     forecast["high_payout"] = {"ready": True, "value_line": 1.05, "max_points": None, "high_lines": {"ワイド": 10.0, "馬連": 30.0}}
     forecast["tickets"] += [
         {"rule": "馬連（高配当）", "ticket_type": "馬連", "combo": "0507", "label": "5-7", "value": 1.2, "odds": 40.0, "dropped": ""},
         {"rule": "馬連（高配当）", "ticket_type": "馬連", "combo": "0305", "label": "3-5", "value": 1.1, "odds": 55.0, "dropped": ""},
         {"rule": "ワイド（高配当）", "ticket_type": "ワイド", "combo": "0509", "label": "5-9", "value": 1.3, "odds": 12.0, "dropped": ""},
+        {"rule": "ワイド（高配当）", "ticket_type": "ワイド", "combo": "0507", "label": "5-7", "value": 1.2, "odds": 11.0, "dropped": ""},
         {"rule": "3連単（高配当）", "ticket_type": "3連単", "combo": "050709", "label": "5→7→9", "value": 1.4, "odds": None, "dropped": "オッズ無し"},
     ]
     return forecast
@@ -97,23 +99,23 @@ def _with_high_payout() -> dict:
 
 def test_高配当の買い目は1点100円で精算し_レースごとの列と券種ごとの行と合計の行に出す() -> None:
     result = RaceResult(_with_high_payout(), FINISHES, _Payouts(), {})
-    # 馬連 2点（5-7 は 1,000円の払戻）・ワイド 1点（外れ）。外した 3連単は買わない
-    assert (result.high_payout().stake, result.high_payout().back) == (300, 1000)
+    # 馬連 2点（5-7 は 1,000円の払戻）・ワイド 2点（外れ）。外した 3連単は買わない
+    assert (result.high_payout().stake, result.high_payout().back) == (400, 1000)
     assert (result.high_payout_of("馬連").stake, result.high_payout_of("馬連").back) == (200, 1000)
-    assert (result.high_payout_of("ワイド").stake, result.high_payout_of("ワイド").back) == (100, 0)
+    assert (result.high_payout_of("ワイド").stake, result.high_payout_of("ワイド").back) == (200, 0)
     assert result.high_payout_of("3連単").stake == 0
     # 印の買い目（単勝 ◎）の精算は、高配当の買い目を足しても変わらない
     assert (result.marks().stake, result.marks().back) == (5000, 20000)
     plain = RaceResult(_forecast(), FINISHES, _Payouts(), {})
     races, totals = DayTables().build(date(2026, 11, 28), [(_with_high_payout(), result), (_forecast(), plain)])
     assert races.columns[-3] == "高配当の買い目"
-    assert [row[-3] for row in races.rows] == ["300円 → 1,000円", "買わない"]
+    assert [row[-3] for row in races.rows] == ["400円 → 1,000円", "買わない"]
     by_name = {row[0]: row[1:] for row in totals.rows}
     assert by_name["高配当の買い目（馬連）"] == [1, 1, "200円", "1,000円", "500.0%", "+800円"]
-    assert by_name["高配当の買い目（ワイド）"] == [1, 0, "100円", "0円", "0.0%", "-100円"]
+    assert by_name["高配当の買い目（ワイド）"] == [1, 0, "200円", "0円", "0.0%", "-200円"]
     assert by_name["高配当の買い目（3連複）"] == [0, 0, "0円", "0円", "-", "+0円"]
     assert "高配当の買い目（3連単）" not in by_name   # 対象でない券種は、その日に買った点が無ければ行を出さない
-    assert by_name[HIGH_PAYOUT_TOTAL] == [1, 1, "300円", "1,000円", "333.3%", "+700円"]
+    assert by_name[HIGH_PAYOUT_TOTAL] == [1, 1, "400円", "1,000円", "250.0%", "+600円"]
     assert "高配当の買い目は 1点 100円" in totals.note
 
 
@@ -170,3 +172,14 @@ def test_公開ルールは全レースの単勝と勝負の単勝と馬単を10
     by_name = {row[0]: row[1:] for row in totals.rows}
     assert by_name["公開ルール（全レース）"] == [2, 1, "200円", "400円", "200.0%", "+200円"]
     assert by_name["公開ルール（勝負）"] == [1, 1, "400円", "2,200円", "550.0%", "+1,800円"]
+
+
+def test_推奨買目は高配当のワイドのうち本命と印の馬の組だけを100円ずつ精算し_列と合計の行に出す() -> None:
+    result = RaceResult(_with_high_payout(), FINISHES, _Payouts(known=True), {})
+    # ワイド 5-9 は相手の 9 が無印なので買わない。5-7（○）だけ 100円（払戻の表に無いので外れの扱い）
+    assert (result.recommended().stake, result.recommended().back) == (100, 0)
+    assert RaceResult(_forecast(), FINISHES, _Payouts(), {}).recommended().stake == 0
+    races, totals = DayTables().build(date(2026, 11, 28), [(_with_high_payout(), result)])
+    assert races.columns[5] == "推奨買目" and races.rows[0][5] == "100円 → 0円"
+    assert totals.rows[0] == ["推奨買目", 1, 0, "100円", "0円", "0.0%", "-100円"]
+    assert "推奨買目は高配当のワイドのうち ◎ と印の馬の組を 1点 100円" in totals.note

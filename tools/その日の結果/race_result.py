@@ -10,6 +10,7 @@ from 今週の予想.high_payout_summary import HighPayoutSummary
 from 今週の予想.logic_forecast import LogicForecast
 from 今週の予想.mark_return import MarkReturn
 from 今週の予想.public_rule import PublicRule
+from 今週の予想.recommended_wide import RecommendedWide
 
 from その日の結果.day_payouts import DayPayouts
 
@@ -43,6 +44,7 @@ class RaceResult:
       予想に高配当の買い目が無ければ（前の版の予想・当日でない予想・買う点の無いレース）買わない。
     - ``public_all``・``public_shobu``: 的中実績の公開ルール（``PublicRule``）の全レースの段（直した ◎ の単勝 100円）と、勝負の段
       （直した ◎ の期待値が線以上のレースの、単勝と馬単 ◎→相手3頭を各 100円）の精算。
+    - ``recommended``: 推奨買目（``RecommendedWide``。高配当のワイドのうち ◎ と印の馬の組を各 100円）の精算。
     - ``danger_won``・``logic_danger_won``: 消が1着になったか（AI だけの予想と、消のロジックで取り消した馬を除いた AI＋ロジック予想）。
     """
 
@@ -99,6 +101,9 @@ class RaceResult:
 
     def public_shobu(self) -> Settled:
         return self._settle(PublicRule.of(self._forecast).stakes_shobu())
+
+    def recommended(self) -> Settled:
+        return self._settle(RecommendedWide.of(self._forecast).stakes())
 
     def logic_skip(self) -> str:
         """AI は買い、AI＋ロジック予想は見送ったレースなら、当たったロジックの名前（展開・クラス）。そうでなければ空。"""
