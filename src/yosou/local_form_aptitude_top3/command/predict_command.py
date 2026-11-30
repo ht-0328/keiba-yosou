@@ -11,7 +11,7 @@ from 共通 import db, race
 from 共通.render import Table
 
 from yosou.shared.command import CommonArguments, PredictionTable
-from yosou.shared.dataset import OddsInput, OddsResolver
+from yosou.shared.dataset import OddsInput, OddsResolver, PoolAvailability, PoolOddsUnused
 from yosou.shared.feature import PredictionTiming
 from yosou.shared.feature.group import WIN_ODDS
 from yosou.shared.feature.odds import TOP3_RATE
@@ -73,6 +73,16 @@ class PredictCommand:
     def prediction(self, con: duckdb.DuckDBPyConnection, args: argparse.Namespace) -> pd.DataFrame:
         """開いてある接続で予測した、丸める前の全頭の表（``PredictionWorkflow.run`` の列）。確率をそのまま材料にする道具
         （道具「地方の直前の買い目」）が使う。"""
+        return self._predicted(con, args, PoolAvailability())
+
+    def pool_free_prediction(self, con: duckdb.DuckDBPyConnection, args: argparse.Namespace) -> pd.DataFrame:
+        """``prediction`` と同じ表を、券種のオッズを取り込んだレースでも N を使わないモデル（``券種オッズなし``）で出す。
+        券種のオッズを消した元DB の写しで作った予測（道具「地方の直前の買い目」の学習用の表）と、同じ作りの確率になる。"""
+        return self._predicted(con, args, PoolOddsUnused())
+
+    def _predicted(self, con: duckdb.DuckDBPyConnection, args: argparse.Namespace, pools: PoolAvailability) -> pd.DataFrame:
+        """予測の流れを組み立てて1レースを予測する。``pools`` は、券種のオッズが無いかの確かめ方
+        （N を使うモデルと使わないモデルのどちらで予測するかが決まる）。"""
         race_id = self._race_id(args, con)
         extras = self._extras(con, args)
         workflow = PredictionWorkflow(
@@ -81,7 +91,7 @@ class PredictCommand:
             pool_free=SegmentedPrediction(ModelSegments(), args.models / POOL_FREE_FOLDER),
             win_predictor=SegmentedPrediction(ModelSegments(), args.models / WIN_FOLDER),
             win_pool_free=SegmentedPrediction(ModelSegments(), args.models / POOL_FREE_FOLDER / WIN_FOLDER),
-            extras=extras, win_extras=extras,
+            extras=extras, win_extras=extras, pools=pools,
         )
         return workflow.run(race_id, args.timing, self._given_odds(args))
 

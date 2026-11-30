@@ -32,6 +32,7 @@
 | ``OddsResolver`` | 予測に使う単勝オッズを決める（渡されたオッズ → 締め切り前のオッズ → 元DB のオッズ）。オッズを使う予想が使う |
 | ``RunnerSelector`` | 入れる行を選ぶ（障害・取消を除く、学習データの始まり以降）。出走した全頭を入れる予想（中央・地方の近走と適性）が使う |
 | ``PoolAvailability`` | 予測するレースの券種のオッズがあるかを確かめる |
+| ``PoolOddsUnused`` | 券種のオッズがあっても無いものとして扱う（``PoolAvailability`` の代わりに渡すと、当日の予測がいつも N を使わないモデルになる） |
 | ``PoolFreeData`` | 学習データ・予測用データから N（券種ごとのオッズから見た支持）を外す（当日に券種のオッズが無いときのモデル） |
 | ``PoolFreeRows`` | 学習データの行ごとに、そのレースの券種のオッズが無いか（券種オッズなしのモデルで予測する行か）を答える（テスト期間の確かめ） |
 | ``FinishPowerFreeData`` | 学習データ・予測用データから Q（勝ち切る材料）を外す（3着以内のモデルに渡すとき。Q は1着のモデルだけが使う） |
@@ -82,6 +83,7 @@ from .period_splitter import PeriodSplitter
 from .pool_availability import PoolAvailability
 from .pool_free_data import PoolFreeData
 from .pool_free_rows import PoolFreeRows
+from .pool_odds_unused import PoolOddsUnused
 from .pool_probability_loader import POOL_KEY, PoolProbabilityLoader
 from .popularity_applier import PopularityApplier
 from .popularity_input import PopularityInput
@@ -123,7 +125,8 @@ __all__ = [
     "TargetBaseline", "BaselineLogit", "Top3Baseline",
     "WinBaseline",
     "PopularityInput", "PopularityApplier", "OddsInput", "OddsResolver",
-    "RunnerSelector", "PoolAvailability", "PoolFreeData", "PoolFreeRows", "FinishPowerFreeData", "WinTargetData", "PaceAttachment",
+    "RunnerSelector", "PoolAvailability", "PoolOddsUnused", "PoolFreeData", "PoolFreeRows", "FinishPowerFreeData", "WinTargetData",
+    "PaceAttachment",
     "RequiredInfoCheck", "FieldOddsCheck", "FlatRunnerFilter", "JUMP", "LARGE_FIELD_FROM",
     "DEFAULT_TRAIN_FIRST_DAY", "DEFAULT_VALID_FIRST_DAY", "DEFAULT_TEST_FIRST_DAY",
     "RACE_ID", "RACE_DATE", "HORSE_ID", "HORSE_NO", "HORSE_NAME", "VENUE", "RACE_NO",

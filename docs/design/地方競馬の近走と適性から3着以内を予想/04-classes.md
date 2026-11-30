@@ -85,7 +85,7 @@ src/yosou/local_form_aptitude_top3/   地方競馬の近走と適性から3着�
 |---|---|---|
 | `CommandLine` | 入口。引数を読み、サブコマンド（train・predict・backtest）を実行し、結果の表を出す | `run(引数)` |
 | `TrainCommand` | `train`: 学習する。1つの学習データ（`local_dataset_builder`）から、3つの時点の3着以内のモデルと1着のモデル（`WinTargetData`）、当日の券種オッズなしのモデル（`PoolFreeData`）を学ぶ。3着以内のモデルに渡す前に `FinishPowerFreeData` で Q を外す。学習のあとに複勝の見込みの倍率（`PlacePriceStep`）を保存する。元DB は学習データを読む段だけ開く。`--track-bias` を付けたときだけ、当日のモデルに当日の馬場傾向（U。`LocalBiasHistory`＋`BiasAttachment`）を足して学び、置き場所に印（`TrackBiasMarker`）を書く | `run(引数)` |
-| `PredictCommand` | `predict`: 1レースを予測する。`--odds 馬番:オッズ` で単勝オッズを渡せる。時点はどれでも同じ `local_dataset_builder`。当日で、置き場所に `TrackBiasMarker` の印がある（`train --track-bias` で学んだ）ときだけ、当日の馬場傾向（U）を `RaceBiasAttacher`（前らしさは `LocalFrontForecast`）で予測用データに足す | `run(引数)` |
+| `PredictCommand` | `predict`: 1レースを予測する。`--odds 馬番:オッズ` で単勝オッズを渡せる。時点はどれでも同じ `local_dataset_builder`。当日で、置き場所に `TrackBiasMarker` の印がある（`train --track-bias` で学んだ）ときだけ、当日の馬場傾向（U）を `RaceBiasAttacher`（前らしさは `LocalFrontForecast`）で予測用データに足す。確率をそのまま材料にする道具には、丸める前の全頭の表を返す（`prediction`。券種のオッズを取り込んだレースでも券種オッズなしのモデルで出すのは `pool_free_prediction`。道具「地方の直前の買い目」が使う） | `run(引数)`、`prediction(接続, 引数)`、`pool_free_prediction(接続, 引数)` |
 | `BacktestCommand` | `backtest`: テスト期間の確かめ。`BacktestWorkflow` を呼び（置き場所に `TrackBiasMarker` の印があれば当日の学習データに U を足す）、当たり具合の表を出し、予測の表を `reports/地方競馬の近走と適性から3着以内を予想/predictions/` に書く | `run(引数)` |
 | `CommonArguments`（`shared`） | 共通の引数（`--models` `--db` `--format` `--out`）。予想の名前と、元DB の既定（`db.LOCAL`）を受け取る | `add_to(parser)` |
 | `PeriodArguments`（この予想） | `train` と `backtest` に共通の、学習データの期間の引数（`--warmup-from` `--train-from` `--valid-from` `--test-from`）と、引数から `TrainingPeriod` を作ること | `add_to(parser)`、`period_of(args)` |
@@ -98,6 +98,7 @@ src/yosou/local_form_aptitude_top3/   地方競馬の近走と適性から3着�
 | `RunnerSelector`（中央から移す） | 入れる行を選ぶ（[06-flowchart.md の図1](06-flowchart.md#図1-学習データに入れる行の選び方)）。障害レースと出走しなかった馬を除き、学習では学習データの始まり以降の行だけにする。ばんえいは事実表の段で除いてあるので、ここでは見ない | `training_samples(出走の行, 学習データの始まり)`、`prediction_runners(出走の行, レースID)`、`keep_samples(行)` |
 | `OddsInput`・`OddsResolver`（中央から移す） | 利用者が渡した単勝オッズと、予測に使うオッズの決め方（[06-flowchart.md の図4](06-flowchart.md#図4-予測に使うオッズの決め方)） | `of(…)`・`resolve(レースID, 渡されたオッズ)` |
 | `PoolAvailability`・`PoolFreeData`（中央から移す） | 券種のオッズが無いかの判定と、N の6列を外した学習データ・予測用データ | `missing(予測用データ)`・`training(…)`・`prediction(…)` |
+| `PoolOddsUnused`（`shared`） | 券種のオッズがあっても無いものとして扱う判定。`PredictionWorkflow` に `PoolAvailability` の代わりに渡すと、当日の予測がいつも券種オッズなしのモデルになる（[06-flowchart.md の図3](06-flowchart.md#図3-当日のモデルの選び方)） | `missing(予測用データ)` |
 | `FinishPowerFreeData`・`WinTargetData`（中央から移す） | Q の 10列を外す（3着以内のモデルに渡すとき）。目的変数を「1着」に・基準を「オッズから見た勝率」に持ち替える（1着のモデル） | `training(…)`・`prediction(…)` |
 | `EntryRecordsLoader`（`shared`。直す） | リポジトリを順に呼んで記録を集める。出走別着度数のリポジトリ（`career_counts`）を受け取る。渡さなければ中央の `ck` | `load(対象)` |
 | `PoolFreeRows`（新しく作る。`shared`） | 学習データの行ごとに、そのレースの券種のオッズが無いか（券種オッズなしのモデルで予測する行か）を答える。`PoolAvailability` の判定をレースの混ざった学習データの形で行うもの（`backtest` が使う） | `of(学習データ)` |

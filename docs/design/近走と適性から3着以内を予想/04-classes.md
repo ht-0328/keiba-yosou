@@ -160,6 +160,7 @@ src/yosou/form_aptitude_top3/   近走と適性から3着以内を予想する
 | `FinishPowerFreeData`（`shared`） | 学習データ・予測用データから Q の10列を外し、一覧からも Q を除く（3着以内のモデルに渡すとき。Q は1着のモデルだけが使う。295個 → 285個） | `training(学習データ)`、`prediction(予測用データ)` |
 | `PaceAttachment`（`shared`） | 学習データ・予測用データに、展開の予想の結果（P）の 20列を足し、一覧にも P を足す（`PACE_TIMINGS` の時点＝木曜のモデル）。展開の予測は、学習では `PaceForecastHistory` がコマンドから、予測では `DevelopmentPaceWorkflow`（`yosou.race_development`）が `MaterialAttachers.pace()` から渡される | `apply(データ, 展開の予測の表)` |
 | `PoolAvailability`（`shared`） | 予測用データの N の6列のどれか1列でも全部の馬で欠損値なら「券種のオッズが無い」と答える | `missing(予測用データ)` |
+| `PoolOddsUnused`（`shared`） | 予測用データに N の列があれば、値が入っていても「券種のオッズが無い」と答える。`PredictionWorkflow` に `PoolAvailability` の代わりに渡すと、当日の予測がいつも「券種オッズなし」のモデルになる（地方の予想の `PredictCommand.pool_free_prediction()` が使う。この予想では使わない） | `missing(予測用データ)` |
 | `RequiredInfoCheck` | 予測に要る情報（馬番・馬場状態・馬体重・単勝オッズ）が DB にあるかを確かめる | `check(特徴量)` |
 | `PeriodSplitter` | 学習データを時期（`TrainingPeriod` の検証・テストの始まり）で、学習データ・検証データ・テストデータに分ける。分け方は次の設計書で決める（いまは仮の区切り） | `split(学習データ)` |
 | `TrainingData`・`PredictionData`・`SplitData` | 学習データ・予測用データ・期間で分けたデータの入れ物（[08-training-data.md](08-training-data.md) の「列の種類」） | ― |
@@ -294,3 +295,4 @@ src/yosou/form_aptitude_top3/   近走と適性から3着以内を予想する
 | 更新 | 2026-10-06: 地方の予想（`docs/design/地方競馬の近走と適性から3着以内を予想/`）と共通の部品（`RunnerSelector`・`PoolAvailability`・`PoolFreeData`・`FinishPowerFreeData`・`WinTargetData`・`PaceAttachment`・`PredictionWorkflow`・`ExplainedPrediction`）を `shared` に移した。事実表・出走別着度数・記録の読み込みは、中央だけの決めごとを外から渡せる形になった（渡さなければ中央のまま） |
 | 更新 | 2026-10-04: 勝ち切る材料 Q（15 の 15）のために、`HorseFinishRepository`・`PeopleFinishRepository`・`FinishRecordsLoader`・`FinishPowerFeatures`・`RACE_DAY_WIN_CATALOG`・`FinishPowerFreeData` を足した。`train`・`predict` は3着以内のモデルに渡す前に Q を外す |
 | 更新 | 2026-11-08:予想「近走と適性からWIN5の買い目を決める」もこの予想の予測を使うので、特徴量の一覧・`DatasetBuilder` の組み立て・時点の並び・`DevelopmentRootArgument` を `shared` に移し、予測の流れの組み立て（`FormAptitudePrediction`）と道具「今週の予想」の時点の選び方（`TimingChooser`・`TimingChoice`）を `shared/workflow/` に、`MaterialAttachers` を `yosou.form_aptitude_materials` に移した。この予想のパッケージは `command/` と `setting/` だけになった |
+| 更新 | 2026-11-30: 券種のオッズがあっても無いものとして扱う `PoolOddsUnused`（`shared`）を足し、`PredictionWorkflow` が券種のオッズの確かめ方を受け取れるようにした（地方の予想の `PredictCommand.pool_free_prediction()` が使う。この予想の予測は変わらない） |

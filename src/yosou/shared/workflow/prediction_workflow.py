@@ -60,6 +60,8 @@ class PredictionWorkflow:
     ``win_predictor``・``win_pool_free`` は1着のモデル（置き場所は ``1着`` のフォルダ）での予測。渡さなければ、1着の確率と単勝の期待値は出さない。
     ``odds_move`` は、平均の確率（3着以内と1着）をオッズの動きで直す部品（中央の当日の予測でだけ、コマンドが渡す。設計書 15 の 22）。
     直した確率から、複勝・単勝の期待値を出す。モデルごとの確率は直さない（確かめた形のまま）。
+    ``pools`` は、券種のオッズが無いかの確かめ方（渡さなければ ``PoolAvailability``）。``PoolOddsUnused`` を渡すと、券種のオッズを取り込んだ
+    レースでも N を使わないモデルで予測する（券種のオッズを消した元DB の写しで作った予測と、同じ作りの確率が要る道具が使う）。
     """
 
     def __init__(self, dataset_builder: DatasetBuilder, predictor: SegmentedPrediction,
@@ -67,7 +69,7 @@ class PredictionWorkflow:
                  pool_free: SegmentedPrediction | None = None, pace: PaceSource | None = None,
                  win_predictor: SegmentedPrediction | None = None, win_pool_free: SegmentedPrediction | None = None,
                  extras: Sequence[DataAttachment] = (), win_extras: Sequence[DataAttachment] = (),
-                 odds_move: OddsMoveAdjustment | None = None) -> None:
+                 odds_move: OddsMoveAdjustment | None = None, pools: PoolAvailability | None = None) -> None:
         self._dataset_builder = dataset_builder
         self._predictor = predictor
         self._odds_resolver = odds_resolver
@@ -79,7 +81,7 @@ class PredictionWorkflow:
         self._extras = tuple(extras)
         self._win_extras = tuple(win_extras)
         self._odds_move = odds_move
-        self._pools = PoolAvailability()
+        self._pools = pools or PoolAvailability()
         self._win_target = WinTargetData()
         self._win_value = WinValueColumns()
         self._finish_free = FinishPowerFreeData()

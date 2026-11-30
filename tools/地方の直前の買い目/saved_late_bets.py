@@ -11,6 +11,9 @@ from .late_bets import LateBets
 PROJECT = Path(__file__).resolve().parents[2]
 DEFAULT_FOLDER = PROJECT / "reports" / "発走前の通知" / "地方"
 _SUFFIX = ".直前.json"
+#: 通知の材料（当日の全頭の予想）が、学習用の表と同じ作り（N を使わないモデル）になった最初の開催日。これより前の買い目は、
+#: 当日の予想を N を使うモデルで出していて、過去に確かめた買い方と選び方が違うので、実際の成績には既定では入れない。
+FIRST_COMPARABLE_DAY = "2026-12-01"
 
 
 class SavedLateBets:
