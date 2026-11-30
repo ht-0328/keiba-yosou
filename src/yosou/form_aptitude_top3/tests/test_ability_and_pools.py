@@ -14,7 +14,7 @@ from yosou.shared.dataset import HORSE_ID, RACE_DATE, RACE_ID, PredictionData, T
 from yosou.shared.feature import ABILITY_FEATURES, POOL_SUPPORT_NAMES, PredictionTiming
 from yosou.shared.tests import synthetic_season as season
 
-from yosou.shared.dataset import PoolAvailability, PoolFreeData
+from yosou.shared.dataset import PoolAvailability, PoolFreeData, PoolOddsUnused
 from yosou.shared.dataset.form_aptitude_assembly import ability_dataset_builder
 from yosou.shared.feature.form_aptitude_catalog import ABILITY_CATALOG, CATALOG, POOL_CATALOG, RACE_DAY_CATALOG
 from yosou.shared.workflow.form_aptitude_timings import ABILITY_TIMINGS, FORM_TIMINGS
@@ -97,3 +97,14 @@ def test_pool_odds_are_never_missing_before_race_day(timing: PredictionTiming):
     data = PredictionData(ids=pd.DataFrame(index=[0]), features=pd.DataFrame({"距離": [1600.0]}), timing=timing,
                           catalog=POOL_CATALOG)
     assert not PoolAvailability().missing(data)
+    # 券種のオッズを使わないと決めたときも、N の列が無い時点はその時点のモデルのまま
+    assert not PoolOddsUnused().missing(data)
+
+
+def test_unused_pool_odds_count_as_missing_even_when_every_pool_has_odds():
+    everything = _pool_data([[0.1] * 6, [0.2] * 6])
+    # 券種のオッズが全部そろっていれば、ふつうは券種の支持を使うモデルで予測する
+    assert not PoolAvailability().missing(everything)
+    # 券種のオッズを使わないと決めたときは、そろっていても「無い」と答える（券種の支持を使わないモデルで予測させる）
+    assert PoolOddsUnused().missing(everything)
+    assert PoolOddsUnused().missing(_pool_data([[np.nan] * 6, [np.nan] * 6]))

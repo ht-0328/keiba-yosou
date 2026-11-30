@@ -11,7 +11,8 @@ from 地方の直前の買い目.late_bets import LateBets
 from 地方の直前の買い目.late_pick import LatePick
 from 地方の直前の買い目.late_settlement import LateSettlement
 from 地方の直前の買い目.late_summary import LateSummary
-from 地方の直前の買い目.saved_late_bets import SavedLateBets
+from 地方の直前の買い目 import results
+from 地方の直前の買い目.saved_late_bets import FIRST_COMPARABLE_DAY, SavedLateBets
 
 A, B, C = "2026111844120105", "2026111844120106", "2026122044120107"
 PICK = LatePick(6, 12.0, 0.5, 1.2, (1, 2, 3, 4, 5), (2, 7))
@@ -60,3 +61,16 @@ def test_通知が書いたファイルを_期間で集める(tmp_path: Path) ->
     assert [rid for rid, _ in saved.read("2026-11-01", "2026-11-30")] == [A, B]
     assert [rid for rid, _ in saved.read("0000-00-00", "9999-99-99")] == [A, B, C]
     assert saved.read("2026-11-01", "2026-11-30")[0][1].picks == (PICK,)
+
+
+def test_実際の成績は_確かめた買い方と同じ作りになった開催日から数える(tmp_path: Path) -> None:
+    file = LateBetFile()
+    file.write(tmp_path / "2026-11-18" / f"{A}.直前.json", LateBets((PICK,), "", "11181530"))
+    file.write(tmp_path / "2026-12-20" / f"{C}.直前.json", LateBets((PICK,)))
+    default = results.build_parser().parse_args([])
+    # --from を省くと、当日の予想を N を使うモデルで出していた開催日（学んだときと選び方が違う）は数えない
+    assert default.date_from == FIRST_COMPARABLE_DAY
+    assert [rid for rid, _ in SavedLateBets(tmp_path).read(default.date_from, default.date_to)] == [C]
+    # 前の期間も、--from で指定すれば見られる
+    earlier = results.build_parser().parse_args(["--from", "2026-11-18"])
+    assert [rid for rid, _ in SavedLateBets(tmp_path).read(earlier.date_from, earlier.date_to)] == [A, C]

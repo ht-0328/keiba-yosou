@@ -2,20 +2,27 @@
 
 from __future__ import annotations
 
+import argparse
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 
+from 共通 import db
 from 印の成績.prediction_file import PredictionFile
 
+from yosou.shared.dataset import FinishPowerFreeData, PoolAvailability, PoolFreeData, PoolProbabilityLoader
 from yosou.shared.feature import PredictionTiming
 from yosou.shared.ml_model import MEMBER_TYPES
+from yosou.shared.repository import POOLS
 from yosou.shared.repository.model_repository import SETTINGS_FILE
-from yosou.shared.workflow import FIELD_SHARE_NAME, MARKET_NAME, PROBABILITY, WIN_PROBABILITY
+from yosou.shared.workflow import AVERAGE, FIELD_SHARE_NAME, MARKET_NAME, PROBABILITY, WIN_PROBABILITY, ModelSegments, SegmentedPrediction
 from yosou.shared.tests import local_season as season
 
 from ..command import CommandLine
+from ..command.predict_command import PredictCommand
+from ..dataset import local_dataset_builder
 from ..workflow import POOL_FREE_FOLDER, TIMING_LABELS, WIN_FOLDER
 from .test_dataset_builder import CARD_ODDS
 
@@ -69,6 +76,34 @@ def test_command_shows_the_odds_it_used_on_race_day(local_season_db: Path, train
     assert code == 0 and f"{TIMING_LABELS[PredictionTiming.RACE_DAY]}の時点" in out
     # 取消の馬番8 を除いた7頭。単勝オッズ・期待値の列が出る
     assert out.count("| ウマ") == 7 and "単勝オッズ" in out and "単勝の期待値" in out
+
+
+def _pools_of_the_card_race(self: PoolProbabilityLoader, scope_relation: str) -> pd.DataFrame:
+    """出馬表のレースの全頭に、券種のオッズから見た確率が入った表（合成DB には券種のオッズが無いので、読んだことにする）。"""
+    horses = list(CARD_ODDS)
+    even = [1 / len(horses)] * len(horses)
+    return pd.DataFrame({"race_id": [season.CARD_RACE_ID] * len(horses), "horse_no": horses, **{spec.column: even for spec in POOLS}})
+
+
+def test_pool_free_prediction_uses_the_pool_free_models_even_with_pool_odds(local_season_db: Path, trained,
+                                                                            monkeypatch: pytest.MonkeyPatch):
+    models, _ = trained
+    monkeypatch.setattr(PoolProbabilityLoader, "read", _pools_of_the_card_race)
+    args = argparse.Namespace(rid=season.CARD_RACE_ID, date=None, venue=None, race=None, timing=PredictionTiming.RACE_DAY,
+                              odds=CARD_ODDS_TEXTS, models=models, db=local_season_db)
+    with db.open_db(local_season_db) as con:
+        data = local_dataset_builder(con).build_prediction_data(season.CARD_RACE_ID, PredictionTiming.RACE_DAY, odds=CARD_ODDS)
+        with_pools = PredictCommand().prediction(con, args)
+        pool_free = PredictCommand().pool_free_prediction(con, args)
+    # 券種のオッズがあるレースなので、ふつうの予測は券種の支持（N）を使うモデルで出す
+    assert not PoolAvailability().missing(data)
+    top3_data = FinishPowerFreeData().prediction(data)
+    expected = SegmentedPrediction(ModelSegments(), models).predict(top3_data)
+    np.testing.assert_allclose(with_pools[PROBABILITY].to_numpy(), expected[AVERAGE].to_numpy())
+    # 券種なしの予測は、券種のオッズがあっても N を外して、N を使わないモデルで出す（券種のオッズを消した DB で作った予測と同じ作り）
+    expected_free = SegmentedPrediction(ModelSegments(), models / POOL_FREE_FOLDER).predict(PoolFreeData().prediction(top3_data))
+    np.testing.assert_allclose(pool_free[PROBABILITY].to_numpy(), expected_free[AVERAGE].to_numpy())
+    assert len(pool_free) == len(with_pools) == 7 and WIN_PROBABILITY in pool_free.columns
 
 
 def test_command_asks_for_odds_when_the_database_has_none(local_season_db: Path, trained, capsys):
