@@ -19,6 +19,7 @@ from 今週の予想.public_rule import PublicRule
 from 今週の予想.race_describer import RaceDescriber
 from 今週の予想.race_grades import RaceGrades
 from 今週の予想.race_plan import RacePlan
+from 今週の予想.recommended_wide import RecommendedWide
 from 今週の予想.ticket_rules import GRADED_CLASSES
 
 from 発走前の通知.folders import CENTRAL_FOLDER
@@ -97,13 +98,15 @@ class RaceMessage:
                            mark_return=returns[0] if returns else "", mark_returns=tuple(returns[1]) if returns else (),
                            logic=LogicForecast().line(forecast, styles or {}) or "",
                            high_payout=tuple(self._describer.high_payout_bets(forecast)),
-                           public_rule=tuple(PublicRule.of(forecast).lines()) if timing == _RACE_DAY else ())
+                           public_rule=tuple(PublicRule.of(forecast).lines()) if timing == _RACE_DAY else (),
+                           recommended=RecommendedWide.of(forecast).line() if timing == _RACE_DAY else "")
 
     def describe(self, card: JraRaceCard) -> str:
-        """通知の文: 見出し・期待度・馬場の傾向（あれば）・印の付いた馬（1つの印につき1行）・実際に買う買い目・的中実績の公開ルール（当日）・全レースの印の買い目（どの組が当たっても払った額より多く戻る割合と、見込みの回収率。当日）と、
+        """通知の文: 見出し・期待度・馬場の傾向（あれば）・印の付いた馬（1つの印につき1行）・推奨買目（当日。``RecommendedWide``）・実際に買う買い目・
+        的中実績の公開ルール（当日）・全レースの印の買い目（どの組が当たっても払った額より多く戻る割合と、見込みの回収率。当日）と、
         重賞なら印で組む買い方（参考）。"""
         lines = [f"**{card.title}** 中央の予想・{card.timing}", card.grades, *([card.tendency] if card.tendency else []),
-                 *MarkLines().lines(card.table)]
+                 *MarkLines().lines(card.table), *([card.recommended] if card.recommended else [])]
         if not card.bets:
             lines.append(f"買い目: なし（{'。'.join(card.notes)}）" if card.notes else "買い目: なし")
         else:

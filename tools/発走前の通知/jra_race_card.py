@@ -61,6 +61,9 @@ class JraRaceCard:
     #: 的中実績の公開ルールの行（``PublicRule.lines``。全レースの段と勝負の段の2行。買わない段は「なし（理由）」。当日の予想でなければ空）。
     #: AI だけの予想の文の、実際に買う買い目のあとに出す。
     public_rule: tuple[str, ...] = ()
+    #: 推奨買目の1行（``RecommendedWide.line``。高配当のワイドのうち ◎ と印の馬の組。買わなければ「なし（理由）」。当日の予想でなければ空）。
+    #: AI だけの予想の文の、印の付いた馬のすぐあと（ほかの買い目より前）に出す。
+    recommended: str = ""
 
     @property
     def badge(self) -> str:

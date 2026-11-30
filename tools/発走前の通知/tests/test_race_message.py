@@ -68,9 +68,11 @@ def test_文は見出し_目安_印の付いた馬_買い目だけで_添付は�
     assert message.card({**_forecast(plan=plan), "rank": None, "rank_score": None}, None, {}).badge == ""
     # 印の付いた馬を1つの印につき1行（◎・消 は印の理由を添える）。無印は書かない
     assert lines[2:4] == ["◎ 3 馬A：単勝の期待値がレース内1位", "消 7 馬B：危険な人気馬（2番人気）"]
-    assert lines[4] == "買い目（合計 1,500円）:"
-    assert lines[5].startswith("- 複勝（勝負）: 3 馬A（期待値 1.05、1,200円）")
-    assert lines[6] == "- 単勝: 3（オッズ 3.1）  1点 300円 × 1点 = 300円"
+    # 推奨買目は印の付いた馬のすぐあと（高配当の買い目を持たない前の版の予想は、理由つきのなし）
+    assert lines[4] == "推奨買目（ワイド ◎−印）: なし（この予想には入っていない（前の版の予想））"
+    assert lines[5] == "買い目（合計 1,500円）:"
+    assert lines[6].startswith("- 複勝（勝負）: 3 馬A（期待値 1.05、1,200円）")
+    assert lines[7] == "- 単勝: 3（オッズ 3.1）  1点 300円 × 1点 = 300円"
     assert "参考の買い目" not in notice.text and "◎ の理由" not in notice.text
     image = tmp_path / "中央" / "2025-04-19" / f"{RID}.png"
     assert notice.attachments == (image, store.reasons_path(RID))
@@ -172,8 +174,9 @@ def test_高配当の買い目があれば_AIとロジックの投稿のあと�
         "- ワイド（10倍以上）2点: 流し 軸 3 − 相手 9・12",
         "- 馬単（60倍以上）1点: 9→3",
     ]
-    # AI だけの予想の文と、実際に買う買い目の合計には入れない
-    assert "高配当" not in notice.text
+    # AI だけの予想の文と、実際に買う買い目の合計には入れない。推奨買目は ◎ と印の馬の組だけ（9・12 は印が無いので買わない）
+    assert "高配当の買い目" not in notice.text
+    assert "推奨買目（ワイド ◎−印）: なし（高配当のワイドに ◎ と印の馬の組が無い）" in notice.text.splitlines()
     assert message.card(forecast, RACE, {}).yen == message.card(_forecast(), RACE, {}).yen
     # 高配当の買い目を持たない予想（前の版）は、高配当の買い目の投稿を出さない
     plain, _ = _message(tmp_path / "別", _forecast())
