@@ -30,7 +30,8 @@ class LateBets:
         return not self.picks
 
     def lines(self, label: Callable[[int], str] = str) -> list[str]:
-        """通知に書く行。買う馬ごとに 単勝・馬単（その馬 → 相手）・3連単（その馬 → 相手 → 相手）。``label`` は馬番の書き方（通知は印を添える）。"""
+        """通知に書く行。買う馬ごとに 単勝と、組も買う馬は 馬単（その馬 → 相手）・3連単（その馬 → 2着の相手 → 3着の相手）。
+        ``label`` は馬番の書き方（通知は印を添える）。"""
         return [line for pick in self.picks for line in self._pick_lines(pick, label)]
 
     def to_dict(self) -> dict[str, Any]:
@@ -53,6 +54,6 @@ class LateBets:
             lines.append(f"馬単 {axis} → {seconds}（{len(exactas)}点 {STAKE * len(exactas):,}円）")
         combos = pick.trifectas()
         if combos:
-            others = ",".join(label(no) for no in pick.opponents)
-            lines.append(f"3連単 {axis} → {others} → {others}（{len(combos)}点 {STAKE * len(combos):,}円）")
+            seconds, thirds = (",".join(label(no) for no in place) for place in pick.trifecta_places())
+            lines.append(f"3連単 {axis} → {seconds} → {thirds}（{len(combos)}点 {STAKE * len(combos):,}円）")
         return lines
