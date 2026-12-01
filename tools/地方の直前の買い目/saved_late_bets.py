@@ -13,7 +13,7 @@ DEFAULT_FOLDER = PROJECT / "reports" / "発走前の通知" / "地方"
 _SUFFIX = ".直前.json"
 #: 通知が、過去に確かめた買い方（check.py）と同じ決まりで買い目を出した最初の開催日。これより前の買い目は、当日の予想を N を使うモデルで
 #: 出していたり、馬単と 3連単を買う馬の全部で買っていたりして、選び方が違うので、実際の成績には既定では入れない。
-FIRST_COMPARABLE_DAY = "2026-12-02"
+FIRST_COMPARABLE_DAY = "2026-12-01"
 
 
 class SavedLateBets:

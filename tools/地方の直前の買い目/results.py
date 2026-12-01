@@ -1,8 +1,8 @@
 """地方の直前の買い目: 発走前の通知が実際に出した買い目の成績（実際の通知の時刻のオッズで決めた買い目を、確定の払戻で数える）。
 
     uv run python tools/地方の直前の買い目/results.py                                  # 確かめた買い方と同じ作りの買い目の全部の日
-    uv run python tools/地方の直前の買い目/results.py --from 2026-12-02 --to 2026-12-31   # 期間を決める
-    uv run python tools/地方の直前の買い目/results.py --from 2026-11-18 --to 2026-12-01   # 選び方が違った期間も見る
+    uv run python tools/地方の直前の買い目/results.py --from 2026-12-01 --to 2026-12-31   # 期間を決める
+    uv run python tools/地方の直前の買い目/results.py --from 2026-11-18 --to 2026-11-30   # 選び方が違った期間も見る
 
 買い目は発走前の通知が reports/発走前の通知/地方/<開催日>/<rid>.直前.json に書いたもの（人が記録するものは無い）。
 払戻は元DB の払戻の表。結果のまだ無いレースは数えない。結果は標準出力と reports/地方の直前の買い目/results.md。
