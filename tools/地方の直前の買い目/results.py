@@ -6,8 +6,9 @@
 
 買い目は発走前の通知が reports/発走前の通知/地方/<開催日>/<rid>.直前.json に書いたもの（人が記録するものは無い）。
 払戻は元DB の払戻の表。結果のまだ無いレースは数えない。結果は標準出力と reports/地方の直前の買い目/results.md。
---from を省くと、通知の材料が学習用の表と同じ作りになった最初の開催日（saved_late_bets.FIRST_COMPARABLE_DAY）から数える。
-それより前の買い目は、当日の全頭の予想を N（券種の支持）を使うモデルで出していて、過去に確かめた買い方（check.py）と選び方が違う。
+--from を省くと、通知が今の決まりで買い目を出した最初の開催日（saved_late_bets.FIRST_COMPARABLE_DAY）から数える。
+それより前の買い目は、当日の全頭の予想を N（券種の支持）を使うモデルで出していたり、馬単と 3連単を買う馬の全部で買っていたりして、
+過去に確かめた買い方（check.py）と選び方が違う。
 """
 
 from __future__ import annotations
@@ -52,7 +53,7 @@ def main(args: argparse.Namespace) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
     parser.add_argument("--from", dest="date_from", default=FIRST_COMPARABLE_DAY,
-                        help=f"最初の開催日 YYYY-MM-DD（既定: {FIRST_COMPARABLE_DAY}。確かめた買い方と同じ作りの買い目になった最初の開催日）")
+                        help=f"最初の開催日 YYYY-MM-DD（既定: {FIRST_COMPARABLE_DAY}。通知が今の決まりで買い目を出した最初の開催日）")
     parser.add_argument("--to", dest="date_to", default="9999-99-99", help="最後の開催日 YYYY-MM-DD（既定: 最後まで）")
     parser.add_argument("--folder", type=Path, default=DEFAULT_FOLDER, help=f"通知が買い目を書いたフォルダ（既定: {DEFAULT_FOLDER}）")
     parser.add_argument("--db", type=Path, default=None, help="地方の元DB のパス（既定: ../nvdata-store/nvdata.duckdb か環境変数 YOSOU_LOCAL_DB）")

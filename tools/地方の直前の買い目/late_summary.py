@@ -19,7 +19,7 @@ STAKE = 100
 
 class LateSummary:
     """期間は 全体・年・四半期。回収率は 戻った額 ÷ 買った額。「上位5本を除いた回収率」は、戻った額の大きい5回ぶんを 0 円にした回収率
-    （少ない高配当に頼っているほど、ここが下がる）。"""
+    （少ない高配当に頼っているほど、ここが下がる）。「買った回数」と的中率は、その券種を買った馬だけで数える。"""
 
     def table(self, settled: pd.DataFrame, title: str, note: str = "") -> Table:
         rows: list[tuple] = []
@@ -32,6 +32,9 @@ class LateSummary:
 
     @staticmethod
     def _row(label: str, ticket: str, cost: pd.Series, back: pd.Series) -> tuple:
+        """その券種を買った馬（買った額のある行）だけで数える。馬単と 3連単は、買う馬の一部でしか買わない。"""
+        bought = cost > 0
+        cost, back = cost[bought], back[bought]
         paid = float(cost.sum())
         returned = float(back.sum())
         top = float(np.sort(back.to_numpy())[::-1][:TOP].sum())

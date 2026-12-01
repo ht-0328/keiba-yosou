@@ -32,12 +32,17 @@ def _probabilities(heads: int = 7) -> pd.DataFrame:
                          c.WIN_FREE: [1 / heads] * heads, c.TOP3_FREE: [3 / heads] * heads})
 
 
-def test_線を満たす馬の単勝と_その馬を1着に固定した馬単と3連単() -> None:
+def test_買う馬らしさの高い馬は_単勝と_その馬を1着に固定した馬単と3連単() -> None:
+    bets = LatePredictor(FakeModels({6: 0.65}, {6: 1.2})).bets(RID, _snapshot(), _probabilities())
+    assert [pick.horse_no for pick in bets.picks] == [6] and bets.picks[0].opponents == (1, 2, 3, 4)   # 3着以内の確率が同じなので馬番の若い順
+    assert bets.picks[0].seconds == (1,) and bets.announced == "11181530" and not bets.empty
+    assert bets.lines() == ["単勝 6（決めたときの単勝 12.0倍）100円", "馬単 6 → 1（1点 100円）", "3連単 6 → 1 → 2,3,4（3点 300円）"]
+
+
+def test_線は満たすが買う馬らしさが高くない馬は_単勝だけ() -> None:
     bets = LatePredictor(FakeModels({6: 0.5}, {6: 1.2})).bets(RID, _snapshot(), _probabilities())
-    assert [pick.horse_no for pick in bets.picks] == [6] and bets.picks[0].opponents == (1, 2, 3, 4, 5)
-    assert bets.announced == "11181530" and not bets.empty
-    assert bets.lines() == ["単勝 6（決めたときの単勝 12.0倍）100円", "馬単 6 → 1,2（2点 200円）",
-                            "3連単 6 → 1,2,3,4,5 → 1,2,3,4,5（20点 2,000円）"]
+    assert [pick.horse_no for pick in bets.picks] == [6] and bets.picks[0].opponents == () and bets.picks[0].exacta_opponents == ()
+    assert bets.lines() == ["単勝 6（決めたときの単勝 12.0倍）100円"]
 
 
 def test_線を満たす馬がいなければ_理由つきのなし() -> None:
@@ -70,7 +75,7 @@ def test_材料は今のオッズと予想のそろった馬だけ_頭数はそ�
 
 
 def test_ファイルに書いて読み直せる_無ければ_None_消せる(tmp_path: Path) -> None:
-    bets = LatePredictor(FakeModels({6: 0.5}, {6: 1.2})).bets(RID, _snapshot(), _probabilities())
+    bets = LatePredictor(FakeModels({6: 0.65, 5: 0.5}, {6: 1.2, 5: 1.0})).bets(RID, _snapshot(), _probabilities())   # 組も買う馬と、単勝だけの馬
     path = tmp_path / "日" / f"{RID}.直前.json"
     file = LateBetFile()
     assert file.read(path) is None
