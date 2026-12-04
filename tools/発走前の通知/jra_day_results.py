@@ -1,0 +1,52 @@
+"""中央のその日の成績: 道具「その日の結果」と同じ表を作ってファイルに書き、合計を Discord に投稿する文にする。"""
+
+from __future__ import annotations
+
+from datetime import date
+from pathlib import Path
+
+from 共通 import render
+
+from 今週の予想.forecast_store import ForecastStore
+from その日の結果.day_digest import DayDigest
+from その日の結果.day_report import OUT_DIR, DayReport
+from その日の結果.day_tables import DayTables
+
+from 発走前の通知.race_notice import RaceNotice
+
+#: 開催日のフォルダの名前の形（YYYY-MM-DD）。
+_DAY_GLOB = "????-??-??"
+
+
+class JraDayResults:
+    """1日の終わりの段（``DayClosing``）に差し込む、中央の成績。読むのは今週の予想が書いた予想の結果（発走前の通知が最後に書いた版）と、
+    元DB の着順・払戻。``build`` は表を ``reports/その日の結果/<開催日>.md`` に書き、文（``DayDigest``）にそのファイルを添付する。"""
+
+    def __init__(self, store: ForecastStore | None = None, db_path: Path | None = None, out_dir: Path = OUT_DIR) -> None:
+        self._store = store or ForecastStore()
+        self._report = DayReport(self._store, db_path)
+        self._out = Path(out_dir)
+
+    def days(self, since: str, before: str) -> list[str]:
+        """``since`` 以上 ``before`` 未満（YYYY-MM-DD）で、予想の結果のある開催日を早い順に。"""
+        folders = sorted(path for path in self._store.folder.glob(_DAY_GLOB) if path.is_dir() and since <= path.name < before)
+        return [folder.name for folder in folders if self._has_forecast(folder)]
+
+    def waiting(self, day: str) -> int:
+        """予想はあるのに、着順か払戻のまだ届いていないレースの数。"""
+        return sum(1 for _, result in self._report.read(date.fromisoformat(day)) if not result.finished)
+
+    def build(self, day: str) -> RaceNotice:
+        when = date.fromisoformat(day)
+        results = self._report.read(when)
+        if not results:
+            raise LookupError(f"{day} の予想の結果がありません（{self._store.folder / day}）")
+        tables = DayTables().build(when, results)
+        path = self._out / f"{day}.md"
+        render.write(render.render(tables, "markdown"), path, fmt="markdown")
+        return RaceNotice(DayDigest().text(when, results, tables[1]), (path,))
+
+    @staticmethod
+    def _has_forecast(folder: Path) -> bool:
+        """予想の結果のファイル（名前が rid の16桁の JSON。``ForecastStore.load_day`` と同じ見分け方）が1つでもあるか。中身は読まない。"""
+        return any(path.stem.isdigit() for path in folder.glob("*.json"))

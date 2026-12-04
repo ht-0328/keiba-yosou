@@ -1,0 +1,45 @@
+"""テストで使う、通知が書いた直前の買い目のファイルと、払戻の入った地方の元DB（どちらも架空）。"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import duckdb
+
+from 地方の直前の買い目.late_bet_file import LateBetFile
+from 地方の直前の買い目.late_bets import LateBets
+from 地方の直前の買い目.late_pick import LatePick
+
+#: 12/02 の2レース（A は買う馬あり・B は買う馬なし）と、12/03 の2レース（C は結果あり・D は結果待ち）。
+A, B, C, D = "2026120244120105", "2026120244120106", "2026120344120107", "2026120344120108"
+#: 6 → 2 → 1・3・4 の 3連単 3点と、馬単 6 → 2 の 1点も買う馬。
+FULL = LatePick(6, 12.0, 0.65, 1.2, (2, 1, 3, 4), (2,), (2,))
+#: 単勝だけを買う馬。
+SINGLE = LatePick(6, 12.0, 0.5, 1.2, ())
+_KEY = ("開催年", "開催月日", "競馬場コード", '"開催回[第N回]"', '"開催日目[N日目]"', "レース番号")
+#: 払戻の表の名前と、組を入れる列。
+_TABLES = (("hr__単勝払戻", "馬番"), ("hr__馬単払戻", "組番"), ("hr__3連単払戻", "組番"))
+#: 払戻の行（表, レース, 馬番か組番, 払戻金）。
+_PAYOUTS = (("hr__単勝払戻", A, "06", "000001200"), ("hr__馬単払戻", A, "0602", "000004000"), ("hr__3連単払戻", A, "060201", "000050000"),
+            ("hr__単勝払戻", C, "01", "000000150"), ("hr__馬単払戻", C, "0102", "000000600"), ("hr__3連単払戻", C, "010203", "000003000"))
+
+
+def local_db(path: Path) -> Path:
+    """A は単勝 6（1,200円）・馬単 6→2（4,000円）・3連単 6→2→1（50,000円）、C は単勝 1（150円）で決まった地方の元DB。D の払戻は無い。"""
+    con = duckdb.connect(str(path))
+    for table, column in _TABLES:
+        con.execute(f'CREATE TABLE "{table}" ({", ".join(f"{name} VARCHAR" for name in (*_KEY, column, "払戻金"))})')
+    for table, rid, combo, yen in _PAYOUTS:
+        con.execute(f'INSERT INTO "{table}" VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [rid[:4], rid[4:8], rid[8:10], rid[10:12], rid[12:14], rid[14:16], combo, yen])
+    con.close()
+    return path
+
+
+def saved_bets(folder: Path) -> Path:
+    """通知が書いた直前の買い目のファイル（A・B・C・D）。A は馬単と 3連単も買う馬、C・D は単勝だけの馬。"""
+    file = LateBetFile()
+    file.write(folder / "2026-12-02" / f"{A}.直前.json", LateBets((FULL,)))
+    file.write(folder / "2026-12-02" / f"{B}.直前.json", LateBets.none("線以上の馬がいない"))
+    file.write(folder / "2026-12-03" / f"{C}.直前.json", LateBets((SINGLE,)))
+    file.write(folder / "2026-12-03" / f"{D}.直前.json", LateBets((SINGLE,)))
+    return folder

@@ -9,6 +9,8 @@
 --from を省くと、通知が今の決まりで買い目を出した最初の開催日（saved_late_bets.FIRST_COMPARABLE_DAY）から数える。
 それより前の買い目は、当日の全頭の予想を N（券種の支持）を使うモデルで出していたり、馬単と 3連単を買う馬の全部で買っていたりして、
 過去に確かめた買い方（check.py）と選び方が違う。
+発走前の通知（地方）は、その日の最後のレースのあとに同じ表を作って同じ場所に書き、その日と通算の成績を Discord に投稿する
+（``発走前の通知/local_day_results.py``）。
 """
 
 from __future__ import annotations
@@ -21,30 +23,18 @@ _TOOLS = Path(__file__).resolve().parents[1]
 if str(_TOOLS) not in sys.path:
     sys.path.insert(0, str(_TOOLS))
 
-from 共通 import cli, db, render  # noqa: E402
+from 共通 import cli, render  # noqa: E402
 
-from 地方の直前の買い目.late_settlement import LateSettlement  # noqa: E402
+from 地方の直前の買い目.late_record import DEFAULT_OUT, LateRecord  # noqa: E402
 from 地方の直前の買い目.late_summary import LateSummary  # noqa: E402
-from 地方の直前の買い目.repository import ExactaPayoutRepository, TrifectaPayoutRepository, WinPayoutRepository  # noqa: E402
-from 地方の直前の買い目.saved_late_bets import DEFAULT_FOLDER, FIRST_COMPARABLE_DAY, SavedLateBets  # noqa: E402
-
-DEFAULT_OUT = _TOOLS.parent / "reports" / "地方の直前の買い目" / "results.md"
+from 地方の直前の買い目.saved_late_bets import DEFAULT_FOLDER, FIRST_COMPARABLE_DAY  # noqa: E402
 
 
 def main(args: argparse.Namespace) -> None:
-    saved = SavedLateBets(args.folder).read(args.date_from, args.date_to)
-    if not saved:
+    record = LateRecord.read(args.date_from, args.date_to, folder=args.folder, db_path=args.db)
+    if not record.saved:
         raise LookupError(f"直前の買い目のファイルがありません（{args.folder} の {args.date_from}〜{args.date_to}）")
-    picks = [(rid, pick) for rid, bets in saved for pick in bets.picks]
-    days = sorted({rid[:8] for rid, _ in saved})
-    with db.open_db(args.db, default=db.LOCAL) as con:
-        settlement = LateSettlement(WinPayoutRepository(con).load(days[0], days[-1]), ExactaPayoutRepository(con).load(days[0], days[-1]),
-                                    TrifectaPayoutRepository(con).load(days[0], days[-1]))
-    settled = settlement.settle(picks)
-    unavailable = sum(1 for _, bets in saved if bets.empty and "いない" not in bets.reason)
-    note = (f"通知が買い目を決めた {len(saved):,} レースのうち、買う馬がいたのは {len({rid for rid, _ in picks}):,} レース（{len(picks):,} 頭）、"
-            f"材料がそろわず出せなかったのは {unavailable:,} レース。結果のあるのは {len(settled):,} 頭。1点 100円。")
-    table = LateSummary().table(settled, f"地方の直前の買い目: 実際の通知の成績（{days[0]}〜{days[-1]}）", note)
+    table = LateSummary().table(record.settled, f"地方の直前の買い目: 実際の通知の成績（{record.days[0]}〜{record.days[-1]}）", record.note())
     text = render.render(table, "markdown")
     render.write(text, args.out, fmt="markdown")
     print(text)

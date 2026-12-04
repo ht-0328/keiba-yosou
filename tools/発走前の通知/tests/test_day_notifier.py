@@ -9,6 +9,7 @@ from 今週の予想.forecast_store import ForecastStore
 from 今週の予想.tests.test_forecast_store import sample_forecast
 
 from 発走前の通知.day_notifier import DayNotifier
+from 発走前の通知.posted_results import PostedResults
 from 発走前の通知.race_notice import RaceNotice
 from 発走前の通知.scheduled_race import ScheduledRace
 from 発走前の通知.win5_slot import Win5Slot
@@ -317,3 +318,45 @@ def test_WIN5だけ今すぐは終わるまで待って投稿する_締め切り
     assert _win5_notifier(tmp_path, clock, calls, poster, win5).notify_win5(WIN5_SLOT)
     assert calls == ["win5 start 20:00", "win5 post 20:04:00"]
     assert poster.posts == ["文 WIN5"]
+
+
+class _Results:
+    """その日の成績の代わり。前の日 ``2025-04-18`` がまだ投稿されていないことにする。結果待ちは無い。"""
+
+    def days(self, since: str, before: str) -> list[str]:
+        return ["2025-04-18"]
+
+    def waiting(self, day: str) -> int:
+        return 0
+
+    def build(self, day: str) -> RaceNotice:
+        return RaceNotice(f"成績 {day}")
+
+
+class _ResultFetcher(_Fetcher):
+    def fetch_results(self, day: str) -> None:
+        self._record(f"fetch_results {day}")
+
+
+def _notifier_with_results(tmp_path: Path, clock: _Clock, races: list[ScheduledRace], calls: list[str], poster: _Poster) -> DayNotifier:
+    store = ForecastStore(tmp_path / "予想")
+    return DayNotifier(minutes_before=10, schedule=_Schedule(races), fetcher=_ResultFetcher(calls), runner=_Runner(store, calls),
+                       message=_Message(), poster=poster, store=store, now=lambda: clock.now, sleep=clock.sleep, log=lambda _: None,
+                       results=_Results(), posted=PostedResults(tmp_path / "投稿", "中央-"))
+
+
+def test_朝に前の日の成績を投稿し_最後のレースの30分後にその日の成績を投稿する(tmp_path: Path) -> None:
+    clock, calls, poster = _Clock(datetime(2025, 4, 19, 9, 40)), [], _Poster()
+    assert _notifier_with_results(tmp_path, clock, [RACE1, RACE2], calls, poster).run(DAY) == 0
+    assert calls[:3] == ["sync", "fetch_results 2025-04-18", f"fetch_day {DAY}"]      # さかのぼりは出馬表の取り込みのあと、朝の準備の前
+    assert calls[-1] == f"fetch_results {DAY}"
+    assert poster.posts == ["成績 2025-04-18", f"文 {RACE1.rid}", f"文 {RACE2.rid}", f"成績 {DAY}"]
+    assert clock.now == datetime(2025, 4, 19, 11, 0)                                  # 最後の発走 10:30 の 30 分後
+    assert PostedResults(tmp_path / "投稿", "中央-").has(DAY)
+
+
+def test_レースの無い日も_前の日の成績は投稿する(tmp_path: Path) -> None:
+    clock, calls, poster = _Clock(datetime(2025, 4, 19, 8, 30)), [], _Poster()
+    assert _notifier_with_results(tmp_path, clock, [], calls, poster).run(DAY) == 1
+    assert calls == ["sync", "fetch_results 2025-04-18"]
+    assert poster.posts == ["成績 2025-04-18"]
