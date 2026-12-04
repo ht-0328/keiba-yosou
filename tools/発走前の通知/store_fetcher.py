@@ -19,6 +19,8 @@ RACE_DATASPEC = "0B30"
 #: 地方の発走前にそのレースだけ取る時系列オッズ（単勝・複勝・枠連の発売中の全部の断面）。直前の買い目がオッズの動きを見るのに使う。
 #: 要求キーは 12 桁（開催日 8 桁＋競馬場コード 2 桁＋レース番号 2 桁）。
 HISTORY_DATASPEC = "0B41"
+#: レースのあとに結果を取り込む速報: 速報レース情報（当日は着順と払戻が入る。発走の 10〜30 分後に届く）。
+RESULT_DATASPEC = "0B15"
 #: WIN5 の速報（対象5レース・キャリーオーバー）。キーは開催日。WIN5 の無い日は「該当データなし」で終わる。
 WIN5_DATASPEC = "0B51"
 #: 地方（nvdata-store の realtime と同じ並び。地方競馬DATA にマイニング予想は無い）: 出馬表の更新、天候と馬場状態、馬体重。
@@ -113,6 +115,10 @@ class StoreFetcher:
             self._run(["rt", "--dataspec", HISTORY_DATASPEC, "--key", key, "--db", str(path)], f"時系列オッズ {HISTORY_DATASPEC}（{rid}）")
         except RuntimeError as error:
             self._log(f"時系列オッズを取れませんでした（直前の買い目は出せません）。{error}")
+
+    def fetch_results(self, day: str) -> None:
+        """その日の結果（着順・払戻）の速報を取り込む。その日の成績を数える前に呼ぶ。取れなくても止めない（元DB にある結果で数える）。"""
+        self._fetch_day_dataspec(RESULT_DATASPEC, day.replace("-", ""), day)
 
     def fetch_win5(self, day: str) -> None:
         """その日の速報の WIN5（対象5レース・キャリーオーバー）を取り込む（jvstore realtime も取るが、朝の取り込みの後に発表される

@@ -47,3 +47,7 @@ BANEI_FOLDER = DEFAULT_FOLDER / "ばんえい"
 BANEI_PREDICT_SCRIPT = PROJECT / "tools" / "ばんえいの予想" / "predict.py"
 #: ばんえいの記録のファイル名の頭。
 BANEI_LOG_NAME = "ばんえい-"
+#: その日の成績を投稿したかの記録（``<中央-|地方-><開催日>.md``。中身は投稿した文）を置く場所。
+POSTED_RESULTS_FOLDER = DEFAULT_FOLDER / "成績の投稿"
+#: 中央の成績の記録のファイル名の頭（地方は ``LOCAL_LOG_NAME``）。
+CENTRAL_LOG_NAME = "中央-"

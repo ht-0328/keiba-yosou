@@ -11,6 +11,7 @@
 印の買い目は、見込みの回収率 100% 以上（「買う」）のレースだけ数える。公開ルールは、全レースの段（直した ◎ の単勝 100円）と勝負の段（直した ◎ の期待値が線以上のレースの単勝と馬単 ◎→相手3頭を各 100円）を分けて数える。AI＋ロジック予想は、展開・クラスのロジックで見送ったレースを除く。
 合計の表の下に、消の数と1着になった数を、AI だけの予想と AI＋ロジック予想（消のロジックで取り消した馬を除く）で並べて出す。
 結果は ``reports/その日の結果/<開催日>.md`` にも書く。
+発走前の通知（中央）は、その日の最後のレースのあとに同じ表を作って同じ場所に書き、合計を Discord に投稿する（``発走前の通知/jra_day_results.py``）。
 """
 
 from __future__ import annotations
@@ -21,29 +22,17 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from 共通 import cli, db, render  # noqa: E402
-from 今週の予想.forecast_store import ForecastStore  # noqa: E402
-from 発走前の通知.race_styles import RaceStyles  # noqa: E402
+from 共通 import cli, render  # noqa: E402
 
-from その日の結果.day_finishes import DayFinishes  # noqa: E402
-from その日の結果.day_payouts import DayPayouts  # noqa: E402
+from その日の結果.day_report import OUT_DIR, DayReport  # noqa: E402
 from その日の結果.day_tables import DayTables  # noqa: E402
-from その日の結果.race_result import RaceResult  # noqa: E402
-
-OUT_DIR = Path(__file__).resolve().parents[2] / "reports" / "その日の結果"
 
 
 def main(args) -> None:
     day = date.fromisoformat(args.date) if args.date else date.today()
-    forecasts = ForecastStore().load_day(day)
-    if not forecasts:
+    results = DayReport(db_path=args.db).read(day)
+    if not results:
         raise LookupError(f"{day} の予想の結果がありません（reports/今週の予想/{day}/）")
-    with db.open_db(args.db) as con:
-        finishes = DayFinishes().read(con, day)
-        payouts = DayPayouts().read(con, day)
-    styles = RaceStyles(args.db)
-    results = [(forecast, RaceResult(forecast, finishes.get(str(forecast["rid"]), []), payouts, styles.read(str(forecast["rid"]))))
-               for forecast in forecasts]
     tables = DayTables().build(day, results)
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     render.write(render.render(tables, "markdown"), OUT_DIR / f"{day}.md", fmt="markdown")

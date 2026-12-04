@@ -6,6 +6,7 @@
     uv run python tools/発走前の通知/notify.py --rid 2026110105041101   # そのレースだけ今すぐ（取り込み → 予想 → 投稿）
     uv run python tools/発走前の通知/notify.py --win5 --date 2026-11-08  # その日の WIN5 だけ今すぐ（取り込み → 元DB の写しで WIN5 の予想 → 投稿）
     uv run python tools/発走前の通知/notify.py --no-win5             # WIN5 を飛ばす（レースの通知だけ）
+    uv run python tools/発走前の通知/notify.py --no-results          # その日の成績の投稿を飛ばす（レースの通知だけ）
     uv run python tools/発走前の通知/notify.py --test                # 短い文を投稿して、ウェブフックがつながるかを確かめる
     uv run python tools/発走前の通知/notify.py --dry-run             # Discord に投稿せず標準出力に出す
     uv run python tools/発走前の通知/notify.py --no-prepare          # 朝の準備を飛ばす（週末の予想を済ませてあるとき）
@@ -26,6 +27,10 @@
 WIN5 の予想（予想「近走と適性からWIN5の買い目を決める」の predict。3〜6分）は写しに向けて裏の処理で動かす。レースの通知は待たずに続け、
 予想が終わったら、買う／見送り・買い目・当たる確率・日の期待値を投稿する（1レース目の発走の 15〜20分前に届く。発走時刻までに終わらなければ投稿せずに知らせる）。
 WIN5 の予算と線は、予想のパッケージの formation/buying_defaults.py の既定（ここでは変えない）。WIN5 が失敗しても、ほかのレースの通知は続ける。
+最後のレースの通知のあと、発走の 30 分後まで待って結果の速報（0B15）を取り込み、その日の成績を投稿する（結果待ちのレースがあれば 10 分おきに取り直し、
+発走の 70 分後には届いた分だけで投稿する）。中央は道具「その日の結果」と同じ表（reports/その日の結果/<開催日>.md を添付）の合計、地方は直前の買い目の
+その日と通算の成績（reports/地方の直前の買い目/results.md を添付）。朝には、予想はあるのに成績を投稿していない前の日（7 日前まで。パソコンを切るなどで
+最後のレースまで動かなかった日）を先に投稿する。投稿した日は reports/発走前の通知/成績の投稿/ に残す。成績を出せなくても、レースの通知は続ける。
 ダブルクリックなら同じフォルダの run.bat。毎日自動で動かすなら register_task.bat（中央は 8:30、地方は 8:35 の2つのタスク。解除は unregister_task.bat）。
 """
 
@@ -44,7 +49,8 @@ from 発走前の通知.day_notifier import DayNotifier, Schedule, Win5  # noqa:
 from 発走前の通知.discord_webhook import DiscordWebhook  # noqa: E402
 from 発走前の通知.notifier_parts import NotifierParts  # noqa: E402
 from 発走前の通知.notify_settings import NotifySettings  # noqa: E402
-from 発走前の通知.folders import LOCAL_LOG_NAME, LOG_FOLDER, PROGRESS_LOG_NAME  # noqa: E402
+from 発走前の通知.folders import CENTRAL_LOG_NAME, LOCAL_LOG_NAME, LOG_FOLDER, POSTED_RESULTS_FOLDER, PROGRESS_LOG_NAME  # noqa: E402
+from 発走前の通知.posted_results import PostedResults  # noqa: E402
 from 発走前の通知.process_priority import ProcessPriority  # noqa: E402
 from 発走前の通知.progress_record import ProgressRecord  # noqa: E402
 
@@ -64,6 +70,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--local", action="store_true", help="地方競馬で動かす（nvdata-store の速報と地方の予想モデル）")
     parser.add_argument("--win5", action="store_true", help="その日の WIN5 だけを今すぐ通知する（中央だけ）")
     parser.add_argument("--no-win5", action="store_true", help="WIN5 を飛ばす（レースの通知だけ）")
+    parser.add_argument("--no-results", action="store_true", help="その日の成績の投稿（最後のレースのあとと、朝のさかのぼり）を飛ばす")
     return parser
 
 
@@ -82,9 +89,11 @@ def main() -> int:
         print("通知の優先度を「通常」に上げられませんでした（通知は続けます）", file=sys.stderr)
     parts = NotifierParts.local() if args.local else NotifierParts.jra()
     win5 = None if args.no_win5 else parts.win5
+    results = None if args.no_results else parts.results
+    posted = PostedResults(POSTED_RESULTS_FOLDER, LOCAL_LOG_NAME if args.local else CENTRAL_LOG_NAME, keep=not args.dry_run)
     notifier = DayNotifier(minutes_before=args.minutes or settings.minutes_before, schedule=parts.schedule, fetcher=parts.fetcher,
                            runner=parts.runner, message=parts.message, poster=poster, store=parts.store, sync=not args.no_sync,
-                           win5=win5, win5_minutes=settings.win5_minutes_before)
+                           win5=win5, win5_minutes=settings.win5_minutes_before, results=results, posted=posted)
     if args.win5:
         return _notify_win5(notifier, win5, day)
     if args.rid:

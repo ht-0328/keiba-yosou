@@ -135,3 +135,12 @@ def test_時系列オッズが取れなくても_止めずに知らせる(tmp_pa
     fetcher = StoreFetcher.local(run=run, uv="uv", log=logs.append, history=lambda rid: tmp_path / "時系列オッズ.duckdb")
     fetcher.fetch_race("2026-11-05", "2026110547150401")
     assert any("時系列オッズを取れませんでした" in line and "該当データなし" in line for line in logs)
+
+
+def test_結果の速報は速報レース情報だけを取り_取れなくても止めない() -> None:
+    run = _Run()
+    _fetcher(run).fetch_results("2025-04-19")
+    assert [(command[5], command[7], command[9]) for command in run.commands] == [("rt", "0B15", "20250419")]
+    logs: list[str] = []
+    _fetcher(_Run(returncode=1, output="認証エラー"), logs).fetch_results("2025-04-19")
+    assert "速報 0B15 を取れませんでした" in logs[0]

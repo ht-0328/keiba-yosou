@@ -2,6 +2,7 @@
 
 中央（RaceSchedule・StoreFetcher・ForecastRunner・RaceMessage・ForecastStore・Win5Job）と
 地方（LocalRaceSchedule・StoreFetcher.local()・LocalForecastRunner・LocalRaceMessage・LocalForecastStore）を同じ流れで動かす。
+その日の成績（中央は JraDayResults、地方は LocalDayResults）も、同じ1日の終わりの段（DayClosing）で投稿する。
 """
 
 from __future__ import annotations
@@ -20,7 +21,13 @@ class Schedule(Protocol):
     def read(self, day: str) -> list[ScheduledRace]: ...
 
 
-class Fetcher(Protocol):
+class ResultFetcher(Protocol):
+    """結果（着順・払戻）の速報を取り込むもの。1日の終わりの段（``DayClosing``）が使う。"""
+
+    def fetch_results(self, day: str) -> None: ...
+
+
+class Fetcher(ResultFetcher, Protocol):
     def sync(self) -> None: ...
 
     def fetch_day(self, day: str) -> None: ...
@@ -61,3 +68,14 @@ class Win5(Protocol):
     def build(self, slot: Win5Slot) -> RaceNotice: ...
 
     def cancel(self) -> None: ...
+
+
+class DayResults(Protocol):
+    """その日の成績（中央は ``JraDayResults``、地方は ``LocalDayResults``）。``days`` は成績を出せる開催日（``since`` 以上 ``before`` 未満）、
+    ``waiting`` は結果のまだ届いていないレースの数、``build`` は成績をファイルに書いて投稿する文を作る（失敗なら例外）。"""
+
+    def days(self, since: str, before: str) -> list[str]: ...
+
+    def waiting(self, day: str) -> int: ...
+
+    def build(self, day: str) -> RaceNotice: ...

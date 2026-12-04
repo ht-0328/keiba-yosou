@@ -1,5 +1,6 @@
 """1日の流れ: 朝の準備 → レースごとに発走の N 分前を待って、速報の取り込み → 予想 → Discord に投稿。
-WIN5 のある日は、1レース目の発走の M 分前に速報を取り込んで WIN5 の予想を裏で始め、終わったら投稿する（レースの通知は待たせない）。"""
+WIN5 のある日は、1レース目の発走の M 分前に速報を取り込んで WIN5 の予想を裏で始め、終わったら投稿する（レースの通知は待たせない）。
+最後のレースのあとに、結果を取り込んでその日の成績を投稿する（朝には、成績を投稿していない前の日をさかのぼって投稿する）。"""
 
 from __future__ import annotations
 
@@ -8,8 +9,10 @@ import time
 from collections.abc import Callable
 from datetime import datetime, timedelta
 
-from 発走前の通知.day_notifier_protocols import Fetcher, Message, Poster, Runner, SavedAt, Schedule, Win5
+from 発走前の通知.day_closing import DayClosing
+from 発走前の通知.day_notifier_protocols import DayResults, Fetcher, Message, Poster, Runner, SavedAt, Schedule, Win5
 from 発走前の通知.notice_delivery import LOCK_RETRY, LOCK_WORDS, WARNING, NoticeDelivery
+from 発走前の通知.posted_results import PostedResults
 from 発走前の通知.race_notice import RaceNotice
 from 発走前の通知.scheduled_race import ScheduledRace
 from 発走前の通知.win5_notifier import DEFAULT_WIN5_MINUTES, Win5Notifier
@@ -41,13 +44,17 @@ class DayNotifier:
     終わっていれば投稿する（裏で予想している間は、眠りを 20 秒ずつにする）。裏の予想は元DB の写しを読むので、ほかのレースの取り込みと
     予想とは元DB を取り合わない。WIN5 の無い日・対象レースが元DB に無い日・1レース目の発走に間に合わない時刻に起動した日は WIN5 だけを飛ばし、
     1レース目の発走時刻までに予想が終わらなければ投稿せずに知らせる。
+
+    ``results`` と ``posted`` を渡すと、朝（出馬表の取り込みのあと。レースの無い日も）に、成績を投稿していない前の日を投稿し、
+    最後のレースの通知のあとに、結果の速報を待ってその日の成績を投稿する（``DayClosing``）。成績を出せなくても、レースの通知は止めない。
     """
 
     def __init__(self, *, minutes_before: int, schedule: Schedule, fetcher: Fetcher, runner: Runner,
                  message: Message, poster: Poster, store: SavedAt, sync: bool = True,
                  margin: timedelta = DEFAULT_MARGIN, now: Callable[[], datetime] = datetime.now,
                  sleep: Callable[[float], None] = time.sleep, log: Callable[[str], None] = _stderr,
-                 win5: Win5 | None = None, win5_minutes: int = DEFAULT_WIN5_MINUTES) -> None:
+                 win5: Win5 | None = None, win5_minutes: int = DEFAULT_WIN5_MINUTES,
+                 results: DayResults | None = None, posted: PostedResults | None = None) -> None:
         self._minutes = minutes_before
         self._schedule = schedule
         self._fetcher = fetcher
@@ -64,11 +71,14 @@ class DayNotifier:
         #: 最後に読めたレースの一覧（元DB が使用中で読み直せないときに使う）。
         self._races: list[ScheduledRace] | None = None
         self._win5 = Win5Notifier(win5, self._delivery, minutes=win5_minutes, now=now, sleep=sleep, log=log) if win5 else None
+        self._closing = (DayClosing(results, fetcher, posted, poster, self._delivery, now=now, sleep=sleep, log=log)
+                         if results is not None and posted is not None else None)
 
     def run(self, day: str, *, prepare: bool = True) -> int:
         """その日を最後のレースまで（裏で WIN5 を予想していれば、それが終わるまで）。レースが無ければ何も投稿せずに 1。"""
         if prepare and self._sync:
             self._prepare_step("出馬表の取り込み", self._fetcher.sync)
+        self._catch_up(day)
         if not self._read_schedule(day):
             self._log(f"{day} に予想するレースがありません（出馬表が DB に無ければ、jvstore sync か nvstore sync で取り込む）")
             return 1
@@ -91,6 +101,7 @@ class DayNotifier:
             notified += int(self.notify(race))
             done.add(race.rid)
         self._log(f"{day} の通知を終えました（{notified} レース）")
+        self._close(day)
         return 0
 
     def notify(self, race: ScheduledRace) -> bool:
@@ -105,6 +116,24 @@ class DayNotifier:
             raise RuntimeError("WIN5 の部品がありません（中央の通知だけが WIN5 を扱います）")
         self._win5.begin_day()
         return self._win5.start(slot, deadline=False) and self._win5.wait()
+
+    def _catch_up(self, day: str) -> None:
+        """成績を投稿していない前の日があれば、先に投稿する（``results`` を渡したときだけ）。"""
+        if self._closing is None:
+            return
+        try:
+            self._closing.catch_up(day)
+        except Exception as error:  # noqa: BLE001 — 成績でつまずいても、その日のレースの通知は始める
+            self._log(f"前の日の成績を投稿できませんでした（レースの通知は続けます）。{error}")
+
+    def _close(self, day: str) -> None:
+        """その日の成績を投稿する（``results`` を渡したときだけ）。待つ時刻は、最後に読めたレースの一覧の最後の発走から決める。"""
+        if self._closing is None or not self._races:
+            return
+        try:
+            self._closing.close(day, max(race.post for race in self._races))
+        except Exception as error:  # noqa: BLE001 — レースの通知は終わっているので、記録だけ残す（次の朝のさかのぼりで投稿し直す）
+            self._log(f"{day} の成績を投稿できませんでした。{error}")
 
     def _forecast(self, race: ScheduledRace) -> RaceNotice:
         self._fetcher.fetch_race(race.day, race.rid)
