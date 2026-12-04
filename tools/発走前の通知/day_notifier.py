@@ -119,13 +119,21 @@ class DayNotifier:
 
     def _catch_up(self, day: str) -> None:
         """成績を投稿していない前の日があれば、先に投稿する（``results`` を渡したときだけ）。"""
-        if self._closing is not None:
+        if self._closing is None:
+            return
+        try:
             self._closing.catch_up(day)
+        except Exception as error:  # noqa: BLE001 — 成績でつまずいても、その日のレースの通知は始める
+            self._log(f"前の日の成績を投稿できませんでした（レースの通知は続けます）。{error}")
 
     def _close(self, day: str) -> None:
         """その日の成績を投稿する（``results`` を渡したときだけ）。待つ時刻は、最後に読めたレースの一覧の最後の発走から決める。"""
-        if self._closing is not None and self._races:
+        if self._closing is None or not self._races:
+            return
+        try:
             self._closing.close(day, max(race.post for race in self._races))
+        except Exception as error:  # noqa: BLE001 — レースの通知は終わっているので、記録だけ残す（次の朝のさかのぼりで投稿し直す）
+            self._log(f"{day} の成績を投稿できませんでした。{error}")
 
     def _forecast(self, race: ScheduledRace) -> RaceNotice:
         self._fetcher.fetch_race(race.day, race.rid)

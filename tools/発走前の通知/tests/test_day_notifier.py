@@ -360,3 +360,15 @@ def test_レースの無い日も_前の日の成績は投稿する(tmp_path: Pa
     assert _notifier_with_results(tmp_path, clock, [], calls, poster).run(DAY) == 1
     assert calls == ["sync", "fetch_results 2025-04-18"]
     assert poster.posts == ["成績 2025-04-18"]
+
+
+def test_成績の段でつまずいても_レースの通知は続ける(tmp_path: Path) -> None:
+    clock, calls, poster = _Clock(datetime(2025, 4, 19, 9, 55)), [], _Poster()
+    blocked = tmp_path / "投稿"
+    blocked.write_text("フォルダを作れないように、同じ名前のファイルを置く", encoding="utf-8")
+    store = ForecastStore(tmp_path / "予想")
+    notifier = DayNotifier(minutes_before=10, schedule=_Schedule([RACE1]), fetcher=_ResultFetcher(calls), runner=_Runner(store, calls),
+                           message=_Message(), poster=poster, store=store, now=lambda: clock.now, sleep=clock.sleep, log=lambda _: None,
+                           results=_Results(), posted=PostedResults(blocked, "中央-"))
+    assert notifier.run(DAY, prepare=False) == 0
+    assert f"文 {RACE1.rid}" in poster.posts
