@@ -20,18 +20,21 @@ from 既存モデルの改善.analysis.calibration import (
 )
 from 既存モデルの改善.analysis.variants import variant_named
 
-#: 実際の割合がいつも予想の半分になる、見積もりすぎの確率（検証とテストで同じずれ）。
-_RNG = np.random.default_rng(0)
+#: 乱数の種。乱数はテストごとに作り直す（ほかのテストが先に動いたかどうかで、値が変わらないように）。
+_SEED = 0
+#: 材料の表の、区切りと期間ごとの頭数（少ないと、較正のあとの「実際 ÷ 予想」が乱数の出方しだいで 1 から外れる）。
+_FRAME_ROWS = 20_000
 
 
-def _overconfident(rows: int) -> tuple[np.ndarray, np.ndarray]:
-    probability = _RNG.uniform(0.05, 0.4, rows)
-    label = (_RNG.uniform(0, 1, rows) < probability / 2).astype(int)
+def _overconfident(rng: np.random.Generator, rows: int) -> tuple[np.ndarray, np.ndarray]:
+    """実際の割合がいつも予想の半分になる、見積もりすぎの確率と、その結果（検証とテストで同じずれ）。"""
+    probability = rng.uniform(0.05, 0.4, rows)
+    label = (rng.uniform(0, 1, rows) < probability / 2).astype(int)
     return probability, label
 
 
 def test_platt_and_isotonic_pull_an_overconfident_probability_back():
-    probability, label = _overconfident(20_000)
+    probability, label = _overconfident(np.random.default_rng(_SEED), 20_000)
     for calibration in (PlattCalibration(), IsotonicCalibration()):
         calibrated = calibration.fit(probability, label).apply(probability)
         # 見積もりすぎ（平均が実際の2倍）を、実際の割合の近くまで下げる
@@ -47,13 +50,14 @@ def test_calibrations_need_fitting_first():
 
 
 def _frame() -> pd.DataFrame:
-    """2つの区切り × 検証とテスト × 1000頭の、見積もりすぎの材料の表（期待値は確率 × 5）。"""
+    """2つの区切り × 検証とテスト × ``_FRAME_ROWS`` 頭の、見積もりすぎの材料の表（期待値は確率 × 5）。"""
+    rng = np.random.default_rng(_SEED)
     parts = []
     for window, part in [("A", PART_VALID), ("A", PART_TEST), ("B", PART_VALID), ("B", PART_TEST)]:
-        probability, label = _overconfident(1000)
+        probability, label = _overconfident(rng, _FRAME_ROWS)
         parts.append(pd.DataFrame({
             TIMING: "当日", PART: part, SEGMENT: "大穴", LABEL: label, PROBABILITY: probability,
-            POPULARITY: _RNG.integers(7, 19, 1000), PLACE_PAYOUT: label * 500.0,
+            POPULARITY: rng.integers(7, 19, _FRAME_ROWS), PLACE_PAYOUT: label * 500.0,
             PLACE_PROBABILITY: probability, PLACE_VALUE: probability * 5.0, WINDOW_COLUMN: window,
         }))
     return pd.concat(parts, ignore_index=True)
@@ -64,8 +68,8 @@ def test_comparison_calibrates_on_the_validation_period_and_scores_the_test_peri
     rows = {row[table.columns.index("方法")]: dict(zip(table.columns, row)) for row in table.rows}
     assert set(rows) == {RAW, "Platt scaling"}
     raw, platt = rows[RAW], rows["Platt scaling"]
-    # テスト期間の行だけ（2つの区切り × 1000頭）を数える
-    assert raw["頭数"] == 2000 and platt["頭数"] == 2000
+    # テスト期間の行だけ（2つの区切り）を数える
+    assert raw["頭数"] == 2 * _FRAME_ROWS and platt["頭数"] == 2 * _FRAME_ROWS
     assert raw["実際 ÷ 予想"] == pytest.approx(0.5, abs=0.05) and platt["実際 ÷ 予想"] == pytest.approx(1.0, abs=0.1)
     assert platt["ログ損失"] < raw["ログ損失"] and platt["ログ損失が較正なしより小さい区切り"] == 2
     # 較正で確率が下がると、期待値1以上（確率 0.2 以上）の点数も減る
