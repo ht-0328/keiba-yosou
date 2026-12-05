@@ -33,7 +33,15 @@ from 今週の予想.forecast_columns import (
     WIN_VALUE_BAND,
 )
 from 今週の予想.mark_tickets import COLUMNS, RULE, VALUE
-from 今週の予想.ticket_rules import HIGH_PAYOUT_LABELS, HIGH_PAYOUT_MAX_POINTS, HIGH_PAYOUT_TICKET_TYPES, HIGH_PAYOUT_VALUE_LINE
+from 今週の予想.ticket_rules import (
+    HIGH_PAYOUT_LABELS,
+    HIGH_PAYOUT_MAX_POINTS,
+    HIGH_PAYOUT_TICKET_TYPES,
+    HIGH_PAYOUT_VALUE_LINE,
+    UPSET_EXACTA_LABEL,
+    UPSET_EXACTA_MAX_POINTS,
+    UPSET_EXACTA_VALUE_LINE,
+)
 
 #: 予想に渡す馬ごとの表の列（予想のパッケージとの約束。印を付けた表に無い列は欠損値で渡す）。
 HORSE_COLUMNS: tuple[str, ...] = (
@@ -60,19 +68,22 @@ class HighPayoutPicker:
     学習済みモデルが無いとき（``load`` に渡した置き場所が無いか、どの券種のモデルも置いていない）は ``ready`` が偽で、買い目は 0点。
     モデルの無い券種・板の足りない券種は、予想が組を返さないので 0点（誤りにしない）。
     ``value_line``・``max_points`` は ``rule`` を作ったときの期待値の線と上限の点数（結果の JSON と文に書くために持つ。選ぶのは ``rule``）。
+    ``upset_rule`` を渡すと、同じ組の確率から荒れる型の買い目（``UPSET_EXACTA_LABEL``。馬単だけ。期待値の線と上限の点数は ``upset_rule`` の決まり）も
+    選んで、高配当の買い目のあとに足す（レースの型が「荒れる」のときに ``TypeBets`` が使う）。
 
     例: 板にワイド 3-9 が 24.5倍、予想の確率が 0.05 なら、期待値は 1.225 で、高配当の線（10倍）以上なので ``ワイド（高配当）`` の ``0309`` を1点。
     """
 
     def __init__(self, predictor: Any | None, rule: Any | None, high_lines: Mapping[TicketType, float] | None = None,
                  ticket_types: tuple[TicketType, ...] = HIGH_PAYOUT_TICKET_TYPES, value_line: float = HIGH_PAYOUT_VALUE_LINE,
-                 max_points: int | None = HIGH_PAYOUT_MAX_POINTS) -> None:
+                 max_points: int | None = HIGH_PAYOUT_MAX_POINTS, upset_rule: Any | None = None) -> None:
         self._predictor = predictor
         self._rule = rule
         self._high_lines = dict(high_lines or {})
         self._ticket_types = tuple(ticket_types)
         self._value_line = value_line
         self._max_points = max_points
+        self._upset_rule = upset_rule
 
     @classmethod
     def load(cls, models: Path | None) -> HighPayoutPicker:
@@ -88,8 +99,9 @@ class HighPayoutPicker:
         if not predictor.ticket_types:
             return cls(None, None)
         rule = HighPayoutRule(DEFAULT_BANDS, HIGH_PAYOUT_VALUE_LINE, HIGH_PAYOUT_MAX_POINTS)
+        upset_rule = HighPayoutRule({TicketType.EXACTA: DEFAULT_BANDS[TicketType.EXACTA]}, UPSET_EXACTA_VALUE_LINE, UPSET_EXACTA_MAX_POINTS)
         high_lines = {ticket_type: float(band.high_line) for ticket_type, band in DEFAULT_BANDS.items()}
-        return cls(predictor, rule, high_lines)
+        return cls(predictor, rule, high_lines, upset_rule=upset_rule)
 
     @property
     def ready(self) -> bool:
@@ -112,12 +124,19 @@ class HighPayoutPicker:
         combos = self._predictor.predict(self._horses(marked, place_odds), boards)
         if combos is None or combos.empty:
             return empty
-        picks = self._rule.pick(combos)
         label_of = {ticket_type.label: HIGH_PAYOUT_LABELS[ticket_type] for ticket_type in self._ticket_types}
+        parts = [self._tickets(self._rule.pick(combos), label_of, marked)]
+        if self._upset_rule is not None:
+            parts.append(self._tickets(self._upset_rule.pick(combos), {TicketType.EXACTA.label: UPSET_EXACTA_LABEL}, marked))
+        kept = [part for part in parts if not part.empty]
+        return pd.concat(kept, ignore_index=True) if kept else empty
+
+    def _tickets(self, picks: pd.DataFrame, label_of: dict[str, str], marked: pd.DataFrame) -> pd.DataFrame:
+        """選んだ組（``HighPayoutRule.pick`` の戻り値）を買い目の行にする。``label_of``（券種の名前 → 買い方の名前）に無い券種と、評価できない馬を含む組は落とす。"""
         picks = picks[picks[_TICKET_TYPE].isin(label_of)]
         picks = picks[~self._has_unrated(picks, marked)]
         if picks.empty:
-            return empty
+            return pd.DataFrame(columns=list(COLUMNS))
         return picks.assign(**self._race_values(marked), **{RULE: picks[_TICKET_TYPE].map(label_of), "combo": picks["combo"].astype(str),
                                                            "stake_units": 1.0, VALUE: picks["value"].astype(float)})[list(COLUMNS)].reset_index(drop=True)
 

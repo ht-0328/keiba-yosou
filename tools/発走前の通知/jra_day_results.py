@@ -11,6 +11,7 @@ from 今週の予想.forecast_store import ForecastStore
 from その日の結果.day_digest import DayDigest
 from その日の結果.day_report import OUT_DIR, DayReport
 from その日の結果.day_tables import DayTables
+from その日の結果.type_tables import TypeTables
 
 from 発走前の通知.race_notice import RaceNotice
 
@@ -20,7 +21,8 @@ _DAY_GLOB = "????-??-??"
 
 class JraDayResults:
     """1日の終わりの段（``DayClosing``）に差し込む、中央の成績。読むのは今週の予想が書いた予想の結果（発走前の通知が最後に書いた版）と、
-    元DB の着順・払戻。``build`` は表を ``reports/その日の結果/<開催日>.md`` に書き、文（``DayDigest``）にそのファイルを添付する。"""
+    元DB の着順・払戻。``build`` は表（型ごとの買い目の表 ``TypeTables`` と、ほかの買い方の表 ``DayTables``）を ``reports/その日の結果/<開催日>.md`` に書き、
+    文（``DayDigest``。型ごとの買い目の成績）にそのファイルを添付する。"""
 
     def __init__(self, store: ForecastStore | None = None, db_path: Path | None = None, out_dir: Path = OUT_DIR) -> None:
         self._store = store or ForecastStore()
@@ -41,10 +43,10 @@ class JraDayResults:
         results = self._report.read(when)
         if not results:
             raise LookupError(f"{day} の予想の結果がありません（{self._store.folder / day}）")
-        tables = DayTables().build(when, results)
+        typed = TypeTables().build(when, results)
         path = self._out / f"{day}.md"
-        render.write(render.render(tables, "markdown"), path, fmt="markdown")
-        return RaceNotice(DayDigest().text(when, results, tables[1]), (path,))
+        render.write(render.render([*typed, *DayTables().build(when, results)], "markdown"), path, fmt="markdown")
+        return RaceNotice(DayDigest().text(when, results, typed[1]), (path,))
 
     @staticmethod
     def _has_forecast(folder: Path) -> bool:

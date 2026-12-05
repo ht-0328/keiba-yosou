@@ -8,17 +8,19 @@ from pathlib import Path
 import pytest
 
 from 今週の予想.forecast_store import ForecastStore
-from 今週の予想.race_plan import PlacePick, RacePlan
 from 今週の予想.tests.test_forecast_store import sample_forecast
-from 今週の予想.ticket_pick import TicketPick
+from 今週の予想.tests.typed_sample import typed_forecast, upset_ticket
 
 from 発走前の通知.race_message import RaceMessage
 from 発走前の通知.position_counts import PositionCounts
 from 発走前の通知.scheduled_race import ScheduledRace
 from 発走前の通知.track_tendency import TrackTendency
 
-RID = "2025041905010101"
-RACE = ScheduledRace(rid=RID, venue="東京", number=1, name="テスト特別", post=datetime(2025, 4, 19, 10, 5))
+RID = "2026120509050101"
+RACE = ScheduledRace(rid=RID, venue="阪神", number=1, name="テスト特別", post=datetime(2026, 12, 5, 10, 5))
+#: 抜けた馬がいない（1位 0.28・2位 0.24）。単勝オッズ。
+FLAT = {3: 0.28, 7: 0.24, 1: 0.18, 5: 0.14, 9: 0.10, 2: 0.06}
+ODDS = {3: 2.5, 7: 4.0, 1: 6.0, 5: 9.0, 9: 15.0, 2: 30.0}
 
 
 class _Schedule:
@@ -36,47 +38,59 @@ class _Frames:
         return {3: 2}
 
 
-def _forecast(*, plan: RacePlan | None = None, danger: bool = True) -> dict:
-    forecast = sample_forecast(RID)
-    forecast["timing"] = "当日"
-    favorite = {**forecast["horses"][0], "rank": 2, "mark": "消", "horse_no": 7, "horse_name": "馬B", "probability": 0.30,
-                "is_danger": danger, "mark_reason": "危険な人気馬（2番人気）"}
-    longshot = {**forecast["horses"][0], "rank": 3, "mark": "－", "horse_no": 1, "horse_name": "馬C", "probability": 0.05}
-    forecast["horses"] += [favorite, longshot]
-    if plan is not None:
-        forecast["plan"] = plan.to_dict()
-    return forecast
+def _typed(**parts) -> dict:
+    """保存できる形の予想（``sample_forecast``）に、型の判定に使う中身（全頭の直した確率・単勝オッズ・配当率・荒れる型の馬単）を入れたもの。"""
+    made = typed_forecast(FLAT, ODDS, **parts)
+    base = sample_forecast(RID)
+    horses = [{**base["horses"][0], **horse, "rank": place + 1} for place, horse in enumerate(made["horses"])]
+    return {**base, "timing": "当日", "payout_rate": made["payout_rate"], "public_rule": made["public_rule"], "horses": horses,
+            "tickets": [*base["tickets"], *made["tickets"]]}
 
 
-def _message(tmp_path: Path, forecast: dict) -> tuple[RaceMessage, ForecastStore]:
+def _message(tmp_path: Path, forecast: dict, **parts) -> tuple[RaceMessage, ForecastStore]:
     store = ForecastStore(tmp_path / "今週の予想")
     store.save(forecast)
-    return RaceMessage(store, schedule=_Schedule(), frames=_Frames(), jockeys=_Jockeys(), folder=tmp_path / "中央"), store
+    return RaceMessage(store, schedule=_Schedule(), frames=_Frames(), jockeys=_Jockeys(), folder=tmp_path / "中央", **parts), store
 
 
-def test_文は見出し_目安_印の付いた馬_買い目だけで_添付は表の画像と全頭の予想根拠(tmp_path: Path) -> None:
-    plan = RacePlan(RID, "t", "当日", "勝負", "見込みの利益が大きい", 0.3, 1.05, False,
-                    picks=(PlacePick(3, 0.42, 1.05, 1.5, 1200),), budget_yen=1200,
-                    tickets=(TicketPick("単勝", "03", "3", 1.085, 3.1, 300),))
-    message, store = _message(tmp_path, _forecast(plan=plan))
+def test_文は見出し_型_型ごとの印_型ごとの買い目の1行だけで_添付は表の画像と全頭の予想根拠(tmp_path: Path) -> None:
+    forecast = _typed(payout_rate=0.55, top=9, value=1.50)
+    message, store = _message(tmp_path, forecast)
     notice = message.build(RID)
-    lines = notice.text.splitlines()
-    assert lines[0] == "**東京 1R テスト特別（10:05 発走）** 中央の予想・当日の時点"
-    assert lines[1] == "期待度 A（点数 0.28）"
-    # 画像の見出しにも地方と同じ期待度の札。オッズの無い木曜は札を描かない
-    assert message.card(_forecast(plan=plan), None, {}).badge == "期待度 A"
-    assert message.card({**_forecast(plan=plan), "rank": None, "rank_score": None}, None, {}).badge == ""
-    # 印の付いた馬を1つの印につき1行（◎・消 は印の理由を添える）。無印は書かない
-    assert lines[2:4] == ["◎ 3 馬A：単勝の期待値がレース内1位", "消 7 馬B：危険な人気馬（2番人気）"]
-    # 推奨買目は印の付いた馬のすぐあと（高配当の買い目を持たない前の版の予想は、理由つきのなし）
-    assert lines[4] == "推奨買目（ワイド ◎−印）: なし（この予想には入っていない（前の版の予想））"
-    assert lines[5] == "買い目（合計 1,500円）:"
-    assert lines[6].startswith("- 複勝（勝負）: 3 馬A（期待値 1.05、1,200円）")
-    assert lines[7] == "- 単勝: 3（オッズ 3.1）  1点 300円 × 1点 = 300円"
-    assert "参考の買い目" not in notice.text and "◎ の理由" not in notice.text
-    image = tmp_path / "中央" / "2025-04-19" / f"{RID}.png"
+    assert notice.text.splitlines() == [
+        "**阪神 1R テスト特別（10:05 発走）** 中央の予想・当日の時点",
+        "型: 混戦 → 期待値狙い（勝つ確率1位 28%・2番手との差 4ポイント・荒れる見込み 55%）",
+        # 印は型ごとの印（混戦は ◎ が期待値1位の馬、○▲△ は ◎ を除いた勝つ確率の高い順）。◎ の行に理由を添える
+        "◎ 9 馬9：単勝 30倍以下の馬の中で期待値がいちばん高い",
+        "○ 3 馬3",
+        "▲ 7 馬7",
+        "△ 1 馬1・5 馬5",
+        "買い目（合計 500円）: 単勝 9 100円 ／ 馬単 1着流し 9 → 1・3・5・7 各 100円（5点 500円。◎ の期待値 1.50）",
+    ]
+    # 買い目は1種類だけ。続きの投稿（ほかの買い方）は出さない
+    assert notice.follow_ups == ()
+    image = tmp_path / "中央" / "2026-12-05" / f"{RID}.png"
     assert notice.attachments == (image, store.reasons_path(RID))
     assert image.stat().st_size > 0
+    card = message.card(forecast, RACE, {})
+    assert card.badge == "期待値狙い" and card.footer.total == "合計 500円"
+    assert list(card.table["horse_no"]) == [9, 3, 7, 1, 5, 2] and list(card.table["mark"]) == ["◎", "○", "▲", "△", "△", "－"]
+
+
+def test_買わないレースは_型と印を出して_買い目はなしと理由(tmp_path: Path) -> None:
+    message, _ = _message(tmp_path, _typed(payout_rate=0.55, top=9, value=1.10))
+    lines = message.build(RID).text.splitlines()
+    assert lines[2] == "◎ 9 馬9：単勝 30倍以下の馬の中で期待値がいちばん高い"
+    assert lines[-1] == "買い目: なし（◎ の期待値 1.10。1.20 以上で買う）"
+
+
+def test_荒れるのレースは_高配当の馬単の組をまとめて買える形で出す(tmp_path: Path) -> None:
+    tickets = (upset_ticket(9, 3), upset_ticket(9, 7), upset_ticket(9, 1))
+    message, _ = _message(tmp_path, _typed(payout_rate=0.80, top=9, value=1.10, tickets=tickets))
+    lines = message.build(RID).text.splitlines()
+    assert lines[1].startswith("型: 荒れる → 高配当狙い（")
+    assert lines[2] == "◎ 9 馬9：高配当の馬単で1着にいちばん多く入る"
+    assert lines[-1] == "買い目（合計 300円）: 馬単 1着流し 9 → 1・3・7 各 100円（3点 300円）"
 
 
 class _Tendencies:
@@ -84,13 +98,11 @@ class _Tendencies:
         return TrackTendency(venue, "芝", PositionCounts(3, 9, 8, 1, 0), PositionCounts(100, 300, 150, 100, 50))
 
 
-def test_先に終わったレースがあれば_目安の下に馬場の傾向の行(tmp_path: Path) -> None:
-    store = ForecastStore(tmp_path / "今週の予想")
-    store.save(_forecast())
-    message = RaceMessage(store, schedule=_Schedule(), frames=_Frames(), jockeys=_Jockeys(), folder=tmp_path / "中央", tendencies=_Tendencies())
+def test_先に終わったレースがあれば_型の下に馬場の傾向の行(tmp_path: Path) -> None:
+    message, _ = _message(tmp_path, _typed(top=9, value=1.50), tendencies=_Tendencies())
     lines = message.build(RID).text.splitlines()
-    assert lines[2] == "馬場 東京・芝（ここまで3R）: 前が止まらない。3着以内9頭の4角は 前 8・中 1・後ろ 0（過去3年の東京・芝は 前 50%・中 33%・後ろ 17%）"
-    assert lines[3] == "◎ 3 馬A：単勝の期待値がレース内1位"
+    assert lines[2] == "馬場 阪神・芝（ここまで3R）: 前が止まらない。3着以内9頭の4角は 前 8・中 1・後ろ 0（過去3年の阪神・芝は 前 50%・中 33%・後ろ 17%）"
+    assert lines[3].startswith("◎ 9 馬9")
 
 
 class _Styles:
@@ -99,8 +111,6 @@ class _Styles:
 
 
 def test_推定脚質を表の中身に渡す(tmp_path: Path) -> None:
-    store = ForecastStore(tmp_path / "今週の予想")
-    store.save(_forecast())
     seen = []
 
     class _Image:
@@ -109,80 +119,35 @@ def test_推定脚質を表の中身に渡す(tmp_path: Path) -> None:
             from PIL import Image
             return Image.new("RGB", (1, 1))
 
-    RaceMessage(store, schedule=_Schedule(), frames=_Frames(), jockeys=_Jockeys(), image=_Image(), folder=tmp_path / "中央", styles=_Styles()).build(RID)
+    message, _ = _message(tmp_path, _typed(top=9, value=1.50), image=_Image(), styles=_Styles())
+    message.build(RID)
     assert seen[0].styles == {3: "先行", 7: "逃げ"}
     assert seen[0].jockeys == {3: "騎手A"}
 
 
-def test_表は印の順で_危険な人気馬でない消は無印(tmp_path: Path) -> None:
-    message, _ = _message(tmp_path, _forecast(danger=False))
-    card = message.card(_forecast(danger=False), RACE, {})
-    assert list(card.table["mark"]) == ["◎", "－", "－"]
-    assert list(card.table["horse_no"]) == [3, 7, 1]   # 同じ印の中は 3着以内の確率の高い順
+def _old_forecast(danger: bool = True) -> dict:
+    """直した確率の入っていない予想（前の版）。印は前からの印（◎ と、消と、無印）。"""
+    forecast = sample_forecast(RID)
+    forecast["timing"] = "当日"
+    favorite = {**forecast["horses"][0], "rank": 2, "mark": "消", "horse_no": 7, "horse_name": "馬B", "probability": 0.30,
+                "is_danger": danger, "mark_reason": "危険な人気馬（2番人気）"}
+    longshot = {**forecast["horses"][0], "rank": 3, "mark": "－", "horse_no": 1, "horse_name": "馬C", "probability": 0.05}
+    forecast["horses"] += [favorite, longshot]
+    return forecast
 
 
-def test_買わないときは_なし_と理由_全レースの印の買い目は1レース5000円の金額で出す(tmp_path: Path) -> None:
-    plan = RacePlan(RID, "t", "当日", "買わない", "見込みの利益が線に届かない", 0.0, 0.9, False)
-    message, _ = _message(tmp_path, _forecast(plan=plan))
-    notice = message.build(RID)
-    # 公開ルールの2行は、実際に買う買い目のあとに出す（この予想には公開ルールの判定が入っていない）
-    assert notice.text.splitlines()[-5:] == ["買い目: なし（見込みの利益が線に届かない）",
-                                             "公開ルール（全レース）: なし（この予想には入っていない（前の版の予想））",
-                                             "公開ルール（勝負）: なし（この予想には入っていない（前の版の予想））",
-                                             "印の買い目: 見送り（見込みの回収率を出せない）。合計 5,000円で、どれが当たっても 15,500円以上戻る",
-                                             "- 単勝（1点 計 5,000円）: 3 5,000円"]
-    # AI＋ロジック予想は、AI だけの予想の投稿に入れず、続けて別の投稿で出す。印の買い目を AI が見送るので、AI＋ロジック予想も見送り
-    assert len(notice.follow_ups) == 1 and notice.follow_ups[0].endswith("AI＋ロジック予想（印は AI の予想と同じ）\n見送り（AI と同じ）")
+def test_型を判定できない予想は_前からの印を出して_買い目はなし(tmp_path: Path) -> None:
+    message, _ = _message(tmp_path, _old_forecast())
+    lines = message.build(RID).text.splitlines()
+    assert lines[1] == "型: 判定できない（直した1着の確率が予想に入っていない（前の版の予想））"
+    assert lines[2:4] == ["◎ 3 馬A：単勝の期待値がレース内1位", "消 7 馬B：危険な人気馬（2番人気）"]
+    assert lines[-1] == "買い目: なし（直した1着の確率が予想に入っていない（前の版の予想））"
+    assert message.card(_old_forecast(), None, {}).badge == ""
+    # 前からの印の順（◎、消、無印）。危険な人気馬でない消は無印にして、3着以内の確率の高い順
+    card = message.card(_old_forecast(danger=False), RACE, {})
+    assert list(card.table["mark"]) == ["◎", "－", "－"] and list(card.table["horse_no"]) == [3, 7, 1]
 
 
 def test_予想が無ければ止まる(tmp_path: Path) -> None:
     with pytest.raises(LookupError, match=RID):
         RaceMessage(ForecastStore(tmp_path), schedule=_Schedule(), frames=_Frames(), jockeys=_Jockeys(), folder=tmp_path).build(RID)
-
-
-def test_重賞は実際に買う買い目のあとに印の買い目を参考で出し_重賞でなければ出さない(tmp_path: Path) -> None:
-    forecast = _forecast()
-    forecast["header"] = {"クラス": "G1"}
-    forecast["tickets"].append({"rule": "3連単（◎→○▲☆→○▲△☆）", "ticket_type": "3連単", "combo": "030701", "horses": [3, 7, 1],
-                                "label": "3→7→1", "stake_units": 0.1, "value": None, "probability": None, "odds": 250.0, "dropped": ""})
-    message, _ = _message(tmp_path, forecast)
-    lines = message.build(RID).text.splitlines()
-    head = lines.index("印の買い目（参考・1点 100円）:")
-    # 単勝 ◎ と 3連単 ◎→○▲☆→○▲△☆ だけ（軸から流す形・トリガミの組は出さない）。予想に無い印の買い方は出さない。
-    # この予想には ☆ がいないので、買い方の名前からも ☆ を除いて見せる（ShownRuleName）
-    assert lines[head + 1:] == ["- 単勝: 1点 100円  3", "- 3連単（◎→○▲→○▲△）: 1点 100円  3→7→1"]
-    forecast["header"] = {"クラス": "3勝クラス"}
-    message, _ = _message(tmp_path / "別", forecast)
-    assert "印の買い目（参考" not in message.build(RID).text   # 全レースの印の買い目（見込みの回収率）の欄だけ
-
-
-def _high_payout_ticket(ticket_type: str, horses: list[int], label: str, odds: float) -> dict:
-    return {"rule": f"{ticket_type}（高配当）", "ticket_type": ticket_type, "combo": "".join(f"{horse:02d}" for horse in horses), "horses": horses,
-            "label": label, "stake_units": 1.0, "value": 1.2, "probability": 1.2 / odds, "odds": odds, "dropped": ""}
-
-
-def test_高配当の買い目があれば_AIとロジックの投稿のあとに別の投稿で出し_無ければ出さない(tmp_path: Path) -> None:
-    forecast = _forecast()
-    forecast["high_payout"] = {"ready": True, "value_line": 1.05, "max_points": None, "high_lines": {"ワイド": 10.0, "馬単": 60.0}}
-    forecast["tickets"] += [_high_payout_ticket("ワイド", [3, 12], "3-12", 31.0), _high_payout_ticket("ワイド", [3, 9], "3-9", 24.5),
-                            _high_payout_ticket("馬単", [9, 3], "9→3", 140.2)]
-    message, _ = _message(tmp_path, forecast)
-    notice = message.build(RID)
-    assert len(notice.follow_ups) == 2 and "AI＋ロジック予想" in notice.follow_ups[0]
-    assert notice.follow_ups[1].splitlines() == [
-        "**東京 1R** 高配当の買い目（高配当の線以上・期待値 1.05 以上。1点 100円・合計 300円）",
-        "- ワイド（10倍以上）2点: 流し 軸 3 − 相手 9・12",
-        "- 馬単（60倍以上）1点: 9→3",
-    ]
-    # AI だけの予想の文と、実際に買う買い目の合計には入れない。推奨買目は ◎ と印の馬の組だけ（9・12 は印が無いので買わない）
-    assert "高配当の買い目" not in notice.text
-    assert "推奨買目（ワイド ◎−印）: なし（高配当のワイドに ◎ と印の馬の組が無い）" in notice.text.splitlines()
-    assert message.card(forecast, RACE, {}).yen == message.card(_forecast(), RACE, {}).yen
-    # 高配当の買い目を持たない予想（前の版）は、高配当の買い目の投稿を出さない
-    plain, _ = _message(tmp_path / "別", _forecast())
-    assert len(plain.build(RID).follow_ups) == 1 and "高配当" not in plain.build(RID).follow_ups[0]
-    # 買う点が1点も無いレースは、「なし」の投稿を出す
-    empty = _forecast()
-    empty["high_payout"] = {"ready": True, "value_line": 1.05, "max_points": 10, "high_lines": {"ワイド": 10.0}}
-    none, _ = _message(tmp_path / "なし", empty)
-    assert none.build(RID).follow_ups[-1].endswith("高配当の買い目: なし（高配当の線以上・期待値 1.05 以上・1券種 10点までの組が無い）")

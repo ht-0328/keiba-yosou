@@ -65,6 +65,22 @@ def test_高配当の線以上で期待値が線以上の組を_買い目の形�
                                    "high_lines": {ticket_type.label: HIGH_LINE for ticket_type in HIGH_PAYOUT_TICKET_TYPES}}
 
 
+def test_荒れる型の決まりを渡すと_同じ確率から馬単だけを_別の買い方の名前で足す() -> None:
+    lines = {ticket_type: HIGH_LINE for ticket_type in HIGH_PAYOUT_LABELS}
+    predictor = FakeHighPayoutPredictor({"0308": 0.10, "0803": 0.02, "0309": 0.05})
+    picker = HighPayoutPicker(predictor, FakeHighPayoutRule(HIGH_PAYOUT_MAX_POINTS), lines, upset_rule=FakeHighPayoutRule(1))
+    # 馬単は 3→8（70倍・期待値 7.0）と 8→3（90倍・期待値 1.8）。荒れる型の決まり（偽物は券種ごとに確率の高い順に1点）は、馬単の 3→8 だけを選ぶ
+    boards = {**_boards(), TicketType.EXACTA: _board({"0308": 70.0, "0803": 90.0})}
+    picks = picker.pick(_marked_race(), boards)
+    by_rule = _by_rule(picks)
+    assert by_rule["馬単（荒れる型）"] == ["0308"]
+    # 高配当の買い目はそのまま（馬単は高配当の買い目にも入る。ワイド・馬連は荒れる型に入れない）
+    assert by_rule["馬単（高配当）"] == ["0308", "0803"] and by_rule["ワイド（高配当）"] == ["0308", "0309"]
+    assert set(by_rule) == {"ワイド（高配当）", "馬連（高配当）", "馬単（高配当）", "馬単（荒れる型）"}
+    # 決まりを渡さなければ足さない
+    assert "馬単（荒れる型）" not in _by_rule(_picker().pick(_marked_race(), boards))
+
+
 def test_板が足りなくて予想が組を返さなければ_0点で誤りにしない() -> None:
     boards = {TicketType.WIDE: _boards()[TicketType.WIDE]}   # 3連単の板が無い
     picks = _picker().pick(_marked_race(), boards)

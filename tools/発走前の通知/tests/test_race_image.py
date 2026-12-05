@@ -117,23 +117,26 @@ def test_枠番の無い馬や無印でも描ける() -> None:
     assert RaceImage().draw(card).width == style.WIDTH
 
 
-def _jra_card(bets: tuple[tuple[str, int], ...], notes: tuple[str, ...] = ()) -> JraRaceCard:
+def _jra_card(bet: str = "", bet_yen: int = 0, bet_reason: str = "") -> JraRaceCard:
     table = pd.concat([_table(), pd.DataFrame([
         {MARK: "消", HORSE_NO: 8, HORSE_NAME: "キケン", WIN_ODDS: 2.4, PROBABILITY: 0.35, PLACE_VALUE: 0.80, WIN_VALUE: 0.70},
         {MARK: "－", HORSE_NO: float("nan"), HORSE_NAME: "バンゴウナシ", WIN_ODDS: float("nan"), PROBABILITY: 0.02,
          PLACE_VALUE: float("nan"), WIN_VALUE: None},
     ])], ignore_index=True)
     return JraRaceCard(heading="京都 11R", name="みやこＳ", post="15:35 発走", timing="当日の時点", race_day=True,
-                       grades="期待度 A（点数 0.28）", table=table, frames={6: 5, 8: 6}, bets=bets, notes=notes)
+                       type_text="型: 混戦 → 期待値狙い（勝つ確率1位 28%・2番手との差 4ポイント・荒れる見込み 55%）", table=table,
+                       frames={6: 5, 8: 6}, bet=bet, bet_yen=bet_yen, bet_reason=bet_reason, type_badge="期待値狙い")
 
 
-def test_中央は消の札と_値の無い馬も描き_買い目の行と合計のぶんの高さ() -> None:
-    card = _jra_card((("複勝（勝負）: 6 イチバン（期待値 1.30、1,000円）  合計 1,000円", 1000), ("単勝: 6（オッズ 23.0）  1点 100円 × 1点 = 100円", 100)))
-    assert card.footer.total == "合計 1,100円"
+def test_中央は消の札と_値の無い馬も描き_型ごとの買い目の行と合計のぶんの高さ() -> None:
+    card = _jra_card("単勝 6 100円 ／ 馬単 1着流し 6 → 3・8・10 各 100円（4点 400円。◎ の期待値 1.31）", 400)
+    assert (card.footer.label, card.footer.total, card.badge) == ("買い目", "合計 400円", "期待値狙い")
+    assert card.bet_line == "買い目（合計 400円）: 単勝 6 100円 ／ 馬単 1着流し 6 → 3・8・10 各 100円（4点 400円。◎ の期待値 1.31）"
     image = RaceImage().draw(card)
-    assert image.size == (style.WIDTH, _height(2 + 1) + style.ROW_H * 2)
+    assert image.size == (style.WIDTH, _height(1 + 1) + style.ROW_H * 2)
 
 
 def test_中央で買わないときは_なし_と理由() -> None:
-    image = RaceImage().draw(_jra_card((), ("勝負レースでない",)))
-    assert image.height == _height(2) + style.ROW_H * 2
+    card = _jra_card(bet_reason="◎ の期待値 1.10。1.20 以上で買う")
+    assert card.bet_line == "買い目: なし（◎ の期待値 1.10。1.20 以上で買う）"
+    assert RaceImage().draw(card).height == _height(2) + style.ROW_H * 2

@@ -5,7 +5,8 @@
 
 読むのは、今週の予想が書いた予想の結果（``reports/今週の予想/<開催日>/<rid>.json``。発走前の通知が最後に書いた版）と、
 元DB の着順・払戻（速報で届いたものも読む。レースの 10〜30 分後に入る）。まだ結果の届いていないレースは「結果待ち」と出す。
-出す表は2つ。1. レースごと（印・1〜3着と印・◎ の着順・実際に買う買い目・AI の印の買い目・AI＋ロジック予想・高配当の買い目・公開ルール（全レースと勝負）の、買った額 → 戻った額）、
+先に、発走前の通知に出した買い目（レースの型ごとの買い目。``type_tables.py``）の表を2つ出す（レースごとの 型・型ごとの印・◎ の着順・買った額 → 戻った額と、
+型ごと・3つの合計の成績）。続けて、ほかの買い方の表を2つ出す。1. レースごと（印・1〜3着と印・◎ の着順・実際に買う買い目・AI の印の買い目・AI＋ロジック予想・高配当の買い目・公開ルール（全レースと勝負）の、買った額 → 戻った額）、
 2. 合計（買い方ごとの買ったレース・当たったレース・投資・払戻・回収率。高配当の買い目は券種ごとと合計）。
 高配当の買い目（予想「高配当の組が当たるかを予想」で選んだ、高配当の線以上の組）は 1点 100円で数える。予想に入っていないレース（前の版の予想・当日でない予想）は「買わない」。
 印の買い目は、見込みの回収率 100% 以上（「買う」）のレースだけ数える。公開ルールは、全レースの段（直した ◎ の単勝 100円）と勝負の段（直した ◎ の期待値が線以上のレースの単勝と馬単 ◎→相手3頭を各 100円）を分けて数える。AI＋ロジック予想は、展開・クラスのロジックで見送ったレースを除く。
@@ -26,6 +27,7 @@ from 共通 import cli, render  # noqa: E402
 
 from その日の結果.day_report import OUT_DIR, DayReport  # noqa: E402
 from その日の結果.day_tables import DayTables  # noqa: E402
+from その日の結果.type_tables import TypeTables  # noqa: E402
 
 
 def main(args) -> None:
@@ -33,7 +35,7 @@ def main(args) -> None:
     results = DayReport(db_path=args.db).read(day)
     if not results:
         raise LookupError(f"{day} の予想の結果がありません（reports/今週の予想/{day}/）")
-    tables = DayTables().build(day, results)
+    tables = [*TypeTables().build(day, results), *DayTables().build(day, results)]
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     render.write(render.render(tables, "markdown"), OUT_DIR / f"{day}.md", fmt="markdown")
     cli.emit(tables, args)
