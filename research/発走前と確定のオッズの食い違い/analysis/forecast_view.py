@@ -5,10 +5,14 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from 今週の予想.mark_rule import NO_MARK, OUT_MARK, TOP_MARK
+from yosou.shared.race_grade import SKIP_GRADE
+
+from 今週の予想.mark_rule import NO_MARK, OUT_MARK, RANK_MARKS, TOP_MARK
 
 #: 期待値がこの値以上なら、◎ の単勝を「買える」とみる線（買い方の決まりの線と同じ）。
 VALUE_LINE = 1.0
+#: 上位の印（◎○▲）。
+LEADING_MARKS: tuple[str, ...] = (TOP_MARK, *RANK_MARKS[:2])
 
 
 class ForecastView:
@@ -23,9 +27,19 @@ class ForecastView:
         return str(self._forecast["rid"])
 
     @property
+    def day(self) -> str:
+        """開催日（``2026-11-30`` の形）。"""
+        return str(self._forecast["header"]["日付"])
+
+    @property
     def grade(self) -> str:
         """期待度（S・A・B・C・見送り）。無ければ空。"""
         return str(self._forecast.get("rank") or "")
+
+    @property
+    def skipped(self) -> bool:
+        """期待度が見送りか。"""
+        return self.grade == SKIP_GRADE
 
     @property
     def pool_free(self) -> bool:
@@ -39,6 +53,11 @@ class ForecastView:
             if horse.get("mark") not in (None, NO_MARK, OUT_MARK):
                 found.setdefault(str(horse["mark"]), []).append(number)
         return found
+
+    def leading(self) -> set[int]:
+        """上位の印（◎○▲）の馬番。"""
+        marks = self.marks()
+        return {number for mark in LEADING_MARKS for number in marks.get(mark, [])}
 
     def top(self) -> int | None:
         """◎ の馬番。無ければ None。"""

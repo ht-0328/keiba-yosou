@@ -64,6 +64,13 @@ def test_本命の着順と_単勝と複勝の回収率を数える(tmp_path: Pa
     # 1R は馬番1 が 4着・馬番4 が 1着、2R は馬番1 が 1着（単勝 200円・複勝 110円）
     assert (at_notice["レース"], at_notice["1着"], at_notice["着外"]) == (2, 1, 1)
     assert at_notice["◎ の単勝の回収率"] == "100.0%" and at_notice["◎ の複勝の回収率"] == "55.0%"
+    assert at_notice["単勝の 90% の幅"] == "100.0%〜100.0%" and at_notice["複勝の 90% の幅"] == "55.0%〜55.0%", "開催日が1日なら、幅は回収率と同じ"
+    assert record.row("空", [])["単勝の 90% の幅"] == "-"
+    # 確定は 1R の ◎ が1着の馬に替わる: 単勝は 100% → 850%、複勝は 55% → 255%
+    gap = record.difference_row("通知のとき → 確定", forecasts.of("通知のとき"), forecasts.of("確定"))
+    assert (gap["レース"], gap["単勝の回収率の差（ポイント）"], gap["単勝の差の 90% の幅"]) == (2, "+750.0", "+750.0〜+750.0")
+    assert gap["複勝の回収率の差（ポイント）"] == "+200.0"
+    assert record.difference_row("空", [], [])["単勝の回収率の差（ポイント）"] == "-"
     assert (final["1着"], final["着外"]) == (2, 0) and final["◎ の単勝の回収率"] == "850.0%"
 
 
@@ -81,7 +88,11 @@ def test_文書は_対象と違いと成績を順に並べる(tmp_path: Path, sy
     forecasts = StateForecasts.read(notified, root)
     text = ComparisonReport(PeriodOutcome.read({race.day for race in forecasts.races}, synth_db)).markdown(forecasts)
     titles = [line for line in text.splitlines() if line.startswith("#")]
-    assert titles == ["# 発走前と確定のオッズの食い違い: 比べた結果", "## 予想の違い（同じレースの2つの状態）", "## 予想の様子（状態ごと）",
-                      "## ◎ の成績（状態ごと）", "## ◎ が替わったレースだけの ◎ の成績（通知のとき と 確定）", "## 買い方ごとの成績（状態ごと）"]
+    assert titles == ["# 発走前と確定のオッズの食い違い: 比べた結果", "## 予想の違い（同じレースの2つの状態）",
+                      "## ◎ と期待度の替わり方（同じレースの2つの状態）", "## 開催日ごとの、◎ が同じレースの数", "## 予想の様子（状態ごと）",
+                      "## ◎ の成績（状態ごと）", "## ◎ の回収率の差（同じレースの2つの状態）",
+                      "## ◎ が替わったレースだけの ◎ の成績（通知のとき と 確定）", "## 買い方ごとの成績（状態ごと）"]
+    day_row = next(line for line in text.splitlines() if line.startswith("| 2024-04-06"))
+    assert [cell.strip() for cell in day_row.strip("|").split("|")] == ["2024-04-06", "2", "2/2", "1/2"], "再現は 2/2、確定では 1R の ◎ が替わる"
     assert "2 レース。開催日 2024-04-06〜2024-04-06（1 日）" in text and "確定 1" in text
     assert "通知の記録 → 通知のとき" in text and "通知のとき → 確定" in text and "券種なし →" not in text

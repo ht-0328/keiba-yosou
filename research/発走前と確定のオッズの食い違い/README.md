@@ -14,11 +14,14 @@
 
 結果の数は Git の対象外の `reports/発走前と確定のオッズの食い違い/比べ.md` に置く。
 
+**結論: 通知の作りは変えない。過去の確かめの成績（確定のオッズで選んだ印の成績）は、通知で見る印の成績の見込みとしては、そのままでは使わない**（[docs/02-結果.md](docs/02-結果.md)）。
+
 ## 文書
 
 | 文書 | 中身 |
 |---|---|
 | [docs/01-確かめ方.md](docs/01-確かめ方.md) | 何が食い違っているか、知りたいこと、比べる予想、使うレース、手順、オッズの状態の作り方、見るもの、先に決めておく読み方、気をつけること |
+| [docs/02-結果.md](docs/02-結果.md) | 先に決めた読み方に当てはめた結果、分かったこと、決めたこと、割り引いて見るところ |
 
 ## 入口
 
@@ -43,5 +46,6 @@
 | `analysis/odds_state.py`・`odds_state_editor.py` | オッズの状態と、写しの DB をその状態にそろえる書き換え |
 | `analysis/race_rerun.py`・`race_parts.py` | 対象のレースを予想し直す・同時に動かすプロセスにレースを配る |
 | `analysis/state_forecasts.py`・`forecast_view.py`・`race_gap.py` | 状態ごとの予想を読む・1レースの予想から見る値を出す・2つの状態の違いを出す |
-| `analysis/gap_summary.py`・`state_shape.py`・`top_mark_record.py`・`bets_record.py`・`period_outcome.py` | 違いのまとめ・状態ごとの様子・◎ の成績・買い方ごとの成績・着順と払戻 |
+| `analysis/gap_summary.py`・`daily_agreement.py`・`state_shape.py` | 違いのまとめ（印と確率、◎ と期待度の替わり方）・開催日ごとの ◎ が同じレースの数・状態ごとの様子 |
+| `analysis/top_mark_record.py`・`bets_record.py`・`period_outcome.py` | ◎ の成績と状態どうしの差（回収率の幅は `tools/共通/bootstrap_interval.py`）・買い方ごとの成績・着順と払戻 |
 | `analysis/comparison_report.py` | 比べた結果の文書を組み立てる |
