@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pandas as pd
@@ -140,3 +141,17 @@ def test_中央で買わないときは_なし_と理由() -> None:
     card = _jra_card(bet_reason="◎ の期待値 1.10。1.20 以上で買う")
     assert card.bet_line == "買い目: なし（◎ の期待値 1.10。1.20 以上で買う）"
     assert RaceImage().draw(card).height == _height(2) + style.ROW_H * 2
+
+
+def test_中央の買い目の欄は_型の買い目と公開ルールの単勝の行と_2つを足した合計() -> None:
+    both = replace(_jra_card("馬単 6→8 100円（◎ の期待値 1.12）", 100), public_win="公開ルールの単勝: 3 100円（期待値 1.20。◎ 6 とは別の馬）",
+                   public_win_yen=100)
+    assert both.footer.lines == ("馬単 6→8 100円（◎ の期待値 1.12）", "公開ルールの単勝: 3 100円（期待値 1.20。◎ 6 とは別の馬）")
+    assert both.footer.total == "合計 200円" and both.footer.notes == ()
+    assert RaceImage().draw(both).height == _height(2 + 1) + style.ROW_H * 2
+    # 型の買い目に同じ単勝があるレースは、公開ルールの単勝を買う行にせず、小さく添える（合計には足さない）
+    same = replace(_jra_card("単勝 6 100円 ／ 馬単 6→8 100円", 200), public_win="公開ルールの単勝: 6（買い目の単勝と同じ馬券。重ねて買わない）")
+    assert same.footer.total == "合計 200円" and same.footer.notes == ("公開ルールの単勝: 6（買い目の単勝と同じ馬券。重ねて買わない）",)
+    # どちらも買わないレースは「なし」と、2つの理由
+    none = replace(_jra_card(bet_reason="型を判定できない"), public_win="公開ルールの単勝: なし（当日の予想で判定する）")
+    assert none.footer.none and none.footer.notes == ("型を判定できない", "公開ルールの単勝: なし（当日の予想で判定する）")

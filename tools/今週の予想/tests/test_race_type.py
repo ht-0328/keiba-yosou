@@ -64,6 +64,23 @@ def test_混戦は_期待値1位が本命で_期待値が線以上なら単勝�
     assert low.line() == "買い目: なし（◎ の期待値 1.19。1.20 以上で買う）"
 
 
+def test_公開ルールの単勝は_通知の本命と違う馬ならその旨を添え_型の買い目と同じ単勝なら重ねて買わない() -> None:
+    # 自信あり: 通知の ◎ は勝つ確率1位の 3。公開ルールの直した ◎（期待値1位）は 9
+    other = TypedForecast.of(typed_forecast(CLEAR, ODDS, top=9, value=1.30))
+    assert other.public_win.line() == "公開ルールの単勝: 9 100円（期待値 1.30。◎ 3 とは別の馬）"
+    assert other.stakes() == [("馬単", "0307", 100), ("単勝", "09", 100)]
+    # 混戦で買わないレース: 通知の ◎ と同じ馬。単勝だけを買う
+    same = TypedForecast.of(typed_forecast(FLAT, ODDS, top=9, value=1.10))
+    assert same.public_win.line() == "公開ルールの単勝: 9 100円（期待値 1.10）" and same.stakes() == [("単勝", "09", 100)]
+    # 混戦で買うレース: 型の買い目に同じ単勝があるので、足して買う点は無い
+    bought = TypedForecast.of(typed_forecast(FLAT, ODDS, top=9, value=1.50))
+    assert bought.public_win.line() == "公開ルールの単勝: 9（買い目の単勝と同じ馬券。重ねて買わない）"
+    assert bought.public_win.yen == 0 and bought.stakes() == bought.bets.stakes()
+    # 判定できないレースは「なし」と理由
+    none = TypedForecast.of(typed_forecast(FLAT, ODDS))
+    assert none.public_win.line() == "公開ルールの単勝: なし（単勝・複勝・馬連のオッズがそろわない）" and none.public_win.yen == 0
+
+
 def test_荒れるは_高配当の馬単の1着に多く入る馬が本命で_その組を全部買う() -> None:
     tickets = (upset_ticket(9, 3), upset_ticket(9, 7), upset_ticket(5, 9), {**upset_ticket(2, 3), "dropped": "オッズ無し"})
     forecast = typed_forecast(FLAT, ODDS, payout_rate=0.80, top=9, value=1.10, tickets=tickets)

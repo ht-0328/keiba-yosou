@@ -1,4 +1,4 @@
-"""中央の1レースの通知に載せる中身（見出し・時点・レースの型・馬場の傾向・印の順の全頭の表・枠番・推定脚質・型ごとの買い目）。
+"""中央の1レースの通知に載せる中身（見出し・時点・レースの型・馬場の傾向・印の順の全頭の表・枠番・推定脚質・型ごとの買い目・公開ルールの単勝）。
 文と画像の両方がここから作られる。"""
 
 from __future__ import annotations
@@ -45,6 +45,10 @@ class JraRaceCard:
     jockeys: Mapping[int, str] = field(default_factory=dict)
     #: 画像の見出しの札（型の狙い。例 ``期待値狙い``。型を判定できなければ空）。
     type_badge: str = ""
+    #: 公開ルールの単勝の1行（``PublicWin.line()``。例 ``公開ルールの単勝: 5 100円（期待値 1.12）``）。出さなければ空。
+    public_win: str = ""
+    #: 公開ルールの単勝で、型ごとの買い目に足して買う金額（買わないレースと、型ごとの買い目に同じ単勝があるレースは 0）。
+    public_win_yen: int = 0
 
     @property
     def badge(self) -> str:
@@ -67,7 +71,13 @@ class JraRaceCard:
 
     @property
     def footer(self) -> BetFooter:
-        """画像の買い目の欄（型ごとの買い目の1行と合計。買わなければ「なし」と理由）。"""
-        if not self.bet_yen:
-            return BetFooter(FOOTER_LABEL, notes=(self.bet_reason,) if self.bet_reason else ())
-        return BetFooter(FOOTER_LABEL, (self.bet,), f"合計 {self.bet_yen:,}円")
+        """画像の買い目の欄（型ごとの買い目の1行・公開ルールの単勝の1行・2つを足した合計。買う行が無ければ「なし」と理由）。
+        買わないほうは、理由を小さく添える。"""
+        bought = [line for line, yen in ((self.bet, self.bet_yen), (self.public_win, self.public_win_yen)) if yen]
+        notes = []
+        if not self.bet_yen and self.bet_reason:
+            notes.append(f"型の買い目はなし（{self.bet_reason}）" if bought else self.bet_reason)
+        if self.public_win and not self.public_win_yen:
+            notes.append(self.public_win)
+        total = f"合計 {self.bet_yen + self.public_win_yen:,}円" if bought else ""
+        return BetFooter(FOOTER_LABEL, tuple(bought), total, tuple(notes))
