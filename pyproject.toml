@@ -16,7 +16,10 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = [
+    "pytest>=8",
+    "pytest-xdist>=3.8.0",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -35,6 +38,10 @@ package = true
 
 # テストは各ツールの隣の tests/ と、予想方法の tests/ と、研究（research/<名前>/tests/）にある。
 # `import 共通`・`import yosou`・`import <研究名>` が通るよう、tools/ と src/ と research/ を pythonpath に入れる。
+# テストは pytest-xdist で並列に動かす（`-n auto`）。プロセスの数と分け方（`tests/` フォルダごと）は、
+# いちばん上の conftest.py が決める（対象が1つの `tests/` フォルダに収まるときは並列にしない）。
+# いつでも並列をやめるときは `-n 0` を付ける（`-s` で出力を見るときなど）。
 [tool.pytest.ini_options]
 testpaths = ["tools", "src", "research"]
 pythonpath = ["tools", "src", "research"]
+addopts = "-n auto --dist loadgroup"
