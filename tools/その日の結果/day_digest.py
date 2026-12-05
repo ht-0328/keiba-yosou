@@ -14,12 +14,13 @@ _NAME, _BOUGHT, _HIT, _STAKE, _BACK, _RATE, _BALANCE = range(7)
 
 
 class DayDigest:
-    """文は 見出し（結果の届いたレースの数）・型ごとの ◎ の着順の数・型ごとの1行と3つの合計の1行（買ったレース・当たったレース・投資 → 払戻・回収率・収支）・
-    買ったレースの無い型をまとめた1行。通知に出した買い目（型ごとの買い目）の成績だけを書く（ほかの買い方の成績は、添付の表で見る）。
+    """文は 見出し（結果の届いたレースの数）・型ごとの ◎ の着順の数・合計の表の1行ずつ（型ごと・3つの型の合計・公開ルールの単勝・通知の買い目の全部。
+    買ったレース・当たったレース・投資 → 払戻・回収率・収支）・買ったレースの無い行をまとめた1行。
+    通知に出した買い目（型ごとの買い目と公開ルールの単勝）の成績だけを書く（ほかの買い方の成績は、添付の表で見る）。
     結果の届いていないレースは数えない（見出しに「結果待ち」の数を出す）。"""
 
     def text(self, day: date, results: list[tuple[dict[str, Any], RaceResult]], totals: Table) -> str:
-        """``results`` は（予想の JSON, そのレースの結果）の並び、``totals`` は ``TypeTables`` の合計の表（型ごとの行と、3つの合計の行）。"""
+        """``results`` は（予想の JSON, そのレースの結果）の並び、``totals`` は ``TypeTables`` の合計の表。"""
         finished = [result for _, result in results if result.finished]
         bought = [row for row in totals.rows if row[_BOUGHT]]
         skipped = [str(row[_NAME]) for row in totals.rows if not row[_BOUGHT]]

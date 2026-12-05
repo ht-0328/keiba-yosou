@@ -1,4 +1,4 @@
-"""保存してある中央の1レースの予想から、通知の文（見出し・レースの型・印・型ごとの買い目）と添付（表の画像・全頭の予想根拠）を作る。"""
+"""保存してある中央の1レースの予想から、通知の文（見出し・レースの型・印・型ごとの買い目・公開ルールの単勝）と添付（表の画像・全頭の予想根拠）を作る。"""
 
 from __future__ import annotations
 
@@ -38,8 +38,8 @@ _ORDER = "_order"
 class RaceMessage:
     """文は 見出し・レースの型（``RaceType``。自信あり → 的中狙い・荒れる → 高配当狙い・混戦 → 期待値狙い。画像の見出しにも狙いの札）・
     その日の馬場の傾向（``tendencies``。先に終わった同じ芝ダのレースがあれば）・型ごとの印（``TypeMarks``。◎○▲△。1つの印につき1行）・
-    型ごとの買い目（``TypeBets``。型に合う買い方の1種類だけ。買わないレースは「なし」と理由）。
-    買い目は1種類だけを出し、ほかの買い方（期待値の買い目・印の買い目・推奨買目・高配当の買い目・公開ルール）は通知に出さない
+    型ごとの買い目（``TypeBets``。型に合う買い方の1種類だけ。買わないレースは「なし」と理由）・公開ルールの単勝（``PublicWin``。直した ◎ の単勝の1行）。
+    出す買い目はこの2つだけで、ほかの買い方（期待値の買い目・印の買い目・推奨買目・高配当の買い目・公開ルールの勝負の段）は通知に出さない
     （予想の JSON には残るので、道具「その日の結果」の表では数えられる）。型を判定できないレース（当日でない予想など）は、前からの印を出して買い目は「なし」。
     ◎ の理由・近走は、添付の全頭の予想根拠で見る。
     添付は、全頭の表の画像（``RaceImage``。推定脚質の列は ``styles``。``reports/発走前の通知/中央/<開催日>/<rid>.png``）と、``ForecastStore`` が書いた
@@ -84,12 +84,13 @@ class RaceMessage:
                            timing=f"{timing}の時点", race_day=timing == _RACE_DAY, type_text=typed.race_type.text(),
                            table=self._table(forecast, typed), frames=dict(frames),
                            bet=typed.bets.shown, bet_yen=typed.bets.yen, bet_reason=typed.bets.reason,
-                           tendency=tendency, styles=dict(styles or {}), jockeys=dict(jockeys or {}), type_badge=typed.race_type.aim)
+                           tendency=tendency, styles=dict(styles or {}), jockeys=dict(jockeys or {}), type_badge=typed.race_type.aim,
+                           public_win=typed.public_win.line(), public_win_yen=typed.public_win.yen)
 
     def describe(self, card: JraRaceCard) -> str:
-        """通知の文: 見出し・レースの型・馬場の傾向（あれば）・印の付いた馬（1つの印につき1行）・型ごとの買い目（1行）。"""
+        """通知の文: 見出し・レースの型・馬場の傾向（あれば）・印の付いた馬（1つの印につき1行）・型ごとの買い目（1行）・公開ルールの単勝（1行）。"""
         lines = [f"**{card.title}** 中央の予想・{card.timing}", card.type_text, *([card.tendency] if card.tendency else []),
-                 *MarkLines().lines(card.table), card.bet_line]
+                 *MarkLines().lines(card.table), card.bet_line, *([card.public_win] if card.public_win else [])]
         return "\n".join(lines)
 
     def _table(self, forecast: dict[str, Any], typed: TypedForecast) -> pd.DataFrame:
