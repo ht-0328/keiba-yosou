@@ -56,7 +56,7 @@ class NotifierParts:
 
     @classmethod
     def jra(cls) -> NotifierParts:
-        """中央: 今週の出馬表のレース一覧、jvstore、forecast.py（事実表の写しを使う）、馬場の傾向と印と実際に買う買い目の文と表の画像（と全頭の予想根拠）、
+        """中央: 今週の出馬表のレース一覧、jvstore、forecast.py（事実表の写しを使う）、馬場の傾向とレースの型と型ごとの印・買い目の文と表の画像（と全頭の予想根拠）、
         今週の予想の保存。WIN5 の段（``Win5Job``。元DB の写しで WIN5 の予想を裏で動かす）と、その日の成績（``JraDayResults``。道具「その日の結果」と同じ表）も付ける。"""
         store = ForecastStore()
         schedule = RaceSchedule()

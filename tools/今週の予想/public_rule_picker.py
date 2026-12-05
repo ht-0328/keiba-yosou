@@ -32,7 +32,8 @@ class PublicRulePicker:
 
     直した ◎ は、単勝 ``TOP_ODDS_CAP`` 倍以下で評価できる馬（列 ``unrated`` が偽）のうち、直した1着の確率 × 単勝オッズ（期待値）が最大の馬。
     相手は ◎ を除いた直した1着の確率の上位 ``PARTNERS`` 頭。期待値が ``SHOBU_LINE`` 以上なら勝負。
-    結果は予想の結果の JSON に残す辞書（``ready``・``top``・``value``・``probability``・``odds``・``partners``・``line``・``shobu``・``reason``）。
+    結果は予想の結果の JSON に残す辞書（``ready``・``top``・``value``・``probability``・``odds``・``partners``・``line``・``shobu``・``reason``と、
+    全頭の直した1着の確率 ``corrected``（馬番の文字 → 確率。レースの型（``RaceType``）と型ごとの印・買い目が使う））。
     モデルが無い・材料がそろわないときは ``ready`` が偽で、``reason`` に理由。
     """
 
@@ -74,13 +75,15 @@ class PublicRulePicker:
         top = rated.loc[values.idxmax()]
         partners = horses[horses[HORSE_NO] != top[HORSE_NO]].sort_values("corrected", ascending=False)[HORSE_NO].head(PARTNERS)
         value = float(values.max())
+        corrected = {str(int(number)): float(probability) for number, probability in zip(horses[HORSE_NO], horses["corrected"])}
         return {"ready": True, "top": int(top[HORSE_NO]), "value": value, "probability": float(top["corrected"]), "odds": float(top[WIN_ODDS]),
-                "partners": [int(number) for number in partners], "line": SHOBU_LINE, "shobu": value >= SHOBU_LINE, "reason": ""}
+                "partners": [int(number) for number in partners], "line": SHOBU_LINE, "shobu": value >= SHOBU_LINE, "reason": "",
+                "corrected": corrected}
 
 
 def _not_ready(reason: str) -> dict[str, Any]:
     return {"ready": False, "top": None, "value": None, "probability": None, "odds": None, "partners": [], "line": SHOBU_LINE, "shobu": False,
-            "reason": reason}
+            "reason": reason, "corrected": {}}
 
 
 def _fill_place_high(horses: pd.DataFrame, place_odds: pd.DataFrame) -> pd.DataFrame:

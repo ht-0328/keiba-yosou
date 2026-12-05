@@ -11,6 +11,7 @@ from 今週の予想.logic_forecast import LogicForecast
 from 今週の予想.mark_return import MarkReturn
 from 今週の予想.public_rule import PublicRule
 from 今週の予想.recommended_wide import RecommendedWide
+from 今週の予想.typed_forecast import TypedForecast
 
 from その日の結果.day_payouts import DayPayouts
 
@@ -36,6 +37,8 @@ class Settled:
 class RaceResult:
     """予想の JSON（印・買う計画・印の買い目）と、その日の着順・払戻から、1レースの結果を作る。
 
+    - ``race_type``・``typed``・``typed_marks_line``・``typed_top_finish``: レースの型（``RaceType``）と、型ごとの買い目（``TypeBets``。発走前の通知に出す買い目）の精算と、
+      型ごとの印（``TypeMarks``）の1行と ◎ の着順。
     - ``top3``: 1〜3着の馬番と、その馬の印（例 ``1着 11◎・2着 3△・3着 12▲``）。
     - ``plan``: 実際に買う買い目（買う計画の複勝・単勝・馬単・組の券種）の精算。
     - ``marks``: 全レースの印の買い目（AI だけの予想。「買う」のレースだけ数える）の精算。
@@ -55,6 +58,7 @@ class RaceResult:
         self._payouts = payouts
         self._styles = styles
         self._rid = str(forecast["rid"])
+        self._typed = TypedForecast.of(forecast)
 
     @property
     def finished(self) -> bool:
@@ -72,6 +76,26 @@ class RaceResult:
     def top_finish(self) -> str:
         """◎ の着順（1〜3着なら ``1着``、それ以外は ``着外``）。"""
         top = self._horse("◎")
+        return next((f"{finish}着" for finish, number in self._finishes if number == top), "着外")
+
+    def race_type(self) -> str:
+        """レースの型の名前（自信あり・荒れる・混戦。判定できないレースは空）。"""
+        return self._typed.race_type.kind or ""
+
+    def typed(self) -> Settled:
+        """型ごとの買い目（``TypeBets``。通知に出した買い目）の精算。買わないレースは投資 0。"""
+        return self._settle(self._typed.bets.stakes())
+
+    def typed_marks_line(self) -> str:
+        """型ごとの印の1行（例 ``◎5 ○7 ▲3``）。型を判定できないレースは空。"""
+        by_mark = {mark: number for number, mark in self._typed.marks.items() if mark in ("◎", "○", "▲")}
+        return " ".join(f"{mark}{by_mark[mark]}" for mark in ("◎", "○", "▲") if mark in by_mark)
+
+    def typed_top_finish(self) -> str:
+        """型ごとの ◎ の着順（1〜3着なら ``1着``、それ以外は ``着外``）。型を判定できないレースは空。"""
+        top = self._typed.top
+        if top is None:
+            return ""
         return next((f"{finish}着" for finish, number in self._finishes if number == top), "着外")
 
     def plan(self) -> Settled:

@@ -14,17 +14,18 @@ _NAME, _BOUGHT, _HIT, _STAKE, _BACK, _RATE, _BALANCE = range(7)
 
 
 class DayDigest:
-    """文は 見出し（結果の届いたレースの数）・◎ の着順の数・買い方ごとの1行（買ったレース・当たったレース・投資 → 払戻・回収率・収支）・
-    買わなかった買い方をまとめた1行。結果の届いていないレースは数えない（見出しに「結果待ち」の数を出す）。"""
+    """文は 見出し（結果の届いたレースの数）・型ごとの ◎ の着順の数・型ごとの1行と3つの合計の1行（買ったレース・当たったレース・投資 → 払戻・回収率・収支）・
+    買ったレースの無い型をまとめた1行。通知に出した買い目（型ごとの買い目）の成績だけを書く（ほかの買い方の成績は、添付の表で見る）。
+    結果の届いていないレースは数えない（見出しに「結果待ち」の数を出す）。"""
 
     def text(self, day: date, results: list[tuple[dict[str, Any], RaceResult]], totals: Table) -> str:
-        """``results`` は（予想の JSON, そのレースの結果）の並び、``totals`` は ``DayTables`` の合計の表。"""
+        """``results`` は（予想の JSON, そのレースの結果）の並び、``totals`` は ``TypeTables`` の合計の表（型ごとの行と、3つの合計の行）。"""
         finished = [result for _, result in results if result.finished]
         bought = [row for row in totals.rows if row[_BOUGHT]]
         skipped = [str(row[_NAME]) for row in totals.rows if not row[_BOUGHT]]
         lines = [self._heading(day, len(finished), len(results)), self._top(finished), *(self._line(row) for row in bought)]
         if skipped:
-            lines.append(f"買わなかった買い方: {'・'.join(skipped)}")
+            lines.append(f"買ったレースなし: {'・'.join(skipped)}")
         return "\n".join(lines)
 
     @staticmethod
@@ -34,7 +35,8 @@ class DayDigest:
 
     @staticmethod
     def _top(finished: list[RaceResult]) -> str:
-        top = [result.top_finish() for result in finished]
+        """型ごとの印の ◎ の着順の数（型を判定できなかったレースは数えない）。"""
+        top = [result.typed_top_finish() for result in finished]
         return f"◎: 1着 {top.count('1着')}・2着 {top.count('2着')}・3着 {top.count('3着')}・着外 {top.count('着外')}"
 
     @staticmethod

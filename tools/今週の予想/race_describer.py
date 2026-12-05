@@ -27,6 +27,7 @@ from 今週の予想.ticket_rules import (
     POINT_YEN,
     POOL_TRIO_RULES,
     STAKES_TRIFECTA_LABEL,
+    UPSET_EXACTA_LABEL,
     UPSET_TRIO_LABELS,
 )
 
@@ -150,7 +151,7 @@ class RaceDescriber:
             lines.append(f"（{shown.note()}）")
         # 買い方は予想に入っている順（MarkTickets が組んだ順。前の版の予想は買い方の名前が違うことがあるので、名前の一覧では引かない）
         for rule in dict.fromkeys(ticket["rule"] for ticket in forecast["tickets"]):
-            if rule in (PLACE_LABEL, LONGSHOT_PLACE_LABEL, STAKES_TRIFECTA_LABEL) or rule in _POOL_TRIO_LABELS or rule in _HIGH_PAYOUT_LABELS \
+            if rule in (PLACE_LABEL, LONGSHOT_PLACE_LABEL, STAKES_TRIFECTA_LABEL, UPSET_EXACTA_LABEL) or rule in _POOL_TRIO_LABELS or rule in _HIGH_PAYOUT_LABELS \
                     or REFERENCE_SKIP in rule or rule in bought \
                     or (returns is not None and rule in MARK_VALUE_LABELS):
                 continue

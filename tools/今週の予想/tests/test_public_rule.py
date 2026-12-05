@@ -49,3 +49,6 @@ def test_直した本命は30倍以下で評価できる馬の期待値1位_相�
     # 期待値は 1番 0.8・3番 1.2・5番 1.08。2番は 40倍、4番は評価できないので ◎ の候補にしない（相手には入る）
     assert judged["top"] == 3 and judged["value"] == pytest.approx(1.2) and not judged["shobu"]
     assert judged["partners"] == [1, 4, 2]
+    # 全頭の直した1着の確率も残す（馬番の文字 → 確率。レースの型と、型ごとの印・買い目が使う）
+    assert set(judged["corrected"]) == {str(int(number)) for number in horses["horse_no"]}
+    assert judged["corrected"]["3"] == pytest.approx(float(horses.loc[horses["horse_no"] == 3, "corrected"].iloc[0]))

@@ -237,5 +237,11 @@ HIGH_PAYOUT_MAX_POINTS: int | None = 10
 HIGH_PAYOUT_LABELS: dict[TicketType, str] = {
     ticket_type: f"{ticket_type.label}（高配当）"
     for ticket_type in (TicketType.WIDE, TicketType.QUINELLA, TicketType.EXACTA, TicketType.TRIO, TicketType.TRIFECTA)}
+#: 荒れる型の買い目（レースの型が「荒れる」のときに買う。``RaceType``・``TypeBets``）: 高配当の予想の馬単で、期待値（確率 × オッズ）が
+#: ``UPSET_EXACTA_VALUE_LINE`` 以上の組を、確率の高い順に ``UPSET_EXACTA_MAX_POINTS`` 点まで。帯（60倍以上）は高配当の買い目と同じ。
+#: 高配当の買い目（期待値 1.05 以上の中から 10点）とは選ぶ順が違うので、別の買い方の名前で予想に残す。
+UPSET_EXACTA_LABEL = "馬単（荒れる型）"
+UPSET_EXACTA_VALUE_LINE = 1.15
+UPSET_EXACTA_MAX_POINTS = 10
 #: トリガミの確かめをしない買い方の名前（単独で買う買い方。``TorigamiFilter``）。
-NO_TORIGAMI_LABELS: frozenset[str] = frozenset(HIGH_PAYOUT_LABELS.values())
+NO_TORIGAMI_LABELS: frozenset[str] = frozenset({*HIGH_PAYOUT_LABELS.values(), UPSET_EXACTA_LABEL})
