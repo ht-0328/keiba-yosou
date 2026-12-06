@@ -19,11 +19,14 @@ TYPE_TOTAL = "型の買い目（合計）"
 NOTIFIED_TOTAL = "通知の買い目（合計）"
 #: 型を判定できなかったレースの、型の欄の字。
 _NO_TYPE = "-"
+#: 型の行の下に内訳を出す券種の名前（その型で2つ以上の券種を買ったときだけ、買った券種の行を出す）。
+_BREAKDOWN: tuple[str, ...] = ("単勝", "馬単", "ワイド", "3連複")
 
 
 class TypeTables:
     """``build`` は 1. レースごと（型・型ごとの印・1〜3着・◎ の着順・型ごとの買い目と公開ルールの単勝の 買った額 → 戻った額）と、
     2. 合計（型ごと・3つの型の合計・公開ルールの単勝・通知の買い目の全部の、買ったレース・当たったレース・投資・払戻・回収率・収支）を返す。
+    型の買い目に2つ以上の券種があった型（混戦・荒れるに高配当のワイド・3連複を足した日など）は、型の行の下に券種ごとの内訳の行（例 ``荒れるのうち ワイド``）を出す。
     結果の届いていないレースは「結果待ち」と出し、合計に入れない。"""
 
     def build(self, day: date, results: list[tuple[dict[str, Any], RaceResult]]) -> list[Table]:
@@ -43,16 +46,29 @@ class TypeTables:
 
     def _totals(self, day: date, results: list[tuple[dict[str, Any], RaceResult]]) -> Table:
         finished = [result for _, result in results if result.finished]
-        rows = [self._total(f"{kind}（{AIMS[kind]}）", [result.typed() for result in finished if result.race_type() == kind]) for kind in KINDS]
+        rows: list[list[Any]] = []
+        for kind in KINDS:
+            of_kind = [result for result in finished if result.race_type() == kind]
+            rows.append(self._total(f"{kind}（{AIMS[kind]}）", [result.typed() for result in of_kind]))
+            rows += self._breakdown(kind, of_kind)
         rows.append(self._total(TYPE_TOTAL, [result.typed() for result in finished]))
         rows.append(self._total(PUBLIC_WIN, [result.public_all() for result in finished]))
         rows.append(self._total(NOTIFIED_TOTAL, [result.notified() for result in finished]))
         counts = "・".join(f"{kind} {sum(1 for result in finished if result.race_type() == kind)}" for kind in KINDS)
         note = (f"結果の届いたレース {len(finished)}／予想のあるレース {len(results)}。型の内訳は {counts}。"
                 "型の行の買ったレースは、型の買う線を超えて買い目を出したレース。"
+                "「…のうち 券種」の行は、その型の買い目を券種ごとに分けた内訳（2つ以上の券種を買った型だけ）。"
                 f"{PUBLIC_WIN}は、直した ◎ の単勝を 100円（混戦で買うレースでは、型の買い目の単勝と同じ馬券）。"
                 f"{NOTIFIED_TOTAL}は、型の買い目と{PUBLIC_WIN}を足したもので、同じ馬券は1回だけ数える")
         return Table(["買い目", "買ったレース", "当たったレース", "投資", "払戻", "回収率", "収支"], rows, title=f"{day} の通知の買い目の合計", note=note)
+
+    def _breakdown(self, kind: str, results: list[RaceResult]) -> list[list[Any]]:
+        """1つの型の買い目の、券種ごとの内訳の行。買った券種が1つだけ（型の行と同じ）なら出さない。"""
+        by_type = {ticket_type: [result.typed_of(ticket_type) for result in results] for ticket_type in _BREAKDOWN}
+        bought = {ticket_type: settled for ticket_type, settled in by_type.items() if any(one.stake for one in settled)}
+        if len(bought) < 2:
+            return []
+        return [self._total(f"{kind}のうち {ticket_type}", settled) for ticket_type, settled in bought.items()]
 
     @staticmethod
     def _total(name: str, settled: list[Settled]) -> list[Any]:
