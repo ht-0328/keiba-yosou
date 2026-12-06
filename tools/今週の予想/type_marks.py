@@ -14,8 +14,9 @@ from 今週の予想.type_bets import OPEN_VALUE_LINE, STAR_POPULARITY, STAR_VAL
 #: 消 の線: この人気以内（1〜3番人気）で、見立ての3着以内の確率のレース内順位がこの順位以下の馬。
 DANGER_POPULARITY = 3
 DANGER_RANK = 6
-#: 相手の頭数（○▲△△）。
+#: 相手の頭数（○▲△△）と、注 の頭数（ひもの候補。見立ての順で △△ の次）。
 MATES = 4
+NOTES = 2
 #: ◎ にした理由。
 CONFIDENT_REASON = "勝つ確率がいちばん高い"
 VIEW_REASON = "見立て（オッズを見ない予想）の1位"
@@ -32,6 +33,8 @@ class TypeMarks:
     - ☆: 荒れるのレースで、``STAR_POPULARITY`` 番人気以下で期待値（直した1着の確率 × 単勝オッズ）が ``STAR_VALUE_LINE`` 以上の馬のうち、
       期待値がいちばん高い馬（消 を除く）。◎ の単勝を買うレースでは ◎ も除く（◎ とは別の大穴）。◎ の単勝を買わないレースでは、その馬が ◎ 自身の
       こともあり、そのときは印は ◎ のままで、☆ の買い方（単勝と3連複）を ◎ でする（``star`` が ``top`` と同じ）。いなければ付けない。
+    - 注: 見立ての順で、○▲△△ の次の ``NOTES`` 頭（◎・☆・消 を除く）。3着までに来るかもしれないひもの候補として出し、買い目には入れない
+      （ひもとして3連複に入れる形は、過去のどの期間でも回収率が 100% を割った）。見立ての無い予想には付けない。
     - 消: ``DANGER_POPULARITY`` 番人気以内で、見立ての3着以内の確率が ``DANGER_RANK`` 位以下の馬。◎ と自信ありの ○ は買い目の馬なので 消 にせず、
       注意の1行（``caution``）にする。
     見立ての無い予想（見立てのモデルが入る前の版）は、見立ての代わりに勝つ確率の順を使い、消 は付けない。
@@ -75,7 +78,9 @@ class TypeMarks:
 
         held_dangers = [number for number in candidates if number in held]
         caution = _caution(held_dangers[0], top, popularity, rank) if held_dangers else ""
-        return RaceMarks(top, tuple(mates[:MATES]), star, tuple(dangers), buys, reasons, caution)
+        notes = mates[MATES:MATES + NOTES] if own else []
+        reasons.update(_note_reasons(forecast, notes))
+        return RaceMarks(top, tuple(mates[:MATES]), star, tuple(dangers), buys, reasons, caution, tuple(notes))
 
     @staticmethod
     def _view_only(forecast: dict[str, Any], view: list[int]) -> RaceMarks:
@@ -87,7 +92,15 @@ class TypeMarks:
         dangers = [number for number in _danger_candidates(popularity, rank) if number != view[0]]
         reasons = {view[0]: VIEW_REASON, **{number: f"{popularity[number]}番人気だが、見立てでは3着以内が {rank[number]}位" for number in dangers}}
         mates = [number for number in view[1:] if number not in dangers]
-        return RaceMarks(view[0], tuple(mates[:MATES]), None, tuple(dangers), False, reasons)
+        notes = mates[MATES:MATES + NOTES]
+        reasons.update(_note_reasons(forecast, notes))
+        return RaceMarks(view[0], tuple(mates[:MATES]), None, tuple(dangers), False, reasons, "", tuple(notes))
+
+
+def _note_reasons(forecast: dict[str, Any], notes: list[int]) -> dict[int, str]:
+    """注 の理由（見立ての順位と、買い目に入れないこと）。"""
+    rank = {number: place + 1 for place, number in enumerate(own_win_order(forecast))}
+    return {number: f"ひもの候補（見立て {rank[number]}位。買い目には入れない）" for number in notes}
 
 
 def _popularity(forecast: dict[str, Any]) -> dict[int, int]:
