@@ -64,28 +64,29 @@ def test_成績の文は_通知に出した買い目の成績だけを書く() -
 
 
 class _WidePayouts(_Payouts):
-    """``_Payouts`` に、ワイド 5-7 の 700円を足したもの。"""
+    """``_Payouts`` に、3連複 5-7-9 の 700円を足したもの。"""
 
     def yen(self, race_id: str, ticket_type: str, combo: str) -> int | None:
-        return 700 if (ticket_type, combo) == ("ワイド", "0507") else super().yen(race_id, ticket_type, combo)
+        return 700 if (ticket_type, combo) == ("3連複", "050709") else super().yen(race_id, ticket_type, combo)
 
 
 def test_型の買い目に2つ以上の券種があれば_型の行の下に券種ごとの内訳を出す() -> None:
-    # 荒れる: 荒れる型の馬単 1→5（外れ）に、高配当のワイド 5-7（当たり）を足したレース
-    forecast = typed_forecast(FLAT, ODDS, payout_rate=0.8, top=5, value=1.20, tickets=(upset_ticket(1, 5), high_ticket("ワイド", 5, 7)))
+    # 荒れる: 荒れる型の馬単 1→5（外れ）に、高配当のワイド 5-7（当たり）を足したレース（期待値1位の馬は線に届かず、単勝は買わない）
+    forecast = typed_forecast(FLAT, {**ODDS, 5: 3.5}, payout_rate=0.8, top=5, value=1.19,
+                              tickets=(upset_ticket(1, 5), high_ticket("3連複", 5, 7, 9)))
     result = RaceResult(forecast, FINISHES, _WidePayouts(), {})
     assert result.typed().text() == "200円 → 700円"
-    assert result.typed_of("馬単").text() == "100円 → 0円" and result.typed_of("ワイド").text() == "100円 → 700円"
-    assert result.typed_of("3連複").text() == "買わない"
+    assert result.typed_of("馬単").text() == "100円 → 0円" and result.typed_of("3連複").text() == "100円 → 700円"
+    assert result.typed_of("ワイド").text() == "買わない"
     results = [(forecast, result)]
     totals = TypeTables().build(DAY, results)[1]
     assert totals.rows[:4] == [["自信あり（的中狙い）", 0, 0, "0円", "0円", "-", "+0円"],
                                ["荒れる（高配当狙い）", 1, 1, "200円", "700円", "350.0%", "+500円"],
                                ["荒れるのうち 馬単", 1, 0, "100円", "0円", "0.0%", "-100円"],
-                               ["荒れるのうち ワイド", 1, 1, "100円", "700円", "700.0%", "+600円"]]
+                               ["荒れるのうち 3連複", 1, 1, "100円", "700円", "700.0%", "+600円"]]
     assert [row[0] for row in totals.rows[4:]] == ["混戦（期待値狙い）", TYPE_TOTAL]
     lines = DayDigest().text(DAY, results, totals).splitlines()
-    assert "荒れるのうち ワイド: 1レース中 1レース的中　100円 → 700円（回収率 700.0%・収支 +600円）" in lines
+    assert "荒れるのうち 3連複: 1レース中 1レース的中　100円 → 700円（回収率 700.0%・収支 +600円）" in lines
 
 
 def test_全部の結果が届いていれば_結果待ちは書かない() -> None:

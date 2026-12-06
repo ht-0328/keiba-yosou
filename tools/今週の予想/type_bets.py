@@ -22,7 +22,9 @@ OPEN_VALUE_LINE = 1.20
 OPEN_PARTNERS = 4
 #: 混戦で高配当のワイドを足す線: ◎（期待値1位の馬）の期待値。高配当の3連複は、混戦なら線なしで足す。
 OPEN_WIDE_VALUE_LINE = 1.10
-#: 荒れるで高配当のワイドを足す線: 期待値1位の馬（公開ルールの直した ◎。通知の ◎ とは別の馬のことがある）の期待値。
+#: 荒れるで ◎（期待値1位の馬）から買う線。混戦と同じ買い方（単勝 ◎ と、馬単 ◎→相手）を、荒れるのレースでも線以上なら買う。
+UPSET_VALUE_LINE = 1.20
+#: 荒れるで高配当のワイドを足す線: 期待値1位の馬（公開ルールの直した ◎）の期待値。
 UPSET_WIDE_VALUE_LINE = 1.20
 #: 荒れるで高配当の3連複を足す線: 1番人気の単勝オッズ（倍）。
 UPSET_TRIO_FAVORITE_LINE = 3.5
@@ -44,6 +46,7 @@ class TypeBets:
       単勝 ◎ と、馬単 ◎→相手（◎ を除いた勝つ確率の高い順に ``OPEN_PARTNERS`` 頭）。
       足す買い目: ◎ の期待値が ``OPEN_WIDE_VALUE_LINE`` 以上なら高配当のワイド、線なしで高配当の3連複。
     - 荒れる（高配当狙い）: 予想に入っている荒れる型の馬単（``UPSET_EXACTA_LABEL``。60倍以上で期待値 1.15 以上の組を確率の高い順に 10点まで）の全部。
+      期待値1位の馬の期待値が ``UPSET_VALUE_LINE`` 以上なら、混戦と同じ 単勝 ◎ と 馬単 ◎→相手 も買う（同じ馬単の組は1回だけ）。
       足す買い目: 期待値1位の馬の期待値が ``UPSET_WIDE_VALUE_LINE`` 以上なら高配当のワイド、1番人気の単勝が ``UPSET_TRIO_FAVORITE_LINE`` 倍以上なら高配当の3連複。
     高配当のワイド・3連複は、予想に入っている高配当の買い目（``HIGH_PAYOUT_LABELS``。券種ごとの高配当の線以上・期待値の線以上の組を 10点まで）の全部。
     線の決め方と過去の成績は、設計書「買うレースと買い目を決める」08 の 2 の「レースの型と買い目」。
@@ -109,14 +112,19 @@ class TypeBets:
     @classmethod
     def _upset(cls, forecast: dict[str, Any]) -> TypeBets:
         judged = forecast.get(PUBLIC_RULE) or {}
-        wide = bool(judged.get("ready")) and float(judged["value"]) >= UPSET_WIDE_VALUE_LINE
+        value = float(judged["value"]) if judged.get("ready") else None
+        main = _open_part(forecast, int(judged["top"]), value) if value is not None and value >= UPSET_VALUE_LINE else None
+        wide = value is not None and value >= UPSET_WIDE_VALUE_LINE
         odds = _win_odds(forecast)
         trio = bool(odds) and min(odds.values()) >= UPSET_TRIO_FAVORITE_LINE
-        parts = [_upset_part(forecast), _high_part(forecast, TicketType.WIDE) if wide else None,
+        parts = [main, _upset_part(forecast, main), _high_part(forecast, TicketType.WIDE) if wide else None,
                  _high_part(forecast, TicketType.TRIO) if trio else None]
         added = "・".join(name for name, on in ((TicketType.WIDE.label, wide), (TicketType.TRIO.label, trio)) if on)
         missing = f"。高配当の{added}も無い" if added else ""
-        return cls._joined(parts, f"60倍以上で期待値 {UPSET_EXACTA_VALUE_LINE:.2f} 以上の馬単が無い{missing}")
+        if value is None:
+            return cls._joined(parts, f"60倍以上で期待値 {UPSET_EXACTA_VALUE_LINE:.2f} 以上の馬単が無い{missing}")
+        return cls._joined(parts, f"◎ の期待値 {value:.2f}。{UPSET_VALUE_LINE:.2f} 以上で単勝と馬単を買う。"
+                                  f"60倍以上で期待値 {UPSET_EXACTA_VALUE_LINE:.2f} 以上の馬単も無い{missing}")
 
     @classmethod
     def _joined(cls, parts: list[_Part | None], reason: str) -> TypeBets:
@@ -146,9 +154,10 @@ def _open_part(forecast: dict[str, Any], top: int, value: float) -> _Part:
                      f"（{len(tickets)}点 {len(tickets) * STAKE_YEN:,}円。◎ の期待値 {value:.2f}）")
 
 
-def _upset_part(forecast: dict[str, Any]) -> _Part | None:
-    """荒れるの主な買い目: 荒れる型の馬単の全部。無ければ None。"""
-    return _listed_part(upset_tickets(forecast), EXACTA)
+def _upset_part(forecast: dict[str, Any], main: _Part | None = None) -> _Part | None:
+    """荒れるの買い目: 荒れる型の馬単の全部（``main`` の馬単と同じ組は、同じ馬券を2回買わないように除く）。無ければ None。"""
+    held = {combo for ticket_type, combo, _ in (main[0] if main else ()) if ticket_type == EXACTA}
+    return _listed_part([ticket for ticket in upset_tickets(forecast) if str(ticket["combo"]) not in held], EXACTA)
 
 
 def _high_part(forecast: dict[str, Any], ticket_type: TicketType) -> _Part | None:

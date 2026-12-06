@@ -2,30 +2,46 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
+from 今週の予想.corrected_win import corrected_win
 from 今週の予想.race_grades import RaceGrades
+from 今週の予想.typed_forecast import TypedForecast
 
 #: 複勝の券種の名前（買い目の行から複勝だけを拾う）。
 _PLACE = "複勝"
+#: 印の付かなかった馬の字。
+_NO_MARK = "－"
+#: 総合の文の終わりの「→ 印（役割）: 理由。」の始まり（``HorseEvaluator`` の書き方）。
+_MARK_ARROW = "→ "
+#: 総合の文の中の、1着の確率と単勝の期待値の書き方（``HorseEvaluator`` と同じ形）。
+_WIN_SENTENCE = re.compile(r"1着になる確率は [\d.]+%、単勝の期待値は [\d.]+。")
 
 
 class ReasonDocument:
     """``RaceForecaster.forecast`` の辞書を、人が読む全頭の予想根拠の Markdown にする。
 
-    頭にレースの時点・期待度（等級と点数）・印の並び・複勝の買い目。そのあと全頭を3着以内の確率の高い順に、馬ごとに
+    頭にレースの時点と、そのレースの判断。そのあと全頭を3着以内の確率の高い順に、馬ごとに
     確率と期待値、総合の文（確率・市場との差・押し上げた／割り引いた分類・印とその理由）、良い点・悪い点（分類ごとの確率の動きと根拠の特徴量）、
     近走の文（近5走・敗因の候補・評価のことば）を並べる。前の版の結果（``story`` が無い）は近走を省く。
+
+    発走前の通知に添付するので、通知と同じことを言う。レースの型を判定できる予想（当日の予想。``TypedForecast``）は、頭に 型の行（狙いか見送り）・
+    印・買い目を通知と同じ形で出し、馬ごとの印・1着の確率・単勝の期待値も通知と同じもの（型ごとの印、直した1着の確率 × 単勝オッズ）にする。
+    型を判定できない予想（木曜・前日など）は、前からの形（期待度・前からの印・複勝の買い目）のまま出す。
     """
 
     def markdown(self, forecast: dict[str, Any]) -> str:
-        lines = [f"# {forecast['title']} の全頭の予想根拠", "", *self._head(forecast), ""]
+        typed = TypedForecast.of(forecast)
+        judged = typed.race_type.judged
+        lines = [f"# {forecast['title']} の全頭の予想根拠", "", *(self._typed_head(forecast, typed) if judged else self._head(forecast)), ""]
+        fixed = corrected_win(forecast) if judged else {}
         for horse in forecast["horses"]:
-            lines += self._horse(horse)
+            lines += self._horse(self._as_notified(horse, typed, fixed) if judged else horse)
         return "\n".join(lines)
 
     def _head(self, forecast: dict[str, Any]) -> list[str]:
-        marks = " ".join(f"{horse['mark']}{horse['horse_no']}" for horse in forecast["horses"] if horse["mark"] != "－")
+        marks = " ".join(f"{horse['mark']}{horse['horse_no']}" for horse in forecast["horses"] if horse["mark"] != _NO_MARK)
         place = [ticket["label"] + (f"（{ticket['dropped']}で外す）" if ticket.get("dropped") else "")
                  for ticket in forecast.get("tickets", []) if ticket["ticket_type"] == _PLACE]
         return [
@@ -36,6 +52,38 @@ class ReasonDocument:
             f"- 複勝の買い目: {'・'.join(place) if place else 'なし'}",
             f"- 作成: {forecast['made_at']}",
         ]
+
+    @staticmethod
+    def _typed_head(forecast: dict[str, Any], typed: TypedForecast) -> list[str]:
+        """通知と同じ判断（型の行・印・買い目・注意と注）。通知に出さない期待度・前からの印・複勝の買い目は書かない。"""
+        marks = " ".join(f"{mark}{number}" for number, mark in typed.marks.items())
+        bets = [f"- {typed.bets.line()}"] if len(typed.bets.parts) < 2 else [f"- 買い目（合計 {typed.bets.yen:,}円）:",
+                                                                             *(f"  - {part}" for part in typed.bets.parts)]
+        notes = [f"- {note}" for note in (typed.caution, typed.bet_note()) if note]
+        return [
+            f"- 時点: {forecast['timing']}（{forecast['timing_reason']}）",
+            f"- 予想: {forecast['model']}",
+            f"- {typed.type_line()}",
+            f"- 印: {marks or 'なし'}",
+            *bets,
+            *notes,
+            f"- 作成: {forecast['made_at']}",
+        ]
+
+    @staticmethod
+    def _as_notified(horse: dict[str, Any], typed: TypedForecast, fixed: dict[int, float]) -> dict[str, Any]:
+        """馬の印・1着の確率・単勝の期待値・総合の文の印の部分を、通知と同じものに差し替えた写し。"""
+        number = int(horse["horse_no"]) if horse.get("horse_no") is not None else None
+        mark = typed.marks.get(number, _NO_MARK)
+        reason = typed.reasons.get(number, "")
+        body, arrow, _ = str(horse.get("summary") or "").rpartition(_MARK_ARROW)
+        summary = (body if arrow else str(horse.get("summary") or "")) + f"{_MARK_ARROW}{mark}" + (f": {reason}。" if reason else "。")
+        made = {**horse, "mark": mark}
+        odds = horse.get("win_odds")
+        if number in fixed and isinstance(odds, (int, float)):
+            made["win_probability"], made["win_value"] = fixed[number], fixed[number] * float(odds)
+            summary = _WIN_SENTENCE.sub(f"1着になる確率は {made['win_probability']:.1%}、単勝の期待値は {made['win_value']:.2f}。", summary)
+        return {**made, "summary": summary}
 
     def _horse(self, horse: dict[str, Any]) -> list[str]:
         popularity = f"{horse['popularity']:.0f}番人気" if horse.get("popularity") is not None else "人気なし"
