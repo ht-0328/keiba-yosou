@@ -33,6 +33,8 @@ class JraRaceCard:
     frames: Mapping[int, int]
     #: 型ごとの買い目の中身（``TypeBets.shown``。例 ``馬単 3→7 100円（◎ の期待値 1.08）``）。買わないレースは空。
     bet: str = ""
+    #: 型ごとの買い目を、買い方ごとに分けたもの（``TypeBets.parts``。型の主な買い目・高配当のワイド・高配当の3連複の順。買うものだけ）。
+    bet_parts: tuple[str, ...] = ()
     #: 買い目の合計の金額（``TypeBets.yen``。買わなければ 0）。
     bet_yen: int = 0
     #: 買わない理由（``TypeBets.reason``。買うレースは空）。
@@ -64,16 +66,20 @@ class JraRaceCard:
 
     @property
     def bet_line(self) -> str:
-        """通知の文の、買い目の1行（買わなければ「買い目: なし（理由）」）。"""
+        """通知の文の、買い目の行（買わなければ「買い目: なし（理由）」）。買い方が2つ以上あるレースは、見出しの行の下に、買い方ごとに1行ずつ。"""
         if not self.bet_yen:
             return f"{FOOTER_LABEL}: なし（{self.bet_reason}）" if self.bet_reason else f"{FOOTER_LABEL}: なし"
-        return f"{FOOTER_LABEL}（合計 {self.bet_yen:,}円）: {self.bet}"
+        head = f"{FOOTER_LABEL}（合計 {self.bet_yen:,}円）:"
+        if len(self.bet_parts) < 2:
+            return f"{head} {self.bet}"
+        return "\n".join([head, *(f"・{part}" for part in self.bet_parts)])
 
     @property
     def footer(self) -> BetFooter:
-        """画像の買い目の欄（型ごとの買い目の1行・公開ルールの単勝の1行・2つを足した合計。買う行が無ければ「なし」と理由）。
+        """画像の買い目の欄（型ごとの買い目を買い方ごとに1行ずつ・公開ルールの単勝の1行・全部を足した合計。買う行が無ければ「なし」と理由）。
         買わないほうは、理由を小さく添える。"""
-        bought = [line for line, yen in ((self.bet, self.bet_yen), (self.public_win, self.public_win_yen)) if yen]
+        own = list(self.bet_parts or (self.bet,)) if self.bet_yen else []
+        bought = [*own, *([self.public_win] if self.public_win_yen else [])]
         notes = []
         if not self.bet_yen and self.bet_reason:
             notes.append(f"型の買い目はなし（{self.bet_reason}）" if bought else self.bet_reason)

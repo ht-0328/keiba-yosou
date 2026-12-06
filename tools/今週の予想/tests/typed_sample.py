@@ -13,6 +13,13 @@ def upset_ticket(first: int, second: int) -> dict[str, Any]:
             "label": f"{first}→{second}", "stake_units": 1.0, "value": 1.2, "probability": 0.01, "odds": 120.0, "dropped": ""}
 
 
+def high_ticket(ticket_type: str, *horses: int) -> dict[str, Any]:
+    """高配当の買い目の1点（``ticket_type`` は ワイド・3連複 など。組は ``horses`` の馬番）。"""
+    return {"rule": f"{ticket_type}（高配当）", "ticket_type": ticket_type, "combo": "".join(f"{number:02d}" for number in horses),
+            "horses": list(horses), "label": "-".join(str(number) for number in horses), "stake_units": 1.0, "value": 1.1,
+            "probability": 0.02, "odds": 55.0, "dropped": ""}
+
+
 def typed_forecast(corrected: dict[int, float], odds: dict[int, float], payout_rate: float | None = 0.5, top: int | None = None,
                    value: float | None = None, tickets: tuple[dict[str, Any], ...] = (), timing: str = "当日") -> dict[str, Any]:
     """``corrected`` は 馬番 → 直した1着の確率、``odds`` は 馬番 → 単勝オッズ。``top``・``value`` は期待値1位の馬（公開ルールの直した ◎）とその期待値。"""

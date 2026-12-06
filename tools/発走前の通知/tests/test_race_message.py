@@ -9,7 +9,7 @@ import pytest
 
 from 今週の予想.forecast_store import ForecastStore
 from 今週の予想.tests.test_forecast_store import sample_forecast
-from 今週の予想.tests.typed_sample import typed_forecast, upset_ticket
+from 今週の予想.tests.typed_sample import high_ticket, typed_forecast, upset_ticket
 
 from 発走前の通知.race_message import RaceMessage
 from 発走前の通知.position_counts import PositionCounts
@@ -84,11 +84,11 @@ def test_型の買い目を買わないレースは_型と印を出して_買い
     message, _ = _message(tmp_path, forecast)
     lines = message.build(RID).text.splitlines()
     assert lines[2] == "◎ 9 馬9：単勝 30倍以下の馬の中で期待値がいちばん高い"
-    assert lines[-2:] == ["買い目: なし（◎ の期待値 1.10。1.20 以上で買う）", "公開ルールの単勝: 9 100円（期待値 1.10）"]
+    assert lines[-2:] == ["買い目: なし（◎ の期待値 1.10。1.20 以上で買う。高配当のワイド・3連複も無い）", "公開ルールの単勝: 9 100円（期待値 1.10）"]
     # 画像の買い目の欄は、買う行（公開ルールの単勝）と合計。型の買い目を買わない理由は小さく添える
     footer = message.card(forecast, RACE, {}).footer
     assert footer.lines == ("公開ルールの単勝: 9 100円（期待値 1.10）",) and footer.total == "合計 100円"
-    assert footer.notes == ("型の買い目はなし（◎ の期待値 1.10。1.20 以上で買う）",)
+    assert footer.notes == ("型の買い目はなし（◎ の期待値 1.10。1.20 以上で買う。高配当のワイド・3連複も無い）",)
 
 
 def test_荒れるのレースは_高配当の馬単の組をまとめて買える形で出す(tmp_path: Path) -> None:
@@ -102,6 +102,21 @@ def test_荒れるのレースは_高配当の馬単の組をまとめて買え�
     assert lines[-2:] == ["買い目（合計 300円）: 馬単 1着流し 7 → 1・3・9 各 100円（3点 300円）",
                           "公開ルールの単勝: 9 100円（期待値 1.10。◎ 7 とは別の馬）"]
     assert message.card(forecast, RACE, {}).footer.total == "合計 400円"
+
+
+def test_買い方が2つ以上あるレースは_買い目を買い方ごとに1行ずつ出す(tmp_path: Path) -> None:
+    tickets = (high_ticket("ワイド", 5, 9), high_ticket("3連複", 3, 7, 9))
+    forecast = _typed(payout_rate=0.55, top=9, value=1.50, tickets=tickets)
+    message, _ = _message(tmp_path, forecast)
+    lines = message.build(RID).text.splitlines()
+    # 混戦で線を超えたレース: 主な買い目（単勝と馬単）に、高配当のワイドと3連複を足す
+    assert lines[-5:-3] == ["買い目（合計 700円）:", "・単勝 9 100円 ／ 馬単 1着流し 9 → 1・3・5・7 各 100円（5点 500円。◎ の期待値 1.50）"]
+    assert lines[-3].startswith("・ワイド（高配当） ") and lines[-3].endswith(" 100円（1点 100円）")
+    assert lines[-2].startswith("・3連複（高配当） ") and lines[-2].endswith(" 100円（1点 100円）")
+    assert lines[-1] == "公開ルールの単勝: 9（買い目の単勝と同じ馬券。重ねて買わない）"
+    # 画像の買い目の欄も、買い方ごとに1行ずつ
+    footer = message.card(forecast, RACE, {}).footer
+    assert len(footer.lines) == 3 and footer.lines[1].startswith("ワイド（高配当） ") and footer.total == "合計 700円"
 
 
 class _Tendencies:
