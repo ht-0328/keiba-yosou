@@ -42,7 +42,8 @@ def _typed(**parts) -> dict:
     """保存できる形の予想（``sample_forecast``）に、型の判定に使う中身（全頭の直した確率・単勝オッズ・配当率・荒れる型の馬単）を入れたもの。"""
     made = typed_forecast(FLAT, ODDS, **parts)
     base = sample_forecast(RID)
-    horses = [{**base["horses"][0], **horse, "rank": place + 1} for place, horse in enumerate(made["horses"])]
+    # 市場の見立てとの差（updown）は負にしておく（正の馬がいると 注 が付く。☆・注・消 は専用のテストで見る）
+    horses = [{**base["horses"][0], "updown": -0.1, **horse, "rank": place + 1} for place, horse in enumerate(made["horses"])]
     return {**base, "timing": "当日", "payout_rate": made["payout_rate"], "public_rule": made["public_rule"], "horses": horses,
             "tickets": [*base["tickets"], *made["tickets"]]}
 
@@ -102,6 +103,27 @@ def test_荒れるのレースは_高配当の馬単の組をまとめて買え�
     assert lines[-2:] == ["買い目（合計 300円）: 馬単 1着流し 7 → 1・3・9 各 100円（3点 300円）",
                           "公開ルールの単勝: 9 100円（期待値 1.10。◎ 7 とは別の馬）"]
     assert message.card(forecast, RACE, {}).footer.total == "合計 400円"
+
+
+def test_型の印の付かなかった馬に_前からの決まりで_星と注と消を足して_理由を添える(tmp_path: Path) -> None:
+    # 8頭。型の印は ◎9 ○3 ▲7 △1 △5（混戦）。残りの 2・11・13 のうち、11 は予想の 消（危険な人気馬）、13 は穴馬で複勝の期待値がいちばん高く、
+    # 2 は市場の見立てより来ると見る度合いが正
+    corrected = {**FLAT, 11: 0.05, 13: 0.04}
+    odds = {**ODDS, 11: 5.0, 13: 40.0}
+    extras = {11: {"mark": "消", "is_danger": True, "mark_reason": "危険な人気馬（3番人気）", "popularity": 3.0},
+              13: {"popularity": 8.0, "place_value": 1.30}, 2: {"popularity": 7.0, "place_value": 0.50, "updown": 0.4, "market_top3": 0.05}}
+    made = typed_forecast(corrected, odds, payout_rate=0.55, top=9, value=1.10, extras=extras)
+    base = sample_forecast(RID)
+    horses = [{**base["horses"][0], "updown": -0.1, "popularity": 1.0, **horse, "rank": place + 1} for place, horse in enumerate(made["horses"])]
+    forecast = {**base, "timing": "当日", "payout_rate": 0.55, "public_rule": made["public_rule"], "horses": horses, "tickets": base["tickets"]}
+    message, _ = _message(tmp_path, forecast)
+    lines = message.build(RID).text.splitlines()
+    assert lines[2:9] == ["◎ 9 馬9：単勝 30倍以下の馬の中で期待値がいちばん高い", "○ 3 馬3", "▲ 7 馬7", "△ 1 馬1・5 馬5",
+                          "☆ 13 馬13：穴馬（8番人気）の中で複勝の期待値がいちばん高い（1.30）",
+                          "注 2 馬2：印の無い馬の中で、市場の見立て（5.0%）より来ると見る度合いがいちばん大きい（予想 28.0%）",
+                          "消 11 馬11：危険な人気馬（3番人気）"]
+    card = message.card(forecast, RACE, {})
+    assert list(card.table["mark"]) == ["◎", "○", "▲", "△", "△", "☆", "注", "消"]
 
 
 def test_買い方が2つ以上あるレースは_買い目を買い方ごとに1行ずつ出す(tmp_path: Path) -> None:

@@ -104,16 +104,23 @@ class MarkRule:
             table.loc[row, MARK_REASON] = self._danger_reason(table.loc[row])
         self._mark_top_and_ranks(table, any_danger=len(dangers) > 0)
         self._mark_axis(table)
-        # ☆ は2段: 買い目の相手に入れる ☆（期待値が線以上）を先に付けてから 注 を選び、☆ の無いレースだけ、残りの穴馬に表示だけの ☆ を付ける
-        # （注 の選び方と買い目を、表示だけの ☆ を足す前と同じにするため）
-        self._mark_value(table, PLACE_VALUE_LINE)
-        self._mark_note(table)
-        if not (table[MARK] == VALUE_MARK).any():
-            self._mark_value(table, -np.inf)
+        self.mark_value_and_note(table)
         for row in table.index[table[MARK] == NO_MARK]:
             table.loc[row, MARK_REASON] = (UNRATED_REASON if table.loc[row, UNRATED]
                                            else self._out_reason(table.loc[row], any_danger=len(dangers) > 0))
         return table
+
+    def mark_value_and_note(self, table: pd.DataFrame) -> None:
+        """印の付いていない馬に ☆ と 注 を付ける（``table`` の列 ``mark``・``mark_reason`` を書き換える。ほかに列 ``unrated``・``popularity``・
+        ``place_value``・``updown``・``market_top3``・``probability`` が要る）。
+
+        ☆ は2段: 買い目の相手に入れる ☆（期待値が線以上）を先に付けてから 注 を選び、☆ の無いレースだけ、残りの穴馬に表示だけの ☆ を付ける
+        （注 の選び方と買い目を、表示だけの ☆ を足す前と同じにするため）。型ごとの印に ☆ と 注 を足す ``SideMarks`` も、この決まりを使う。
+        """
+        self._mark_value(table, PLACE_VALUE_LINE)
+        self._mark_note(table)
+        if not (table[MARK] == VALUE_MARK).any():
+            self._mark_value(table, -np.inf)
 
     def _mark_top_and_ranks(self, table: pd.DataFrame, *, any_danger: bool) -> None:
         """危険な人気馬を除いて ◎ を決め、残りに3着以内の確率の順で ○▲△。"""

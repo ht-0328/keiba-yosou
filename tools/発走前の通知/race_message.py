@@ -12,7 +12,7 @@ from 共通 import db
 
 from 今週の予想.forecast_columns import HORSE_NAME, HORSE_NO, MARK, MARK_REASON, PLACE_VALUE, PROBABILITY, WIN_ODDS, WIN_VALUE
 from 今週の予想.forecast_store import ForecastStore
-from 今週の予想.mark_rule import MARK_ORDER, NO_MARK, OUT_MARK, TOP_MARK
+from 今週の予想.mark_rule import MARK_ORDER, NO_MARK, OUT_MARK
 from 今週の予想.typed_forecast import TypedForecast
 
 from 発走前の通知.folders import CENTRAL_FOLDER
@@ -37,7 +37,8 @@ _ORDER = "_order"
 
 class RaceMessage:
     """文は 見出し・レースの型（``RaceType``。自信あり → 的中狙い・荒れる → 高配当狙い・混戦 → 期待値狙い。画像の見出しにも狙いの札）・
-    その日の馬場の傾向（``tendencies``。先に終わった同じ芝ダのレースがあれば）・型ごとの印（``TypeMarks``。◎○▲△。1つの印につき1行）・
+    その日の馬場の傾向（``tendencies``。先に終わった同じ芝ダのレースがあれば）・型ごとの印（``TypeMarks`` の ◎○▲△ と、型の印の付かなかった馬に
+    前からの決まりで足す ☆・注・消（``SideMarks``）。1つの印につき1行で、◎・☆・注・消 の行には理由を添える）・
     型ごとの買い目（``TypeBets``。型の主な買い目と、混戦・荒れるで線を超えたときに足す高配当のワイド・3連複。買い方が2つ以上なら買い方ごとに1行。
     買わないレースは「なし」と理由）・公開ルールの単勝（``PublicWin``。直した ◎ の単勝の1行）。
     出す買い目はこの2つだけで、ほかの買い方（期待値の買い目・印の買い目・推奨買目・型に足さない高配当の買い目・公開ルールの勝負の段）は通知に出さない
@@ -100,10 +101,11 @@ class RaceMessage:
 
     @staticmethod
     def _typed_table(forecast: dict[str, Any], typed: TypedForecast) -> pd.DataFrame:
-        """型ごとの印を付けた表。印の付いた馬は ``TypeMarks`` の並び、無印は 3着以内の確率の高い順。◎ の行に、◎ にした理由を添える。"""
+        """型ごとの印を付けた表。印の付いた馬は ``TypedForecast.marks`` の並び（◎○▲△☆注消）、無印は 3着以内の確率の高い順。
+        ◎・☆・注・消 の行に、その印を付けた理由を添える。"""
         place = {number: index for index, number in enumerate(typed.marks)}
         rows = [{**{column: horse.get(column) for column in _COLUMNS}, MARK: typed.marks.get(_number(horse), NO_MARK),
-                 MARK_REASON: typed.top_reason if typed.marks.get(_number(horse)) == TOP_MARK else None,
+                 MARK_REASON: typed.reasons.get(_number(horse)),
                  _ORDER: place.get(_number(horse), len(place))}
                 for horse in forecast["horses"]]
         table = pd.DataFrame(rows, columns=[*_COLUMNS, _ORDER])

@@ -21,10 +21,12 @@ def high_ticket(ticket_type: str, *horses: int) -> dict[str, Any]:
 
 
 def typed_forecast(corrected: dict[int, float], odds: dict[int, float], payout_rate: float | None = 0.5, top: int | None = None,
-                   value: float | None = None, tickets: tuple[dict[str, Any], ...] = (), timing: str = "当日") -> dict[str, Any]:
-    """``corrected`` は 馬番 → 直した1着の確率、``odds`` は 馬番 → 単勝オッズ。``top``・``value`` は期待値1位の馬（公開ルールの直した ◎）とその期待値。"""
+                   value: float | None = None, tickets: tuple[dict[str, Any], ...] = (), timing: str = "当日",
+                   extras: dict[int, dict[str, Any]] | None = None) -> dict[str, Any]:
+    """``corrected`` は 馬番 → 直した1着の確率、``odds`` は 馬番 → 単勝オッズ。``top``・``value`` は期待値1位の馬（公開ルールの直した ◎）とその期待値。
+    ``extras`` は 馬番 → その馬に足す項目（人気・複勝の期待値・市場の見立てとの差・前からの印など。☆・注・消 を足すテストで使う）。"""
     horses = [{"horse_no": number, "horse_name": f"馬{number}", "win_odds": odds[number], "mark": "－", "probability": 0.3 - 0.01 * number,
-               "place_value": 0.9, "win_value": 0.9} for number in corrected]
+               "place_value": 0.9, "win_value": 0.9, **(extras or {}).get(number, {})} for number in corrected]
     judged = {"ready": top is not None, "top": top, "value": value, "probability": corrected.get(top) if top is not None else None,
               "odds": odds.get(top) if top is not None else None, "partners": [], "line": 1.25, "shobu": False,
               "reason": "" if top is not None else "単勝・複勝・馬連のオッズがそろわない",
