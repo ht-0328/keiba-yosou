@@ -4,14 +4,14 @@ from __future__ import annotations
 
 from datetime import date
 
-from 今週の予想.tests.test_race_type import EIGHT, EIGHT_ODDS, VIEW
-from 今週の予想.tests.typed_sample import big_upset, typed_forecast
+from 今週の予想.tests.test_race_type import EIGHT, EIGHT_ODDS, HUGE_TOP3, VIEW
+from 今週の予想.tests.typed_sample import big_upset, huge_upset, typed_forecast
 from 今週の予想.typed_forecast import TypedForecast
 
 from その日の結果.day_digest import DayDigest
 from その日の結果.race_result import RaceResult
 from その日の結果.tests.test_race_result import FINISHES, _forecast, _Payouts
-from その日の結果.type_tables import TYPE_TOTAL, UPSET_TOTAL, WAITING, TypeTables
+from その日の結果.type_tables import HUGE_TOTAL, TYPE_TOTAL, UPSET_TOTAL, WAITING, TypeTables
 
 DAY = date(2026, 11, 28)
 #: 抜けた馬がいる（1位 0.45）／いない（1位 0.28）。単勝オッズ。
@@ -119,6 +119,19 @@ def test_大荒れの買い目を買った日は_合計の下にそれだけを�
     # 大荒れの買い目を買わなかった日は、その行を出さない
     plain = typed_forecast(FLAT, ODDS, payout_rate=0.5, top=5, value=1.50)
     assert UPSET_TOTAL not in [row[0] for row in TypeTables().build(DAY, [(plain, RaceResult(plain, FINISHES, _Payouts(), {}))])[1].rows]
+
+
+def test_超荒れの買い目を買った日は_合計の下にそれだけを抜き出した行を出す() -> None:
+    # 混戦で ◎ の単勝は買わず、3連複が超荒れの見込みなので、馬連 穴−強い人気馬 と 3連複 穴−◎○▲−全頭 を買うレース。3連複の1つの組が 5,000円
+    forecast = huge_upset(typed_forecast(EIGHT, EIGHT_ODDS, payout_rate=0.5, top=6, value=1.10, own=VIEW), probability=HUGE_TOP3)
+    stakes = TypedForecast.of(forecast).bets.huge_stakes()
+    result = RaceResult(forecast, FINISHES, _TrioPayouts(next(combo for ticket, combo, _ in stakes if ticket == "3連複")), {})
+    spent = len(stakes) * 100
+    assert result.typed_huge().text() == f"{spent:,}円 → 5,000円" and result.typed().text() == result.typed_huge().text()
+    totals = TypeTables().build(DAY, [(forecast, result)])[1]
+    assert [row[0] for row in totals.rows][-2:] == [TYPE_TOTAL, HUGE_TOTAL] and UPSET_TOTAL not in [row[0] for row in totals.rows]
+    assert totals.rows[-1] == [HUGE_TOTAL, 1, 1, f"{spent:,}円", "5,000円", f"{5000 / spent:.1%}", f"{5000 - spent:+,}円"]
+    assert f"「{HUGE_TOTAL}」の行は" in totals.note
 
 
 def test_全部の結果が届いていれば_結果待ちは書かない() -> None:

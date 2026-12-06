@@ -35,3 +35,17 @@ def big_upset(forecast: dict[str, Any]) -> dict[str, Any]:
     total = sum(inverse.values())
     horses = [{**horse, "market_win": inverse[int(horse["horse_no"])] / total} for horse in forecast["horses"]]
     return {**forecast, "horses": horses, "trio_upset": "大荒れ"}
+
+
+#: 8頭の複勝の最低オッズ（1番が1番人気）。合計 3 にそろえた3着以内率は 1番 0.72 … 6番 0.25・7番 0.14・8番 0.10。
+PLACE_ODDS = {1: 1.2, 2: 1.4, 3: 1.8, 4: 2.2, 5: 2.8, 6: 3.5, 7: 6.0, 8: 9.0}
+
+
+def huge_upset(forecast: dict[str, Any], place_odds: dict[int, float] | None = None, probability: dict[int, float] | None = None) -> dict[str, Any]:
+    """``forecast`` を、3連複が超荒れの見込みのレースにする（各馬に複勝の最低オッズ ``place_odds_low`` を足す。``probability`` は
+    馬番 → 予想の3着以内の確率で、指定した馬だけ置き換える）。"""
+    place_odds = place_odds or PLACE_ODDS
+    horses = [{**horse, "place_odds_low": place_odds[int(horse["horse_no"])],
+               **({"probability": (probability or {})[int(horse["horse_no"])]} if int(horse["horse_no"]) in (probability or {}) else {})}
+              for horse in forecast["horses"]]
+    return {**forecast, "horses": horses, "trio_upset": "超荒れ"}

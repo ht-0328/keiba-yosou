@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from 今週の予想.race_type import CONFIDENT, OPEN, UPSET, RaceType
-from 今週の予想.tests.typed_sample import big_upset, typed_forecast
+from 今週の予想.tests.typed_sample import big_upset, huge_upset, typed_forecast
 from 今週の予想.type_bets import TypeBets
 from 今週の予想.type_marks import TypeMarks
 from 今週の予想.typed_forecast import TypedForecast
@@ -178,7 +178,46 @@ def test_大荒れの見込みで本命の見立てが2位以内なら_馬連の
     assert typed.aim == "期待値狙い・大荒れ狙い" and typed.type_line().startswith("型: 混戦 → 期待値狙い・大荒れ狙い（")
 
 
-def test_大荒れでないレースは_大荒れの買い目を買わず_注は買い目に入れない() -> None:
-    typed = TypedForecast.of({**big_upset(typed_forecast(EIGHT, EIGHT_ODDS, payout_rate=0.5, top=6, value=1.10, own=VIEW)), "trio_upset": "超荒れ"})
-    assert typed.stakes() == [] and typed.bets.upset_stakes() == [] and typed.aim == "見送り"
+def test_大荒れでも超荒れでもないレースは_荒れの買い目を買わず_注は買い目に入れない() -> None:
+    plain = {**huge_upset(big_upset(typed_forecast(EIGHT, EIGHT_ODDS, payout_rate=0.5, top=6, value=1.10, own=VIEW)), probability=HUGE_TOP3),
+             "trio_upset": "中荒れ"}
+    typed = TypedForecast.of(plain)
+    assert typed.stakes() == [] and typed.bets.upset_stakes() == [] and typed.bets.huge_stakes() == [] and typed.aim == "見送り"
     assert typed.reasons[3] == "ひもの候補（見立て 5位。買い目には入れない）"
+
+
+#: 超荒れのテストの、予想の3着以内の確率の置き換え: 3番・4番（人気馬）を複勝オッズより来ると見る（7番・8番は元の値のままで穴）。
+HUGE_TOP3 = {3: 0.55, 4: 0.45}
+
+
+def test_超荒れの見込みで穴がいれば_馬連の穴と強い人気馬と_3連複の穴と本命対抗単穴と全頭を別の行で買い_狙いは超荒れ狙い() -> None:
+    typed = TypedForecast.of(huge_upset(typed_forecast(EIGHT, EIGHT_ODDS, payout_rate=0.5, top=6, value=1.10, own=VIEW), probability=HUGE_TOP3))
+    assert typed.marks == {6: "◎", 5: "○", 4: "▲", 1: "△", 7: "△", 3: "注", 8: "注", 2: "消"}
+    # ◎6 は単勝の線に届かない（型の買い目は無い）。穴は 7・8、強い人気馬は 3・4（2 は消）
+    huge = typed.bets.huge_stakes()
+    assert huge and huge == typed.stakes() and not typed.bets.type_bought and typed.bets.upset_stakes() == []
+    assert [combo for ticket, combo, _ in huge if ticket == "馬連"] == ["0307", "0308", "0407", "0408"]
+    assert sum(1 for ticket, _, _ in huge if ticket == "3連複") == 21
+    assert len(typed.bets.parts) == 2 and typed.bets.parts[0].startswith("馬連 ") and typed.bets.parts[1].startswith("3連複 ")
+    assert typed.bets.parts[0].endswith("各 100円（4点 400円。3連複は超荒れの見込み。穴 7・8（6番人気以下で、予想が複勝オッズより来ると見ている馬）− 強い人気馬）")
+    assert typed.bets.parts[1].endswith("各 100円（21点 2,100円。3連複は超荒れの見込み。穴 − ◎○▲ − 消を除いた全頭）")
+    assert typed.aim == "超荒れ狙い" and typed.type_line().startswith("型: 混戦 → 超荒れ狙い（")
+    # 超荒れの買い目は穴の馬と全頭を使う決まりなので、印の無い馬の注の行には数えない
+    assert typed.bets.mark_tickets == () and typed.bet_note() == ""
+    assert typed.reasons[3] == "ひもの候補（見立て 5位。3連複が超荒れの見込みなので、穴の馬がいれば、超荒れの買い目の3連複（3頭目は消を除いた全頭）に入る）"
+
+
+def test_超荒れの見込みでも穴がいなければ買わず_理由を出す() -> None:
+    typed = TypedForecast.of(huge_upset(typed_forecast(EIGHT, EIGHT_ODDS, payout_rate=0.5, top=6, value=1.10, own=VIEW),
+                                        probability={**HUGE_TOP3, 7: 0.10, 8: 0.10}))
+    assert typed.stakes() == [] and typed.aim == "見送り"
+    assert typed.bets.reason.endswith("。3連複は超荒れの見込みだが、穴（6番人気以下で、予想が複勝オッズより来ると見ている馬）がいない")
+
+
+def test_超荒れの見込みで型の買い目もあれば_型の買い目の後ろに超荒れの買い目を並べる() -> None:
+    # 期待値1位の 5 の期待値が線に届く（単勝と馬単を買う）。超荒れの買い目はその後ろの2行
+    typed = TypedForecast.of(huge_upset(typed_forecast(EIGHT, EIGHT_ODDS, payout_rate=0.5, top=5, value=1.30, own=VIEW), probability=HUGE_TOP3))
+    huge = typed.bets.huge_stakes()
+    assert typed.bets.type_bought and len(typed.bets.parts) == 3 and typed.stakes()[-len(huge):] == huge
+    assert typed.bets.mark_tickets == tuple(typed.stakes()[:-len(huge)])
+    assert typed.aim == "期待値狙い・超荒れ狙い"
