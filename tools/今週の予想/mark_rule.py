@@ -115,7 +115,7 @@ class MarkRule:
         ``place_value``・``updown``・``market_top3``・``probability`` が要る）。
 
         ☆ は2段: 買い目の相手に入れる ☆（期待値が線以上）を先に付けてから 注 を選び、☆ の無いレースだけ、残りの穴馬に表示だけの ☆ を付ける
-        （注 の選び方と買い目を、表示だけの ☆ を足す前と同じにするため）。型ごとの印に ☆ と 注 を足す ``SideMarks`` も、この決まりを使う。
+        （注 の選び方と買い目を、表示だけの ☆ を足す前と同じにするため）。
         """
         self._mark_value(table, PLACE_VALUE_LINE)
         self._mark_note(table)

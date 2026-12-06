@@ -53,6 +53,7 @@ from 今週の予想.day_planner import DayPlanner  # noqa: E402
 from 今週の予想.day_summary import DaySummary  # noqa: E402
 from 今週の予想.forecast_paces import ForecastPaces  # noqa: E402
 from 今週の予想.forecast_store import DEFAULT_FOLDER, ForecastStore  # noqa: E402
+from 今週の予想.own_view_store import OwnViewStore  # noqa: E402
 from 今週の予想.forecast_table import ForecastTable  # noqa: E402
 from 今週の予想.forecast_version import FORECAST_VERSION  # noqa: E402
 from 今週の予想.model_folders import DEFAULT_FAVORITE_MODELS, DEFAULT_HIGH_PAYOUT_MODELS, DEFAULT_MODELS  # noqa: E402
@@ -75,7 +76,8 @@ _RID = card.CARD_LIST_HEADERS.index("rid")
 def main(args) -> None:
     store = ForecastStore(args.out_dir)
     review = ReviewStore(args.review_db)
-    forecaster = RaceForecaster(args.models, args.favorite_models, review_store=review, high_payout_models=args.high_payout_models)
+    forecaster = RaceForecaster(args.models, args.favorite_models, review_store=review, high_payout_models=args.high_payout_models,
+                                own_views=OwnViewStore(args.out_dir))
     tables: list[Table] = []
     with db.open_db(args.db) as con:
         _prepare_facts(con, args)

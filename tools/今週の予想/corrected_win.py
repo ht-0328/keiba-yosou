@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from 今週の予想.forecast_columns import PUBLIC_RULE
+from 今週の予想.forecast_columns import HORSE_NO, PUBLIC_RULE, WIN_ODDS
 
 #: 公開ルールの判定の辞書の、全頭の直した1着の確率の鍵（馬番の文字 → 確率）。
 _CORRECTED = "corrected"
@@ -21,6 +21,14 @@ def corrected_shares(forecast: dict[str, Any]) -> dict[int, float]:
     raw = corrected_win(forecast)
     total = sum(raw.values())
     return {number: probability / total for number, probability in raw.items()} if total > 0 else {}
+
+
+def corrected_values(forecast: dict[str, Any]) -> dict[int, float]:
+    """馬番 → 期待値（直した1着の確率 × 単勝オッズ）。直した確率か単勝オッズの無い馬は入らない。"""
+    raw = corrected_win(forecast)
+    odds = {int(horse[HORSE_NO]): horse.get(WIN_ODDS) for horse in forecast.get("horses") or [] if horse.get(HORSE_NO) is not None}
+    return {number: probability * float(odds[number]) for number, probability in raw.items()
+            if isinstance(odds.get(number), (int, float)) and not isinstance(odds.get(number), bool)}
 
 
 def by_probability(forecast: dict[str, Any]) -> list[int]:

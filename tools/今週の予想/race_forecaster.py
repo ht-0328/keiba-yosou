@@ -45,6 +45,8 @@ from 今週の予想.reverse_exacta_judge import LINE as REVERSE_LINE
 from 今週の予想.reverse_exacta_judge import ReverseExactaJudge
 from 今週の予想.story_attacher import StoryAttacher
 from 今週の予想.invited_rates import InvitedRates
+from 今週の予想.own_view_attacher import OwnViewAttacher
+from 今週の予想.own_view_store import OwnViewStore
 from 今週の予想.unrated_entry_reader import UnratedEntryReader
 from 今週の予想.unrated_rater import UnratedRater
 
@@ -91,6 +93,8 @@ class RaceForecaster:
     モデルの置き場所 ``public_rule_models`` が無ければ、判定しない旨と理由）。
     学習済みモデルの置き場所 ``high_payout_models`` が無ければ足さない（None を渡すと使わない）。
     各馬には近走の文（``StoryAttacher``。近5走の文・負けた走の敗因の候補・評価のことば。回顧の不利は ``review_store`` から）も付ける。
+    各馬には見立て（オッズを見ない予想。木曜の時点のモデルの1着の確率と3着以内の確率。``OwnViewAttacher``。保存の場所は ``own_views``）も付ける。
+    印の ○▲△ の順と 消 に使う（設計書「買うレースと買い目を決める」08 の 2）。
     ``models`` は学習済みのモデルの置き場所、``favorite_models`` は人気馬の予想の学習済みモデルの置き場所、``upset_models`` は荒れ具合の予想の
     学習済みモデルの置き場所。結果は JSON にできる辞書。
     """
@@ -98,7 +102,7 @@ class RaceForecaster:
     def __init__(self, models: Path, favorite_models: Path, figure_cache: Path = FIGURE_CACHE,
                  development_root: Path = DEFAULT_DEVELOPMENT_ROOT, review_store: ReviewStore | None = None,
                  upset_models: Path = DEFAULT_UPSET_MODELS, high_payout_models: Path | None = DEFAULT_HIGH_PAYOUT_MODELS,
-                 public_rule_models: Path | None = DEFAULT_PUBLIC_RULE_MODELS) -> None:
+                 public_rule_models: Path | None = DEFAULT_PUBLIC_RULE_MODELS, own_views: OwnViewStore | None = None) -> None:
         self._models = Path(models)
         self._dangers = DangerFinder(favorite_models)
         self._development_root = Path(development_root)
@@ -117,6 +121,7 @@ class RaceForecaster:
         self._invited: tuple[duckdb.DuckDBPyConnection, InvitedRates] | None = None
         self._stories = StoryAttacher(review_store)
         self._materials: MaterialAttachers | None = None
+        self._own = OwnViewAttacher(lambda con, race_id: self._prediction.run(con, race_id, PredictionTiming.THURSDAY), own_views or OwnViewStore())
 
     def forecast(self, con: duckdb.DuckDBPyConnection, race_id: str,
                  timing: PredictionTiming | None = None) -> dict[str, Any]:
@@ -131,6 +136,7 @@ class RaceForecaster:
         horses, marked = self._horses(explained, self._dangers.find(con, race_id, chosen), self._unrated.read(con, race_id),
                                       lambda table: rater.rate(table, header["日付"]))
         self._stories.attach(con, horses, date.fromisoformat(header["日付"]))
+        self._attach_own_view(horses, self._own.view(con, race_id, chosen, explained.table))
         band = self._win_value_band(horses)
         grades = self._grader.grade(con, race_id, chosen, horses)
         odds_known = chosen is not PredictionTiming.THURSDAY
@@ -156,6 +162,13 @@ class RaceForecaster:
             return None
         first = scores.iloc[0]
         return {"high": _plain(first.get(score_names.HIGH)), "even": _plain(first.get(score_names.EVEN)), "slow": _plain(first.get(score_names.SLOW))}
+
+    @staticmethod
+    def _attach_own_view(horses: list[dict[str, Any]], view: dict[int, tuple[float, float]]) -> None:
+        """各馬に見立ての1着の確率と3着以内の確率を付ける（見立ての無い馬は None）。"""
+        for horse in horses:
+            win, top3 = view.get(horse[columns.HORSE_NO], (None, None)) if horse.get(columns.HORSE_NO) is not None else (None, None)
+            horse[columns.OWN_WIN_PROBABILITY], horse[columns.OWN_PROBABILITY] = win, top3
 
     def _win_value_band(self, horses: list[dict[str, Any]]) -> str | None:
         """◎ の単勝の期待値が線（1.00）以上か未満か。期待値が無ければ（木曜・1着のモデルが無い）None。"""
