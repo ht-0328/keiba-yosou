@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from itertools import combinations
 from typing import Any
 
-from 今週の予想.combo_value import ComboValue
+from 今週の予想.combo_bargain import ComboBargain
 from 今週の予想.forecast_columns import TRIO_UPSET
 from 今週の予想.own_view import own_win_rank
 from 今週の予想.race_marks import RaceMarks
@@ -31,7 +31,7 @@ class BigUpsetPick:
     """3連複が大荒れの見込みのレースで買う組。買わないレースは ``combos`` が空で、大荒れのレースなら ``reason`` に買わない理由
     （大荒れでないレースは理由も空）。
 
-    - 自信あり（◎ が見立てでも ``CONFIDENT_OWN_RANK`` 位以内）: 馬連 ◎−○▲△△注注 のうち、割安さ（``ComboValue``）が ``QUINELLA_LINE`` 以上の組。
+    - 自信あり（◎ が見立てでも ``CONFIDENT_OWN_RANK`` 位以内）: 馬連 ◎−○▲△△注注 のうち、割安さ（``ComboBargain``）が ``QUINELLA_LINE`` 以上の組。
     - 自信なし: ◎○▲△△注注 の7頭から選ぶ3頭の組のうち、◎ か ○ を含み、割安さが ``TRIO_LINE`` 以上の組の3連複（ふつう 15〜20点）。
     自信があるときは少ない点数で、自信がないときは広く買う（利用者の考え）。線の決め方は、設計書「買うレースと買い目を決める」08 の 2。
 
@@ -49,16 +49,16 @@ class BigUpsetPick:
             return cls()
         if len(marks.mates) < MATES or len(marks.notes) < NOTES:
             return cls(reason=f"3連複は{BIG_UPSET}の見込みだが、印の馬（○▲△△注注）がそろわない")
-        value = ComboValue.of(forecast)
-        if value is None or value.field < MIN_FIELD:
+        bargain = ComboBargain.of(forecast)
+        if bargain is None or bargain.field < MIN_FIELD:
             return cls(reason=f"3連複は{BIG_UPSET}の見込みだが、{MIN_FIELD}頭以上で見立てと単勝オッズがそろうレースだけ買う")
         rank = own_win_rank(forecast).get(marks.top)
         partners = (*marks.mates, *marks.notes)
         if rank is not None and rank <= CONFIDENT_OWN_RANK:
             pairs = [tuple(sorted((marks.top, partner))) for partner in partners]
-            return cls._found(QUINELLA, tuple(pair for pair in pairs if value.ratio(pair) >= QUINELLA_LINE), rank)
+            return cls._found(QUINELLA, tuple(pair for pair in pairs if bargain.ratio(pair) >= QUINELLA_LINE), rank)
         trios = [trio for trio in combinations(sorted((marks.top, *partners)), 3) if {marks.top, marks.mates[0]} & set(trio)]
-        return cls._found(TRIO, tuple(trio for trio in trios if value.ratio(trio) >= TRIO_LINE), rank)
+        return cls._found(TRIO, tuple(trio for trio in trios if bargain.ratio(trio) >= TRIO_LINE), rank)
 
     @property
     def confident(self) -> bool:

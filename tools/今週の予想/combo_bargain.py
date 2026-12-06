@@ -11,7 +11,7 @@ from 今週の予想.forecast_columns import HORSE_NO, MARKET_WIN, OWN_WIN_PROBA
 
 
 @dataclass(frozen=True)
-class ComboValue:
+class ComboBargain:
     """組の割安さ（``ratio``）。1 より大きい組は、予想がオッズより来ると見ている組（来る見込みのわりに払戻が高い組）。
 
     - 予想の勝つ確率: 見立て（オッズを見ない予想の1着の確率）と、直した1着の確率を、それぞれレースの中で合計 1 にそろえて平均したもの。
@@ -27,7 +27,7 @@ class ComboValue:
     market: dict[int, float]
 
     @classmethod
-    def of(cls, forecast: dict[str, Any]) -> ComboValue | None:
+    def of(cls, forecast: dict[str, Any]) -> ComboBargain | None:
         """単勝オッズのある馬の全部に、見立てと直した1着の確率がそろっていなければ None（割安さを出せない）。"""
         market = _shares(_values(forecast, MARKET_WIN))
         own, corrected = _values(forecast, OWN_WIN_PROBABILITY), corrected_win(forecast)

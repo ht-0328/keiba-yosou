@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from 今週の予想.big_upset_pick import QUINELLA, TRIO, BigUpsetPick
-from 今週の予想.combo_value import ComboValue
+from 今週の予想.combo_bargain import ComboBargain
 from 今週の予想.race_marks import RaceMarks
 
 #: 8頭の市場の勝率（1番が1番人気）。
@@ -40,10 +40,10 @@ def test_本命の見立てが3位より下なら自信なしで_本命か対抗
     own = {2: 0.30, 6: 0.20, 1: 0.15, 3: 0.10, 7: 0.09, 4: 0.07, 5: 0.05, 8: 0.04}   # ◎1 は見立て 3位
     picked = BigUpsetPick.of(_forecast(own), MARKS)
     assert picked.ticket_type == TRIO and not picked.confident and picked.own_rank == 3
-    value = ComboValue.of(_forecast(own))
-    assert value is not None and picked.combos
+    bargain = ComboBargain.of(_forecast(own))
+    assert bargain is not None and picked.combos
     assert all(len(trio) == 3 and {1, 2} & set(trio) and 8 not in trio for trio in picked.combos)   # 印の7頭だけで、◎ か ○ を含む
-    assert all(value.ratio(trio) >= 1.0 for trio in picked.combos)
+    assert all(bargain.ratio(trio) >= 1.0 for trio in picked.combos)
     assert (3, 4, 5) not in picked.combos   # ◎ も ○ も含まない組は買わない
     assert "◎ は見立て 3位で自信がないので、◎か○を含む印の組を広く（割安でない組は除く）" in picked.why
 
