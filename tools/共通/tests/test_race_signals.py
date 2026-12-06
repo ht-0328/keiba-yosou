@@ -54,6 +54,17 @@ def test_出走馬名表と出馬表の段階が分かる(tmp_path: Path) -> Non
     assert second.post_datetime().isoformat() == "2025-04-19T15:00:00"
 
 
+def test_出走馬名表にだけ居て出馬表で消えた馬は_出走馬に数えない(tmp_path: Path) -> None:
+    sample = synth.sample().extend(synth.card_sample())
+    dropped = dict(synth.card_race("20250419", "02", stage="1").se[0])  # 2R の出走馬名表の行（馬番は未定）
+    dropped.update({"血統登録番号": "2099199999", "馬名": "キエタウマ"})  # 出馬表にいない馬
+    sample.se.append(dropped)
+    with db.open_db(synth.build_db(tmp_path / "e.duckdb", sample)) as con:
+        first, second = RaceSignalReader(con).read_days("2025-04-19")
+    assert second.entries == 6 and second.numbered == 6 and second.is_numbered  # 消えた馬を数えると 7頭中 6頭で「未定」になる
+    assert first.entries == 6 and first.numbered == 0 and not first.is_numbered  # 出走馬名表だけのレースは今までどおり
+
+
 def test_速報が入ると_オッズ_馬体重_馬場状態が付く(tmp_path: Path) -> None:
     with db.open_db(build(tmp_path / "b.duckdb", odds=True, weights=True, going=True)) as con:
         second = RaceSignalReader(con).read_race(CARD_RID)
