@@ -34,16 +34,16 @@ def test_型を判定できる予想の文書は_頭に通知と同じ判断と�
 
 def test_買わないレースの文書は_見送りと理由を出す() -> None:
     text = ReasonDocument().markdown(_typed(payout_rate=0.55, top=9, value=1.10))
-    assert "- 型: 混戦 → 見送り（" in text and "- 買い目: なし（◎ の期待値 1.10。1.20 以上で買う。高配当のワイド・3連複も無い）" in text
+    assert "- 型: 混戦 → 見送り（" in text and "- 買い目: なし（期待値1位の 9 の期待値 1.10。1.20 以上で単勝と馬単を買う）" in text
 
 
 def test_馬ごとの印と1着の確率と単勝の期待値は_通知と同じものにする() -> None:
     text = ReasonDocument().markdown(_typed(payout_rate=0.55, top=9, value=1.50))
     # 見出しの印は通知の印（前からの印の △ ではない）。◎ の 9 は 直した確率 0.10 × 単勝 15.0倍 = 1.50
-    assert "## 5. ◎ 9 馬9（1番人気 15.0倍）" in text and "## 1. ○ 3 馬3（1番人気 2.5倍）" in text and "## 6. － 2 馬2（1番人気 30.0倍）" in text
+    assert "## 5. ◎ 9 馬9（5番人気 15.0倍）" in text and "## 1. ○ 3 馬3（1番人気 2.5倍）" in text and "## 6. － 2 馬2（6番人気 30.0倍）" in text
     assert "1着 10.0%・単勝の期待値 1.50" in text and "1着 28.0%・単勝の期待値 0.70" in text
     # 総合の文も、1着の確率と単勝の期待値は直した値、終わりの印は通知の印とその理由
-    assert "1着になる確率は 10.0%、単勝の期待値は 1.50。→ ◎: 単勝 30倍以下の馬の中で期待値がいちばん高い。" in text
+    assert "1着になる確率は 10.0%、単勝の期待値は 1.50。→ ◎: 単勝 30倍以下の馬の中で期待値がいちばん高い（1.50。単勝を買う馬）。" in text
     assert "1着になる確率は 28.0%、単勝の期待値は 0.70。→ ○。" in text and "→ －。" in text
     assert "相手（3連複の3列目）" not in text
 

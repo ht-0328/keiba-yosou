@@ -9,12 +9,13 @@ from pathlib import Path
 import pytest
 
 from 今週の予想 import summary
-from 今週の予想.day_summary import NO_PLAN_TEXT, NOTHING_FEATURED_TEXT, DaySummary
+from 今週の予想.day_summary import NOTHING_BOUGHT_TEXT, NOTHING_FEATURED_TEXT, DaySummary
 from 今週の予想.forecast_store import ForecastStore
 from 今週の予想.plan_store import PlanStore
 from 今週の予想.race_plan import PlacePick, RacePlan
 from 今週の予想.summary_store import SummaryStore
 from 今週の予想.tests.test_forecast_store import sample_forecast
+from 今週の予想.tests.typed_sample import typed_forecast
 
 DAY = date(2025, 4, 19)
 TOKYO_1R, TOKYO_11R, KYOTO_5R = "2025041905010101", "2025041905010111", "2025041908010105"
@@ -64,42 +65,48 @@ def test_保存してある結果は開催日ごとに_rid_の順で読め_計�
 def test_まとめは_見出し_一覧_買うレース_競馬場ごとのレースの順で_一覧は_rid_の順(tmp_path: Path) -> None:
     text = DaySummary(_store(tmp_path)).markdown(DAY)
     assert text.startswith("# 2025-04-19（土） の予想のまとめ\n\n- 予想 3 レース（前日 3）。作った時刻 2025-04-18 20:05（いちばん新しいもの）\n"
-                           "- 実際に買う: 2 レース・合計 1,900円（計画は同じフォルダの plan.json）\n")
+                           "- 型の買い目（発走前の通知と同じ）: まだ無い（当日の予想で、発走10分前のオッズで決める）\n")
     assert text.index("## 一覧") < text.index("## 買うレース") < text.index("## 東京") < text.index("## 京都")
     rows = [line for line in text.splitlines() if line.startswith("| 東京") or line.startswith("| 京都")]
     assert [_cells(row)[0] for row in rows] == ["東京 1R", "東京 11R", "京都 5R"]
-    assert _cells(rows[0]) == ["東京 1R", "未勝利", "芝・左 1200m 16頭", "09:50", "前日", "A（0.28）", "3 馬A（1人気 3.1倍）", "7 馬B", "2 馬C", "9 馬D",
-                               "複勝（勝負）1,600円"]
-    assert _cells(rows[1])[1] == "テスト記念（G3）" and _cells(rows[1])[-1] == "複勝（ノルマ（重賞））300円"
-    assert _cells(rows[2])[-1] == "買わない"
-    # 買うレースの表は計画の表と同じ列で、題は付けない（見出しがあるので）
-    assert "| レース | 時点 | 参加の種類 | E（単位） | M |" in text and "### 買うレース" not in text and "この日の合計 1,900円" in text
+    # 前日の予想は型を判定できないので、型と買い目は「当日に決める」。印は前からの印（見立ての無い前の版の予想）
+    assert _cells(rows[0]) == ["東京 1R", "未勝利", "芝・左 1200m 16頭", "09:50", "前日", "当日に決める", "3 馬A（1番人気）", "7 馬B（1番人気）",
+                               "2 馬C（1番人気）", "9 馬D（1番人気）", "当日に決める"]
+    assert _cells(rows[1])[1] == "テスト記念（G3）"
+    # 買うレースは、型の買い目の出たレースだけ（前からの計画の表は出さない）
+    assert NOTHING_BOUGHT_TEXT in text and "| レース | 時点 | 参加の種類 |" not in text and "実際に買う" not in text
     # レースの文は3つ（東京 1R・東京 11R・京都 5R の順）
     titles = [line for line in text.splitlines() if line.startswith("### ")]
     assert len(titles) == 3 and text.index("### 2025-04-19（土） 東京 1R") < text.index("### 2025-04-19（土） 東京 11R") < text.index("### 2025-04-19（土） 京都 5R")
-    assert "- 複勝（勝負）: 3 馬A（期待値 1.05、1,600円）  合計 1,600円" in text
     assert text.endswith("\n") and not text.endswith("\n\n")
 
 
-def test_短い版は一覧と買うレースのあと_重賞と実際に買うレースの文だけ(tmp_path: Path) -> None:
-    text = DaySummary(_store(tmp_path)).markdown(DAY, brief=True)
-    assert "## 一覧" in text and "## 買うレース" in text and "## 東京" in text
-    # 京都 5R は買わないので文が無い（買うレースの表の行には残る）
-    assert "## 京都" not in text and "### 2025-04-19（土） 京都 5R" not in text
-    assert len([line for line in text.splitlines() if line.startswith("### ")]) == 2
-
-
-def test_計画が無い日は_計画なしと書き_買う列は空で_短い版は重賞の文だけ(tmp_path: Path) -> None:
-    store = _store(tmp_path, with_plan=False)
+def test_当日の予想で買い目の出たレースは_見出しと一覧と買うレースに出る(tmp_path: Path) -> None:
+    store = ForecastStore(tmp_path)
+    flat = {3: 0.28, 7: 0.24, 1: 0.18, 5: 0.14, 9: 0.10, 2: 0.06}
+    odds = {3: 2.5, 7: 4.0, 1: 6.0, 5: 9.0, 9: 15.0, 2: 30.0}
+    made = typed_forecast(flat, odds, payout_rate=0.5, top=9, value=1.50)
+    forecast = {**_forecast(TOKYO_1R, "東京", 1, "", "未勝利", "2025-04-19T09:40:00"), "timing": "当日", "payout_rate": 0.5,
+                "public_rule": made["public_rule"], "horses": [{**sample_forecast()["horses"][0], **horse} for horse in made["horses"]]}
+    store.save(forecast)
     text = DaySummary(store).markdown(DAY)
-    assert f"- {NO_PLAN_TEXT}" in text and text.count(NO_PLAN_TEXT) == 2 and "- 実際に買う:" not in text
-    rows = [line for line in text.splitlines() if line.startswith("| 東京 1R")]
-    assert _cells(rows[0])[-1] == ""
-    brief = DaySummary(store).markdown(DAY, brief=True)
-    assert [line for line in brief.splitlines() if line.startswith("### ")] == [line for line in brief.splitlines() if "テスト記念" in line and line.startswith("### ")]
-    # 重賞も買うレースも無い日の短い版
-    for rid in (TOKYO_11R,):
-        (tmp_path / DAY.isoformat() / f"{rid}.json").unlink()
+    assert "- 型の買い目（発走前の通知と同じ）: 1 レース・合計 500円" in text
+    row = next(line for line in text.splitlines() if line.startswith("| 東京 1R"))
+    assert _cells(row)[5:] == ["混戦 → 期待値狙い", "9 馬9（5番人気）", "3 馬3（1番人気）", "7 馬7（2番人気）", "", "500円"]
+    assert ("- 東京 1R（09:50）混戦 → 期待値狙い（勝つ確率1位 28%・2番手との差 4ポイント・荒れる見込み 50%）: "
+            "買い目（合計 500円）: 単勝 9 100円 ／ 馬単 1着流し 9 → 1・3・5・7 各 100円（5点 500円。◎ の期待値 1.50）") in text
+    # 短い版にも、買い目の出たレースの文が載る
+    assert "### 2025-04-19（土） 東京 1R" in DaySummary(store).markdown(DAY, brief=True)
+
+
+def test_短い版は一覧と買うレースのあと_重賞と買い目の出たレースの文だけ(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    text = DaySummary(store).markdown(DAY, brief=True)
+    assert "## 一覧" in text and "## 買うレース" in text and "## 東京" in text
+    # 前日の予想は買い目が出ないので、文が載るのは重賞（東京 11R）だけ
+    assert [line for line in text.splitlines() if line.startswith("### ")] == [line for line in text.splitlines() if "テスト記念" in line and line.startswith("### ")]
+    # 重賞も買い目の出たレースも無い日の短い版
+    (tmp_path / DAY.isoformat() / f"{TOKYO_11R}.json").unlink()
     assert NOTHING_FEATURED_TEXT in DaySummary(store).markdown(DAY, brief=True)
 
 
@@ -112,7 +119,7 @@ def test_枠順の無い木曜の予想は一覧に馬名だけを書く(tmp_pat
     store.save(forecast)
     text = DaySummary(store).markdown(DAY)
     row = next(line for line in text.splitlines() if line.startswith("| 東京 1R"))
-    assert _cells(row)[4:] == ["木曜", "A（0.28）", "馬A", "馬B", "馬C", "馬D", ""]
+    assert _cells(row)[4:] == ["木曜", "当日に決める", "", "", "", "", "当日に決める"]
 
 
 def test_予想が無い日は_無いと書く(tmp_path: Path) -> None:

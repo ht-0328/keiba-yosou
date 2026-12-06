@@ -9,6 +9,10 @@ HORSE_NAME = "horse_name"
 PROBABILITY = "probability"
 #: 1着になる確率（1着のモデル。2つのモデルの平均。1着のモデルが無ければ欠損値）。
 WIN_PROBABILITY = "win_probability"
+#: 見立て（オッズを見ない予想）の、1着になる確率と3着以内に入る確率（2つのモデルの平均）。今回のレースのオッズを使わずに学んだモデルの値で、
+#: 印の ○▲△ の順と 消 に使う（設計書「買うレースと買い目を決める」08 の 2）。見立てのモデルが無い予想（前の版）には無い。
+OWN_WIN_PROBABILITY = "own_win_probability"
+OWN_PROBABILITY = "own_probability"
 #: 単勝オッズ（前日・当日だけ。木曜は欠損値）。
 WIN_ODDS = "win_odds"
 #: 複勝の最低オッズ（前日・当日だけ。複勝の買い目のオッズの上限を見るのに使う）。

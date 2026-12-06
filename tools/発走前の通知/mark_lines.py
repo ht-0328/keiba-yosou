@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from 今週の予想.forecast_columns import HORSE_NAME, HORSE_NO, MARK, MARK_REASON
+from 今週の予想.forecast_columns import HORSE_NAME, HORSE_NO, MARK, MARK_REASON, POPULARITY
 from 今週の予想.mark_rule import MARK_ORDER, NO_MARK, NOTE_MARK, OUT_MARK, TOP_MARK, VALUE_MARK
 
 #: 同じ印の馬をつなぐ字。
@@ -16,7 +16,11 @@ _EXPLAINED: tuple[str, ...] = (TOP_MARK, VALUE_MARK, NOTE_MARK, OUT_MARK)
 class MarkLines:
     """例 ``◎ 9 アグレイビューティ：単勝 30倍以下の馬の中で単勝の期待値がレース内1位（…）``・``△ 13 トラカイキャッスル・4 アトレッタ``。
     同じ印の中は表の並び（3着以内の確率の高い順）。◎・☆・注・消 の行には、その馬にその印が付いた理由（``MarkRule`` が書いた
-    ``mark_reason``）を「：」のあとに添える。馬番が無い（枠順がまだ無い木曜の予想）馬は「-」。"""
+    ``mark_reason``）を「：」のあとに添える。馬番が無い（枠順がまだ無い木曜の予想）馬は「-」。
+    ``popularity`` を真にすると、表に人気の列があれば、馬ごとに「（N番人気）」を添える（中央の通知。印が人気の順をなぞっていないことを見せる）。"""
+
+    def __init__(self, popularity: bool = False) -> None:
+        self._popularity = popularity
 
     def lines(self, table: pd.DataFrame) -> list[str]:
         lines = []
@@ -31,10 +35,11 @@ class MarkLines:
             lines.append(f"{line}：{reason}" if reason else line)
         return lines
 
-    @staticmethod
-    def _horse(row: pd.Series) -> str:
+    def _horse(self, row: pd.Series) -> str:
         number = int(row[HORSE_NO]) if pd.notna(row[HORSE_NO]) else "-"
-        return f"{number} {row[HORSE_NAME]}"
+        place = row.get(POPULARITY) if self._popularity else None
+        shown = f"（{int(place)}番人気）" if isinstance(place, (int, float)) and pd.notna(place) else ""
+        return f"{number} {row[HORSE_NAME]}{shown}"
 
     @staticmethod
     def _reason(horses: pd.DataFrame) -> str:
