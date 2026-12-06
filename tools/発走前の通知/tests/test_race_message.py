@@ -125,12 +125,12 @@ def test_型の印の付かなかった馬に_前からの決まりで_星と注
     forecast = {**base, "timing": "当日", "payout_rate": 0.55, "public_rule": made["public_rule"], "horses": horses, "tickets": base["tickets"]}
     message, _ = _message(tmp_path, forecast)
     lines = message.build(RID).text.splitlines()
-    assert lines[2:9] == ["◎ 9 馬9：単勝 30倍以下の馬の中で期待値がいちばん高い", "○ 3 馬3", "▲ 7 馬7", "△ 1 馬1・5 馬5",
-                          "☆ 13 馬13：穴馬（8番人気）の中で複勝の期待値がいちばん高い（1.30）",
-                          "注 2 馬2：印の無い馬の中で、市場の見立て（5.0%）より来ると見る度合いがいちばん大きい（予想 28.0%）",
+    # 何も買わないレースなので、買い目に入らない ☆（13）と 注（2）は出さない。消（11）は危険な人気馬の印なので、理由つきで出す
+    assert lines[2:7] == ["◎ 9 馬9：単勝 30倍以下の馬の中で期待値がいちばん高い", "○ 3 馬3", "▲ 7 馬7", "△ 1 馬1・5 馬5",
                           "消 11 馬11：危険な人気馬（3番人気）"]
+    assert not any(line.startswith(("☆", "注")) for line in lines)
     card = message.card(forecast, RACE, {})
-    assert list(card.table["mark"]) == ["◎", "○", "▲", "△", "△", "☆", "注", "消"]
+    assert list(card.table["mark"]) == ["◎", "○", "▲", "△", "△", "消", "－", "－"]
 
 
 def test_買い方が2つ以上あるレースは_買い目を買い方ごとに1行ずつ出す(tmp_path: Path) -> None:

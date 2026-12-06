@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from 今週の予想.side_marks import SideMarks
-from 今週の予想.tests.typed_sample import typed_forecast
+from 今週の予想.tests.typed_sample import high_ticket, typed_forecast
 from 今週の予想.typed_forecast import TypedForecast
 
 #: 抜けた馬がいない 8頭（1位 0.28・2位 0.24）。単勝オッズ。
@@ -65,10 +65,16 @@ def test_候補がいなければ何も足さない() -> None:
     assert SideMarks().of(_forecast(favorites), TYPE_MARKS) == {}
 
 
-def test_予想のまとめは_型の印のあとに星と注と消を並べ_理由を持つ() -> None:
+def test_予想のまとめは_買い目に入らない星と注を出さず_消は出す() -> None:
     danger = {"mark": "消", "is_danger": True, "mark_reason": "危険な人気馬（3番人気）"}
-    typed = TypedForecast.of(_forecast({13: {"place_value": 1.30}, 2: {"updown": 0.4}, 11: danger}))
-    assert typed.marks == {9: "◎", 3: "○", 7: "▲", 1: "△", 5: "△", 13: "☆", 2: "注", 11: "消"} and typed.top == 9
-    assert set(typed.reasons) == {9, 13, 2, 11} and typed.reasons[9] == typed.top_reason
-    # 買い目は ☆・注・消 を使わない（足す前と同じ）
-    assert typed.bets.line() == "買い目: なし（◎ の期待値 1.10。1.20 以上で買う。高配当のワイド・3連複も無い）" and typed.aim == "見送り"
+    extras = {13: {"place_value": 1.30}, 2: {"updown": 0.4}, 11: danger}
+    # 何も買わないレース: ☆（13）と 注（2）は買い目に入らないので出さない。消（11）は危険な人気馬の印なので出す
+    skipped = TypedForecast.of(_forecast(extras))
+    assert skipped.marks == {9: "◎", 3: "○", 7: "▲", 1: "△", 5: "△", 11: "消"} and skipped.aim == "見送り"
+    assert set(skipped.reasons) == {9, 11} and skipped.reasons[11] == "危険な人気馬（3番人気）"
+    # 単勝と馬単を買い、足した高配当の3連複に ☆ の 13 が入るレース: 買う組に入っている ☆ は出す。注 の 2 は買わないので出さない
+    merged = {number: {"popularity": popularity, "updown": -0.1, "market_top3": 0.2, **extras.get(number, {})} for number, popularity in POPULARITY.items()}
+    bought = TypedForecast.of(typed_forecast(FLAT, ODDS, payout_rate=0.5, top=9, value=1.50, extras=merged,
+                                             tickets=(high_ticket("3連複", 3, 9, 13),)))
+    assert bought.marks == {9: "◎", 3: "○", 7: "▲", 1: "△", 5: "△", 13: "☆", 11: "消"}
+    assert bought.reasons[13] == "穴馬（8番人気）の中で複勝の期待値がいちばん高い（1.30）。買う組に入っている" and bought.bet_note() == ""
