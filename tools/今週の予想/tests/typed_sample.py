@@ -27,3 +27,11 @@ def typed_forecast(corrected: dict[int, float], odds: dict[int, float], payout_r
               "corrected": {str(number): probability for number, probability in corrected.items()}}
     return {"rid": RID, "title": "テスト", "timing": timing, "header": {"競馬場": "阪神", "R": 1}, "payout_rate": payout_rate, "horses": horses,
             "tickets": list(tickets), "public_rule": judged}
+
+
+def big_upset(forecast: dict[str, Any]) -> dict[str, Any]:
+    """``forecast`` を、3連複が大荒れの見込みのレースにする（各馬に、単勝オッズから見た勝率 ``market_win`` も足す）。"""
+    inverse = {int(horse["horse_no"]): 1 / float(horse["win_odds"]) for horse in forecast["horses"]}
+    total = sum(inverse.values())
+    horses = [{**horse, "market_win": inverse[int(horse["horse_no"])] / total} for horse in forecast["horses"]]
+    return {**forecast, "horses": horses, "trio_upset": "大荒れ"}

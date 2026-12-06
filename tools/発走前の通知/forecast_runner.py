@@ -44,8 +44,11 @@ class ForecastRunner:
         self._now = now
         self._facts_cache = ["--facts-cache", str(facts_cache)] if facts_cache is not None else []
 
-    def run_day(self, day: str) -> None:
-        self.run(["--date", day, "--skip-saved", *self._facts_cache], f"{day} の全レースの予想", day)
+    def run_day(self, day: str, until: datetime | None = None) -> None:
+        """その日の全レースの予想。``until`` を渡すと、その時刻を過ぎたら残りのレースは予想しない（forecast.py の ``--until``）。"""
+        limit = ["--until", until.isoformat(timespec="minutes")] if until is not None else []
+        label = f"{day} の全レースの予想" + (f"（{until:%H:%M} まで）" if until is not None else "")
+        self.run(["--date", day, "--skip-saved", *limit, *self._facts_cache], label, day)
 
     def run_race(self, rid: str, day: str) -> None:
         self.run([rid, "--no-review", *self._facts_cache], f"{rid} の予想", day)

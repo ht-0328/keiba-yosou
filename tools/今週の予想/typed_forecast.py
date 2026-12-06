@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from 今週の予想.big_upset_pick import BIG_UPSET_AIM
 from 今週の予想.race_type import SKIP, RaceType
 from 今週の予想.type_bets import TypeBets
 from 今週の予想.type_marks import TypeMarks
@@ -44,14 +45,18 @@ class TypedForecast:
 
     @property
     def aim(self) -> str:
-        """このレースで実際にやること: 買い目の出るレースは型の狙い（例 ``的中狙い``）、出ないレースは ``見送り``。型を判定できなければ空。"""
+        """このレースで実際にやること: 買い目の出るレースは型の狙い（例 ``的中狙い``）、出ないレースは ``見送り``。型を判定できなければ空。
+        大荒れの買い目（``TypeBets`` の ``upset_tickets``）を買うレースは ``大荒れ狙い``（型の買い目もあれば ``期待値狙い・大荒れ狙い``）。"""
         if not self.race_type.judged:
             return ""
-        return self.race_type.aim if self.bets.tickets else SKIP
+        if not self.bets.tickets:
+            return SKIP
+        aims = [self.race_type.aim] if self.bets.type_bought else []
+        return "・".join([*aims, *([BIG_UPSET_AIM] if self.bets.upset_tickets else [])])
 
     def type_line(self) -> str:
-        """通知の型の1行。買い目の出ないレースは、狙いの代わりに見送りと出す。"""
-        return self.race_type.text(bool(self.bets.tickets))
+        """通知の型の1行。買い目の出ないレースは、狙いの代わりに見送りと出す。大荒れの買い目を買うレースは、そのことも狙いに出す。"""
+        return self.race_type.text(bool(self.bets.tickets), self.aim if self.bets.tickets else "")
 
     def bet_note(self) -> str:
         """買い目に、印の無い馬が入っているレースの1行。買い目は印からだけ組むので、ふつうは空（入っていたら隠さずに知らせる）。"""

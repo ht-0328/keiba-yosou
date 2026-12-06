@@ -78,8 +78,8 @@ class _Runner:
         self._locked = locked
         self._count = 0
 
-    def run_day(self, day: str) -> None:
-        self._calls.append(f"run_day {day}")
+    def run_day(self, day: str, until: datetime | None = None) -> None:
+        self._calls.append(f"run_day {day}" + (f" {until:%H:%M}" if until is not None else ""))
 
     def run_race(self, rid: str, day: str) -> None:
         self._calls.append(f"run_race {rid}")
@@ -169,11 +169,28 @@ def _notifier(tmp_path: Path, clock: _Clock, races: list[ScheduledRace], calls: 
 def test_朝の準備のあと発走10分前ごとに取り込んで予想して投稿する(tmp_path: Path) -> None:
     clock, calls, poster = _Clock(datetime(2025, 4, 19, 9, 40)), [], _Poster()
     assert _notifier(tmp_path, clock, [RACE1, RACE2], calls, poster).run(DAY) == 0
-    assert calls == ["sync", f"fetch_day {DAY}", f"run_day {DAY}", f"fetch_race {RACE1.rid}", f"run_race {RACE1.rid}",
+    # 朝の全レースの予想は、最初のレース（10:00 発走）の取り込み 9:50 の 4分前（9:46）で打ち切る
+    assert calls == ["sync", f"fetch_day {DAY}", f"run_day {DAY} 09:46", f"fetch_race {RACE1.rid}", f"run_race {RACE1.rid}",
                      f"fetch_race {RACE2.rid}", f"run_race {RACE2.rid}"]
     assert poster.posts == [f"文 {RACE1.rid}", f"文 {RACE2.rid}"]
     # 9:40 → 9:50 は 5分ずつ2回、10:20 までは 5分ずつ6回
     assert clock.naps == [300.0] * 8
+
+
+def test_最初に通知するレースの取り込みの4分前を過ぎて起動したら_全レースの予想は飛ばして通知する(tmp_path: Path) -> None:
+    clock, calls, poster = _Clock(datetime(2025, 4, 19, 9, 47)), [], _Poster()
+    _notifier(tmp_path, clock, [RACE1, RACE2], calls, poster).run(DAY)
+    assert [call for call in calls if call.startswith("run_day")] == []
+    assert calls[:3] == ["sync", f"fetch_day {DAY}", f"fetch_race {RACE1.rid}"]
+    assert poster.posts == [f"文 {RACE1.rid}", f"文 {RACE2.rid}"]
+
+
+def test_発走が近くて通知しないレースは_全レースの予想の打ち切りの時刻に数えない(tmp_path: Path) -> None:
+    clock, calls, poster = _Clock(datetime(2025, 4, 19, 9, 59)), [], _Poster()
+    _notifier(tmp_path, clock, [RACE1, RACE2], calls, poster).run(DAY)
+    # 10:00 発走の 1R は通知しないので、打ち切りは 2R（10:30 発走）の取り込み 10:20 の 4分前
+    assert f"run_day {DAY} 10:16" in calls
+    assert poster.posts == [f"文 {RACE2.rid}"]
 
 
 def test_遅れて起動したら待たずに通知し_発走が近いレースは飛ばす(tmp_path: Path) -> None:

@@ -26,6 +26,9 @@ DEFAULT_MARGIN = timedelta(minutes=2)
 MAX_NAP = timedelta(minutes=5)
 #: やり直した取り込みと予想が発走に間に合うと見る、発走までの残り（取り込み 15 秒＋予想 1〜3 分）。
 RETRY_ROOM = timedelta(minutes=4)
+#: 朝の全レースの予想を打ち切る、最初に通知するレースの取り込みの時刻より前の余裕（打ち切る前に始めた1レースの予想が終わるまで。
+#: 見立てをまだ作っていないレースは 1レース 2〜3分かかる）。
+PREPARE_ROOM = timedelta(minutes=4)
 
 
 def _stderr(text: str) -> None:
@@ -33,7 +36,8 @@ def _stderr(text: str) -> None:
 
 
 class DayNotifier:
-    """朝の準備は 出馬表の取り込み → その日の速報の取り込み → 全レースの予想（複勝の勝負レースはその日の全レースの予想から決まる）。
+    """朝の準備は 出馬表の取り込み → その日の速報の取り込み → 全レースの予想（見立てを作って保存し、発走前の予想は読むだけで済ませる）。
+    全レースの予想は、最初に通知するレースの取り込みの ``PREPARE_ROOM`` 前で打ち切り、残りのレースは通知のときに予想する。
     そのあと、発走の早い順に、発走の ``minutes_before`` 分前になったら 速報の取り込み → 予想 → 投稿。
     失敗しても止めず、その旨を投稿して次のレースへ進む。元DB が使用中（別の画面や道具がロックを持っている）で失敗したときは、
     発走に間に合う間は待ってやり直し、レースの一覧を読み直せないときは前に読んだ一覧で続ける（``NoticeDelivery``）。
@@ -144,9 +148,23 @@ class DayNotifier:
         return self._message.build(race.rid)
 
     def _prepare(self, day: str) -> None:
-        """速報の取り込み → 全レースの予想。どちらかが失敗したら、その旨を投稿して（レースごとの通知は続ける）。"""
-        if self._prepare_step("速報の取り込み", lambda: self._fetcher.fetch_day(day)):
-            self._prepare_step("全レースの予想", lambda: self._runner.run_day(day))
+        """速報の取り込み → 全レースの予想。どちらかが失敗したら、その旨を投稿して（レースごとの通知は続ける）。
+        全レースの予想は、最初に通知するレースの取り込みの ``PREPARE_ROOM`` 前で打ち切る（その時刻を過ぎていれば始めない）。
+        予想しなかったレースは、そのレースの通知のときに予想する。朝の予想が長引いて、最初のレースの通知を飛ばさないため。"""
+        if not self._prepare_step("速報の取り込み", lambda: self._fetcher.fetch_day(day)):
+            return
+        until = self._prepare_until()
+        if until is None or until <= self._now():
+            self._log("最初に通知するレースまで時間が無いので、全レースの予想は飛ばします（レースごとの通知のときに予想します）")
+            return
+        self._prepare_step("全レースの予想", lambda: self._runner.run_day(day, until))
+
+    def _prepare_until(self) -> datetime | None:
+        """朝の全レースの予想を打ち切る時刻: 通知するレース（発走まで余裕のあるレース）のうち、いちばん早い取り込みの時刻の ``PREPARE_ROOM`` 前。
+        通知するレースが無ければ None。"""
+        limit = self._now() + self._margin
+        dues = [race.due_at(self._minutes) for race in self._races or [] if race.post > limit]
+        return min(dues) - PREPARE_ROOM if dues else None
 
     def _prepare_step(self, label: str, step: Callable[[], None]) -> bool:
         try:

@@ -22,7 +22,7 @@ class _Part:
         self.name = name
         self.calls: list[str] = []
 
-    def run_day(self, day: str) -> None:
+    def run_day(self, day: str, until: datetime | None = None) -> None:
         self.calls.append(f"day {day}")
 
     def run_race(self, rid: str, day: str) -> None:

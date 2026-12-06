@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 
 from 発走前の通知.folders import FACTS_WARM_SCRIPT, LOCAL_LOG_NAME, LOCAL_PREDICT_SCRIPT
@@ -39,7 +40,7 @@ class LocalForecastRunner:
         self._facts_cache = facts_cache
         self._warm = warm or ForecastRunner(program=("python", str(FACTS_WARM_SCRIPT)), log_name=LOCAL_LOG_NAME)
 
-    def run_day(self, day: str) -> None:
+    def run_day(self, day: str, until: datetime | None = None) -> None:
         self._log(f"{day}: 地方は朝の全レースの予想を作らない（レースごとに発走前に予想する）")
         if self._facts_cache is None:
             return

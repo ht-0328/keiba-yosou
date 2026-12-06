@@ -36,7 +36,9 @@ class Fetcher(ResultFetcher, Protocol):
 
 
 class Runner(Protocol):
-    def run_day(self, day: str) -> None: ...
+    def run_day(self, day: str, until: datetime | None = None) -> None:
+        """朝の全レースの予想。``until`` を過ぎたら残りのレースは予想しない（地方とばんえいは朝に予想しないので使わない）。"""
+        ...
 
     def run_race(self, rid: str, day: str) -> None: ...
 

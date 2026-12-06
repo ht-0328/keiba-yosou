@@ -33,7 +33,7 @@ class JraRaceCard:
     frames: Mapping[int, int]
     #: 型ごとの買い目の中身（``TypeBets.shown``。例 ``馬単 3→7 100円（◎ の期待値 1.08）``）。買わないレースは空。
     bet: str = ""
-    #: 型ごとの買い目を、買い方ごとに分けたもの（``TypeBets.parts``。型の主な買い目・高配当のワイド・高配当の3連複の順。買うものだけ）。
+    #: 型ごとの買い目を、買い方ごとに分けたもの（``TypeBets.parts``。◎ の買い目・☆ の買い目・大荒れの買い目の順。買うものだけ）。
     bet_parts: tuple[str, ...] = ()
     #: 買い目の合計の金額（``TypeBets.yen``。買わなければ 0）。
     bet_yen: int = 0
@@ -49,7 +49,7 @@ class JraRaceCard:
     type_badge: str = ""
     #: 危険な人気馬に型の印が付いているときの1行（``TypedForecast.caution``）。無ければ空。
     caution: str = ""
-    #: 組ごとに選ぶ買い目（高配当のワイド・3連複）を買うレースの1行（``TypedForecast.bet_note()``）。無ければ空。
+    #: 買い目に印の無い馬が入っているレースの1行（``TypedForecast.bet_note()``。買い目は印からだけ組むので、ふつうは空）。
     bet_note: str = ""
 
     @property
@@ -77,7 +77,7 @@ class JraRaceCard:
     @property
     def footer(self) -> BetFooter:
         """画像の買い目の欄（型ごとの買い目を買い方ごとに1行ずつと合計。買わないレースは「なし」と理由）。
-        組ごとに選ぶ買い目の注と、危険な人気馬の注意は、小さく添える。"""
+        印の無い馬が買い目に入っているときの注と、危険な人気馬の注意は、小さく添える。"""
         bought = list(self.bet_parts or (self.bet,)) if self.bet_yen else []
         reason = [self.bet_reason] if not bought and self.bet_reason else []
         notes = [*reason, *(note for note in (self.bet_note, self.caution) if note)]

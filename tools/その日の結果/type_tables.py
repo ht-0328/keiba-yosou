@@ -14,10 +14,12 @@ from その日の結果.race_result import RaceResult, Settled
 WAITING = "結果待ち"
 #: 合計の表の、3つの型を足した行の名前。
 TYPE_TOTAL = "型の買い目（合計）"
+#: 合計の表の、大荒れの買い目だけを抜き出した行の名前（大荒れの買い目を買ったレースがある日だけ出す）。
+UPSET_TOTAL = "うち 大荒れの買い目"
 #: 型を判定できなかったレースの、型の欄の字。
 _NO_TYPE = "-"
 #: 型の行の下に内訳を出す券種の名前（その型で2つ以上の券種を買ったときだけ、買った券種の行を出す）。
-_BREAKDOWN: tuple[str, ...] = ("単勝", "馬単", "ワイド", "3連複")
+_BREAKDOWN: tuple[str, ...] = ("単勝", "馬単", "馬連", "ワイド", "3連複")
 
 
 class TypeTables:
@@ -25,6 +27,7 @@ class TypeTables:
     2. 合計（型ごと・3つの型の合計の、買ったレース・当たったレース・投資・払戻・回収率・収支）を返す。
     通知に出した買い目だけを数える（公開ルールなどほかの買い方は、``DayTables`` の表で数える）。
     型の買い目に2つ以上の券種があった型（混戦・荒れるに高配当のワイド・3連複を足した日など）は、型の行の下に券種ごとの内訳の行（例 ``荒れるのうち ワイド``）を出す。
+    大荒れの買い目（3連複が大荒れの見込みのレースの馬連か3連複。どの型のレースでも買う）を買ったレースがある日は、合計の行の下に、それだけを抜き出した行を出す。
     結果の届いていないレースは「結果待ち」と出し、合計に入れない。"""
 
     def build(self, day: date, results: list[tuple[dict[str, Any], RaceResult]]) -> list[Table]:
@@ -49,10 +52,14 @@ class TypeTables:
             rows.append(self._total(f"{kind}（{AIMS[kind]}）", [result.typed() for result in of_kind]))
             rows += self._breakdown(kind, of_kind)
         rows.append(self._total(TYPE_TOTAL, [result.typed() for result in finished]))
+        upset = [result.typed_upset() for result in finished]
+        if any(one.stake for one in upset):
+            rows.append(self._total(UPSET_TOTAL, upset))
         counts = "・".join(f"{kind} {sum(1 for result in finished if result.race_type() == kind)}" for kind in KINDS)
         note = (f"結果の届いたレース {len(finished)}／予想のあるレース {len(results)}。型の内訳は {counts}。"
                 "型の行の買ったレースは、型の買う線を超えて買い目を出したレース。"
                 "「…のうち 券種」の行は、その型の買い目を券種ごとに分けた内訳（2つ以上の券種を買った型だけ）。"
+                f"「{UPSET_TOTAL}」の行は、3連複が大荒れの見込みのレースで買った馬連・3連複だけを抜き出したもの（型の行と合計の行にも入っている）。"
                 "買い目の出なかったレースは見送りで、数えない")
         return Table(["買い目", "買ったレース", "当たったレース", "投資", "払戻", "回収率", "収支"], rows, title=f"{day} の通知の買い目の合計", note=note)
 

@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from datetime import date
 
-from 今週の予想.tests.typed_sample import typed_forecast
+from 今週の予想.tests.test_race_type import EIGHT, EIGHT_ODDS, VIEW
+from 今週の予想.tests.typed_sample import big_upset, typed_forecast
+from 今週の予想.typed_forecast import TypedForecast
 
 from その日の結果.day_digest import DayDigest
 from その日の結果.race_result import RaceResult
 from その日の結果.tests.test_race_result import FINISHES, _forecast, _Payouts
-from その日の結果.type_tables import TYPE_TOTAL, WAITING, TypeTables
+from その日の結果.type_tables import TYPE_TOTAL, UPSET_TOTAL, WAITING, TypeTables
 
 DAY = date(2026, 11, 28)
 #: 抜けた馬がいる（1位 0.45）／いない（1位 0.28）。単勝オッズ。
@@ -90,6 +92,33 @@ def test_型の買い目に2つ以上の券種があれば_型の行の下に券
     assert [row[0] for row in totals.rows[4:]] == ["混戦（期待値狙い）", TYPE_TOTAL]
     lines = DayDigest().text(DAY, results, totals).splitlines()
     assert "荒れるのうち 3連複: 1レース中 1レース的中　300円 → 700円（回収率 233.3%・収支 +400円）" in lines
+
+
+class _TrioPayouts(_Payouts):
+    """``_Payouts`` に、3連複の1つの組（``combo``）の 5,000円を足したもの。"""
+
+    def __init__(self, combo: str) -> None:
+        super().__init__()
+        self._combo = combo
+
+    def yen(self, race_id: str, ticket_type: str, combo: str) -> int | None:
+        return 5000 if (ticket_type, combo) == ("3連複", self._combo) else super().yen(race_id, ticket_type, combo)
+
+
+def test_大荒れの買い目を買った日は_合計の下にそれだけを抜き出した行を出す() -> None:
+    # 混戦で ◎ の単勝は買わず、3連複が大荒れの見込みなので、◎か○を含む印の3連複だけを買うレース。そのうち1つの組が 5,000円
+    forecast = big_upset(typed_forecast(EIGHT, EIGHT_ODDS, payout_rate=0.5, top=6, value=1.10, own=VIEW))
+    stakes = TypedForecast.of(forecast).bets.upset_stakes()
+    result = RaceResult(forecast, FINISHES, _TrioPayouts(stakes[0][1]), {})
+    spent = len(stakes) * 100
+    assert result.typed_upset().text() == f"{spent:,}円 → 5,000円" and result.typed().text() == result.typed_upset().text()
+    totals = TypeTables().build(DAY, [(forecast, result)])[1]
+    assert [row[0] for row in totals.rows] == ["自信あり（的中狙い）", "荒れる（高配当狙い）", "混戦（期待値狙い）", TYPE_TOTAL, UPSET_TOTAL]
+    assert totals.rows[-1] == [UPSET_TOTAL, 1, 1, f"{spent:,}円", "5,000円", f"{5000 / spent:.1%}", f"{5000 - spent:+,}円"]
+    assert f"「{UPSET_TOTAL}」の行は" in totals.note
+    # 大荒れの買い目を買わなかった日は、その行を出さない
+    plain = typed_forecast(FLAT, ODDS, payout_rate=0.5, top=5, value=1.50)
+    assert UPSET_TOTAL not in [row[0] for row in TypeTables().build(DAY, [(plain, RaceResult(plain, FINISHES, _Payouts(), {}))])[1].rows]
 
 
 def test_全部の結果が届いていれば_結果待ちは書かない() -> None:
