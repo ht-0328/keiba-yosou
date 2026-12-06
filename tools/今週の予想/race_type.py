@@ -68,14 +68,15 @@ class RaceType:
         """狙い（例 ``的中狙い``）。判定できなければ空。"""
         return AIMS.get(self.kind or "", "")
 
-    def text(self, bought: bool = True) -> str:
+    def text(self, bought: bool = True, doing: str = "") -> str:
         """通知の1行。買い目の出るレースは狙い（例 ``型: 混戦 → 期待値狙い（勝つ確率1位 28%・2番手との差 6ポイント・荒れる見込み 55%）``）、
         出ないレース（``bought`` が偽）は狙いの代わりに見送り（例 ``型: 混戦 → 見送り（…）``）。言うことと買うものを食い違わせないため。
+        ``doing`` を渡すと、狙いの代わりにそれを出す（例 型の買い目は無く大荒れの買い目だけを買うレースの ``大荒れ狙い``）。
         かっこの中は、型を決めるのに使った数だけ（自信ありは荒れる見込みを使わずに決まるので、出さない）。"""
         if not self.judged:
             return f"型: 判定できない（{self.reason}）"
         rate = f"・荒れる見込み {self.payout_rate:.0%}" if self.payout_rate is not None and self.kind != CONFIDENT else ""
-        doing = self.aim if bought else SKIP
+        doing = doing or (self.aim if bought else SKIP)
         return f"型: {self.kind} → {doing}（勝つ確率1位 {self.top_share:.0%}・2番手との差 {self.gap * 100:.0f}ポイント{rate}）"
 
 

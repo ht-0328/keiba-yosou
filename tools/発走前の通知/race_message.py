@@ -94,7 +94,7 @@ class RaceMessage:
 
     def describe(self, card: JraRaceCard) -> str:
         """通知の文: 見出し・レースの型と実際にやること・馬場の傾向（あれば）・印の付いた馬（1つの印につき1行）・危険な人気馬の注意（あれば）・
-        型ごとの買い目（買い方が1つなら1行）・組ごとに選ぶ買い目の注（あれば）。"""
+        型ごとの買い目（買い方が1つなら1行。2つ以上なら、見出しの行の下に買い方ごとに1行）・印の無い馬が買い目に入っているときの注（あれば）。"""
         lines = [f"**{card.title}** 中央の予想・{card.timing}", card.type_text, *([card.tendency] if card.tendency else []),
                  *MarkLines(popularity=True).lines(card.table), *([card.caution] if card.caution else []), card.bet_line,
                  *([card.bet_note] if card.bet_note else [])]

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from 今週の予想.race_type import CONFIDENT, OPEN, UPSET, RaceType
-from 今週の予想.tests.typed_sample import typed_forecast
+from 今週の予想.tests.typed_sample import big_upset, typed_forecast
 from 今週の予想.type_bets import TypeBets
 from 今週の予想.type_marks import TypeMarks
 from 今週の予想.typed_forecast import TypedForecast
@@ -138,3 +138,47 @@ def test_印の無い馬は買わない() -> None:
     # 型を判定できないレースの印は空のまま（前からの印をそのまま使う）
     assert TypeMarks().of(typed_forecast({}, ODDS), RaceType.of(typed_forecast({}, ODDS))).as_dict() == {}
     assert TypeBets.of(typed_forecast({}, ODDS), RaceType.of(typed_forecast({}, ODDS)), TypeMarks().of(typed_forecast({}, ODDS), RaceType.of(typed_forecast({}, ODDS)))).stakes() == []
+
+
+def test_危険な人気馬の予想の消も_消にして相手から外す() -> None:
+    danger = {1: {"mark": "消", "is_danger": True, "mark_reason": "危険な人気馬（1番人気）"}}
+    typed = TypedForecast.of(typed_forecast(EIGHT, EIGHT_ODDS, payout_rate=0.5, top=6, value=1.10, own=VIEW, extras=danger))
+    # 1番人気の 1 は見立てでは3位だが、危険な人気馬の予想が 消 にしたので 消。2 は見立てで低い人気馬なので 消。相手は残りの見立ての順
+    assert typed.marks == {6: "◎", 5: "○", 4: "▲", 7: "△", 3: "△", 8: "注", 1: "消", 2: "消"}
+    assert typed.reasons[1] == "危険な人気馬（1番人気）" and typed.reasons[2] == "2番人気だが、見立てでは3着以内が 8位"
+    # 自信ありで ◎（勝つ確率1位）が危険な人気馬なら、買い目の馬なので 消 にせず、注意の1行にする
+    held = TypedForecast.of(typed_forecast(EIGHT_CLEAR, EIGHT_ODDS, payout_rate=0.5, own=VIEW, extras=danger))
+    assert held.top == 1 and 1 not in [number for number, mark in held.marks.items() if mark == "消"]
+    assert held.caution == "注意: ◎ 1 は、人気馬の予想では危険な人気馬（買い目の馬なので ◎ にした）"
+
+
+def test_大荒れの見込みで本命の見立てが低ければ_本命か対抗を含む印の3連複を広く買い_狙いは大荒れ狙い() -> None:
+    typed = TypedForecast.of(big_upset(typed_forecast(EIGHT, EIGHT_ODDS, payout_rate=0.5, top=6, value=1.10, own=VIEW)))
+    # ◎6 は単勝の線に届かない（型の買い目は無い）。◎6 は見立て 7位で自信がないので、◎か○（5）を含む印の7頭の3連複のうち、割安でない組を除いて買う
+    assert typed.marks == {6: "◎", 5: "○", 4: "▲", 1: "△", 7: "△", 3: "注", 8: "注", 2: "消"}
+    stakes = typed.stakes()
+    assert stakes and stakes == typed.bets.upset_stakes() and not typed.bets.type_bought
+    trios = [{int(combo[index:index + 2]) for index in (0, 2, 4)} for _, combo, _ in stakes]
+    assert all(ticket == "3連複" for ticket, _, _ in stakes) and all(trio & {5, 6} and trio <= {1, 3, 4, 5, 6, 7, 8} for trio in trios)
+    assert typed.bets.parts[0].startswith("3連複 ")
+    assert typed.bets.parts[0].endswith("。3連複は大荒れの見込み。◎ は見立て 7位で自信がないので、◎か○を含む印の組を広く（割安でない組は除く））")
+    assert typed.aim == "大荒れ狙い" and typed.type_line().startswith("型: 混戦 → 大荒れ狙い（")
+    # 注 は、大荒れの見込みのレースでは買い目の相手に入る
+    assert typed.reasons[3] == "ひもの候補（見立て 5位。3連複が大荒れの見込みなので、割安な組なら買い目の相手に入れる）"
+    assert typed.bet_note() == ""
+
+
+def test_大荒れの見込みで本命の見立てが2位以内なら_馬連の本命と印の割安な組に絞り_型の買い目とは別の1行() -> None:
+    # 期待値1位の 5 は見立て 1位（自信あり）。単勝の線にも届くので、型の買い目（単勝と馬単）と大荒れの買い目（馬連）の2行になる
+    typed = TypedForecast.of(big_upset(typed_forecast(EIGHT, EIGHT_ODDS, payout_rate=0.5, top=5, value=1.30, own=VIEW)))
+    upset = typed.bets.upset_stakes()
+    assert upset and all(ticket == "馬連" and "05" in (combo[:2], combo[2:]) for ticket, combo, _ in upset)
+    assert typed.bets.type_bought and len(typed.bets.parts) == 2 and typed.stakes()[-len(upset):] == upset
+    assert typed.bets.parts[1].startswith("馬連 ") and "◎ は見立て 1位で自信ありなので、馬連 ◎−印 の割安な組に絞る" in typed.bets.parts[1]
+    assert typed.aim == "期待値狙い・大荒れ狙い" and typed.type_line().startswith("型: 混戦 → 期待値狙い・大荒れ狙い（")
+
+
+def test_大荒れでないレースは_大荒れの買い目を買わず_注は買い目に入れない() -> None:
+    typed = TypedForecast.of({**big_upset(typed_forecast(EIGHT, EIGHT_ODDS, payout_rate=0.5, top=6, value=1.10, own=VIEW)), "trio_upset": "超荒れ"})
+    assert typed.stakes() == [] and typed.bets.upset_stakes() == [] and typed.aim == "見送り"
+    assert typed.reasons[3] == "ひもの候補（見立て 5位。買い目には入れない）"
