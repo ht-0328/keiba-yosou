@@ -12,6 +12,8 @@ from 地方の直前の買い目.late_bets import LateBets
 NONE = "なし"
 NO_LATE_REASON = "見込みを出せない"
 NOT_RACE_DAY_REASON = "馬体重が届く前の前日の時点では出さない。当日の時点で出す"
+#: 直前の買い目が出る線（線への近さがこの値以上のレースは、直前の買い目の買う馬がいる。期待度 S の線と同じ）。
+BUY_LINE = 1.0
 
 
 @dataclass(frozen=True)
@@ -38,10 +40,14 @@ class LocalExpectation:
         return cls(None, None, NOT_RACE_DAY_REASON)
 
     def text(self) -> str:
-        """通知の文の1行。例 ``期待度 A（点数 0.91）``。出せなければ ``期待度 なし（理由）``。"""
+        """通知の文の1行。等級だけでは意味が分からないので、何の目印かを添える。
+        例 ``期待度 S（直前の買い目が出るレース。線への近さ 1.16）``・``期待度 A（直前の買い目は出ない。線への近さ 0.91。1.00 以上で出る）``。
+        出せなければ ``期待度 なし（理由）``。"""
         if self.grade is None or self.score is None:
             return f"{EXPECTATION_LABEL} {NONE}（{self.reason or NO_LATE_REASON}）"
-        return f"{EXPECTATION_LABEL} {self.grade}（点数 {self.score:.2f}）"
+        if self.score >= BUY_LINE:
+            return f"{EXPECTATION_LABEL} {self.grade}（直前の買い目が出るレース。線への近さ {self.score:.2f}）"
+        return f"{EXPECTATION_LABEL} {self.grade}（直前の買い目は出ない。線への近さ {self.score:.2f}。{BUY_LINE:.2f} 以上で出る）"
 
     def badge(self) -> str:
         """表の画像の見出しの札。例 ``期待度 A``。出せなければ空（札を描かない）。"""

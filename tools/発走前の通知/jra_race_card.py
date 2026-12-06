@@ -1,4 +1,4 @@
-"""中央の1レースの通知に載せる中身（見出し・時点・レースの型・馬場の傾向・印の順の全頭の表・枠番・推定脚質・型ごとの買い目・公開ルールの単勝）。
+"""中央の1レースの通知に載せる中身（見出し・時点・レースの型と実際にやること・馬場の傾向・印の順の全頭の表・枠番・推定脚質・型ごとの買い目）。
 文と画像の両方がここから作られる。"""
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ class JraRaceCard:
     #: 時点（例 ``当日の時点``）。
     timing: str
     race_day: bool
-    #: レースの型の1行（``RaceType.text()``。例 ``型: 混戦 → 期待値狙い（勝つ確率1位 28%・…）``）。
+    #: レースの型の1行（``TypedForecast.type_line()``。買い目の出るレースは ``型: 混戦 → 期待値狙い（…）``、出ないレースは ``型: 混戦 → 見送り（…）``）。
     type_text: str
     #: 印の順（◎○▲△、最後に無印）に並べた全頭。列名は ``今週の予想.forecast_columns``。印は型ごとの印（``TypeMarks``。型を判定できないレースは前からの印）。
     table: pd.DataFrame
@@ -45,12 +45,12 @@ class JraRaceCard:
     styles: Mapping[int, str] = field(default_factory=dict)
     #: 馬番 → 騎手名（略称。``RaceJockeys``）。無い馬は入らない。
     jockeys: Mapping[int, str] = field(default_factory=dict)
-    #: 画像の見出しの札（型の狙い。例 ``期待値狙い``。型を判定できなければ空）。
+    #: 画像の見出しの札（実際にやること。買い目の出るレースは型の狙い（例 ``期待値狙い``）、出ないレースは ``見送り``。型を判定できなければ空）。
     type_badge: str = ""
-    #: 公開ルールの単勝の1行（``PublicWin.line()``。例 ``公開ルールの単勝: 5 100円（期待値 1.12）``）。出さなければ空。
-    public_win: str = ""
-    #: 公開ルールの単勝で、型ごとの買い目に足して買う金額（買わないレースと、型ごとの買い目に同じ単勝があるレースは 0）。
-    public_win_yen: int = 0
+    #: 危険な人気馬に型の印が付いているときの1行（``TypedForecast.caution``）。無ければ空。
+    caution: str = ""
+    #: 組ごとに選ぶ買い目（高配当のワイド・3連複）を買うレースの1行（``TypedForecast.bet_note()``）。無ければ空。
+    bet_note: str = ""
 
     @property
     def badge(self) -> str:
@@ -76,14 +76,10 @@ class JraRaceCard:
 
     @property
     def footer(self) -> BetFooter:
-        """画像の買い目の欄（型ごとの買い目を買い方ごとに1行ずつ・公開ルールの単勝の1行・全部を足した合計。買う行が無ければ「なし」と理由）。
-        買わないほうは、理由を小さく添える。"""
-        own = list(self.bet_parts or (self.bet,)) if self.bet_yen else []
-        bought = [*own, *([self.public_win] if self.public_win_yen else [])]
-        notes = []
-        if not self.bet_yen and self.bet_reason:
-            notes.append(f"型の買い目はなし（{self.bet_reason}）" if bought else self.bet_reason)
-        if self.public_win and not self.public_win_yen:
-            notes.append(self.public_win)
-        total = f"合計 {self.bet_yen + self.public_win_yen:,}円" if bought else ""
+        """画像の買い目の欄（型ごとの買い目を買い方ごとに1行ずつと合計。買わないレースは「なし」と理由）。
+        組ごとに選ぶ買い目の注と、危険な人気馬の注意は、小さく添える。"""
+        bought = list(self.bet_parts or (self.bet,)) if self.bet_yen else []
+        reason = [self.bet_reason] if not bought and self.bet_reason else []
+        notes = [*reason, *(note for note in (self.bet_note, self.caution) if note)]
+        total = f"合計 {self.bet_yen:,}円" if bought else ""
         return BetFooter(FOOTER_LABEL, tuple(bought), total, tuple(notes))

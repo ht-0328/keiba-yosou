@@ -143,15 +143,17 @@ def test_中央で買わないときは_なし_と理由() -> None:
     assert RaceImage().draw(card).height == _height(2) + style.ROW_H * 2
 
 
-def test_中央の買い目の欄は_型の買い目と公開ルールの単勝の行と_2つを足した合計() -> None:
-    both = replace(_jra_card("馬単 6→8 100円（◎ の期待値 1.12）", 100), public_win="公開ルールの単勝: 3 100円（期待値 1.20。◎ 6 とは別の馬）",
-                   public_win_yen=100)
-    assert both.footer.lines == ("馬単 6→8 100円（◎ の期待値 1.12）", "公開ルールの単勝: 3 100円（期待値 1.20。◎ 6 とは別の馬）")
-    assert both.footer.total == "合計 200円" and both.footer.notes == ()
-    assert RaceImage().draw(both).height == _height(2 + 1) + style.ROW_H * 2
-    # 型の買い目に同じ単勝があるレースは、公開ルールの単勝を買う行にせず、小さく添える（合計には足さない）
-    same = replace(_jra_card("単勝 6 100円 ／ 馬単 6→8 100円", 200), public_win="公開ルールの単勝: 6（買い目の単勝と同じ馬券。重ねて買わない）")
-    assert same.footer.total == "合計 200円" and same.footer.notes == ("公開ルールの単勝: 6（買い目の単勝と同じ馬券。重ねて買わない）",)
-    # どちらも買わないレースは「なし」と、2つの理由
-    none = replace(_jra_card(bet_reason="型を判定できない"), public_win="公開ルールの単勝: なし（当日の予想で判定する）")
-    assert none.footer.none and none.footer.notes == ("型を判定できない", "公開ルールの単勝: なし（当日の予想で判定する）")
+def test_中央の買い目の欄は_型の買い目の行と合計で_注と注意は小さく添える() -> None:
+    plain = _jra_card("馬単 6→8 100円（◎ の期待値 1.12）", 100)
+    assert plain.footer.lines == ("馬単 6→8 100円（◎ の期待値 1.12）",) and plain.footer.total == "合計 100円" and plain.footer.notes == ()
+    # 組ごとに選ぶ買い目の注と、危険な人気馬の注意は、買い目の行にせず小さく添える（合計は変わらない）
+    noted = replace(plain, bet_note="※ 高配当のワイド・3連複は、組ごとの確率とオッズで選ぶ買い目なので、印の無い 1・3 も入る",
+                    caution="注意: ○ 8 は、人気馬の予想では危険な人気馬（型の印を優先して、消 にしていない）")
+    assert noted.footer.lines == plain.footer.lines and noted.footer.total == "合計 100円"
+    assert noted.footer.notes == ("※ 高配当のワイド・3連複は、組ごとの確率とオッズで選ぶ買い目なので、印の無い 1・3 も入る",
+                                  "注意: ○ 8 は、人気馬の予想では危険な人気馬（型の印を優先して、消 にしていない）")
+    assert RaceImage().draw(noted).height > RaceImage().draw(plain).height
+    # 買わないレースは「なし」と理由。注意があれば理由のあとに添える
+    none = replace(_jra_card(bet_reason="型を判定できない"), caution="注意: ◎ 6 は、人気馬の予想では危険な人気馬（型の印を優先して、消 にしていない）")
+    assert none.footer.none and none.footer.total == ""
+    assert none.footer.notes == ("型を判定できない", "注意: ◎ 6 は、人気馬の予想では危険な人気馬（型の印を優先して、消 にしていない）")

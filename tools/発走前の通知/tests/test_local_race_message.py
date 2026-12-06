@@ -104,7 +104,7 @@ def test_期待度は直前の買い目の線への近さから出す() -> None:
     near = LateBets((), "2つの見込みがそろって線以上の馬がいない", "11051015", 0.91)
     card = message.card(_forecast("当日"), RACE, {7: 5}, late=near)
     assert card.expectation.grade == "A" and card.expectation.score == 0.91 and card.badge == "期待度 A"
-    assert message.describe(card).splitlines()[1] == "期待度 A（点数 0.91）"
+    assert message.describe(card).splitlines()[1] == "期待度 A（直前の買い目は出ない。線への近さ 0.91。1.00 以上で出る）"
     bought = LateBets((LatePick(3, 14.2, 0.5, 1.1, (7, 4)),), "", "11051015", 1.158)
     assert message.card(_forecast("当日"), RACE, {}, late=bought).badge == "期待度 S"
 

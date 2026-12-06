@@ -1,4 +1,4 @@
-"""保存してある中央の1レースの予想から、通知の文（見出し・レースの型・印・型ごとの買い目・公開ルールの単勝）と添付（表の画像・全頭の予想根拠）を作る。"""
+"""保存してある中央の1レースの予想から、通知の文（見出し・レースの型と実際にやること・印・型ごとの買い目）と添付（表の画像・全頭の予想根拠）を作る。"""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ import pandas as pd
 
 from 共通 import db
 
+from 今週の予想.corrected_win import corrected_win
 from 今週の予想.forecast_columns import HORSE_NAME, HORSE_NO, MARK, MARK_REASON, PLACE_VALUE, PROBABILITY, WIN_ODDS, WIN_VALUE
 from 今週の予想.forecast_store import ForecastStore
 from 今週の予想.mark_rule import MARK_ORDER, NO_MARK, OUT_MARK
@@ -36,13 +37,16 @@ _ORDER = "_order"
 
 
 class RaceMessage:
-    """文は 見出し・レースの型（``RaceType``。自信あり → 的中狙い・荒れる → 高配当狙い・混戦 → 期待値狙い。画像の見出しにも狙いの札）・
+    """文は 見出し・レースの型と実際にやること（``TypedForecast.type_line``。自信あり → 的中狙い・荒れる → 高配当狙い・混戦 → 期待値狙い。
+    買い目の出ないレースは、狙いの代わりに「見送り」。画像の見出しの札も同じ）・
     その日の馬場の傾向（``tendencies``。先に終わった同じ芝ダのレースがあれば）・型ごとの印（``TypeMarks`` の ◎○▲△ と、型の印の付かなかった馬に
     前からの決まりで足す ☆・注・消（``SideMarks``）。1つの印につき1行で、◎・☆・注・消 の行には理由を添える）・
     型ごとの買い目（``TypeBets``。型の主な買い目と、混戦・荒れるで線を超えたときに足す高配当のワイド・3連複。買い方が2つ以上なら買い方ごとに1行。
-    買わないレースは「なし」と理由）・公開ルールの単勝（``PublicWin``。直した ◎ の単勝の1行）。
-    出す買い目はこの2つだけで、ほかの買い方（期待値の買い目・印の買い目・推奨買目・型に足さない高配当の買い目・公開ルールの勝負の段）は通知に出さない
-    （予想の JSON には残るので、道具「その日の結果」の表では数えられる）。型を判定できないレース（当日でない予想など）は、前からの印を出して買い目は「なし」。
+    買わないレースは「なし」と理由）。危険な人気馬に型の印が付いたレースは印のあとに注意の1行、組ごとに選ぶ買い目（高配当のワイド・3連複）を
+    買うレースは買い目のあとに注の1行を添える。
+    出す買い目は型ごとの買い目だけで、型の判断と食い違う買い方（公開ルールの単勝・勝負の段、期待値の買い目・印の買い目・推奨買目・
+    型に足さない高配当の買い目）は通知に出さない（予想の JSON には残るので、道具「その日の結果」の表では数えられる）。
+    表の「単勝の期待値」は、文と同じ計算（直した1着の確率 × 単勝オッズ）にそろえる。型を判定できないレース（当日でない予想など）は、前からの印を出して買い目は「なし」。
     ◎ の理由・近走は、添付の全頭の予想根拠で見る。
     添付は、全頭の表の画像（``RaceImage``。推定脚質の列は ``styles``。``reports/発走前の通知/中央/<開催日>/<rid>.png``）と、``ForecastStore`` が書いた
     全頭の予想根拠（``<rid>.md``。あれば）。"""
@@ -83,16 +87,18 @@ class RaceMessage:
         timing = str(forecast.get("timing", ""))
         return JraRaceCard(heading=f"{race.venue} {race.number}R" if race else str(forecast["title"]),
                            name=race.name if race else "", post=f"{race.post:%H:%M} 発走" if race else "",
-                           timing=f"{timing}の時点", race_day=timing == _RACE_DAY, type_text=typed.race_type.text(),
+                           timing=f"{timing}の時点", race_day=timing == _RACE_DAY, type_text=typed.type_line(),
                            table=self._table(forecast, typed), frames=dict(frames),
                            bet=typed.bets.shown, bet_parts=typed.bets.parts, bet_yen=typed.bets.yen, bet_reason=typed.bets.reason,
-                           tendency=tendency, styles=dict(styles or {}), jockeys=dict(jockeys or {}), type_badge=typed.race_type.aim,
-                           public_win=typed.public_win.line(), public_win_yen=typed.public_win.yen)
+                           tendency=tendency, styles=dict(styles or {}), jockeys=dict(jockeys or {}), type_badge=typed.aim,
+                           caution=typed.caution, bet_note=typed.bet_note())
 
     def describe(self, card: JraRaceCard) -> str:
-        """通知の文: 見出し・レースの型・馬場の傾向（あれば）・印の付いた馬（1つの印につき1行）・型ごとの買い目（買い方が1つなら1行）・公開ルールの単勝（1行）。"""
+        """通知の文: 見出し・レースの型と実際にやること・馬場の傾向（あれば）・印の付いた馬（1つの印につき1行）・危険な人気馬の注意（あれば）・
+        型ごとの買い目（買い方が1つなら1行）・組ごとに選ぶ買い目の注（あれば）。"""
         lines = [f"**{card.title}** 中央の予想・{card.timing}", card.type_text, *([card.tendency] if card.tendency else []),
-                 *MarkLines().lines(card.table), card.bet_line, *([card.public_win] if card.public_win else [])]
+                 *MarkLines().lines(card.table), *([card.caution] if card.caution else []), card.bet_line,
+                 *([card.bet_note] if card.bet_note else [])]
         return "\n".join(lines)
 
     def _table(self, forecast: dict[str, Any], typed: TypedForecast) -> pd.DataFrame:
@@ -102,9 +108,11 @@ class RaceMessage:
     @staticmethod
     def _typed_table(forecast: dict[str, Any], typed: TypedForecast) -> pd.DataFrame:
         """型ごとの印を付けた表。印の付いた馬は ``TypedForecast.marks`` の並び（◎○▲△☆注消）、無印は 3着以内の確率の高い順。
-        ◎・☆・注・消 の行に、その印を付けた理由を添える。"""
+        ◎・☆・注・消 の行に、その印を付けた理由を添える。単勝の期待値は、文（買い目の理由）と同じ 直した1着の確率 × 単勝オッズ にする。"""
         place = {number: index for index, number in enumerate(typed.marks)}
+        fixed = corrected_win(forecast)
         rows = [{**{column: horse.get(column) for column in _COLUMNS}, MARK: typed.marks.get(_number(horse), NO_MARK),
+                 WIN_VALUE: _fixed_value(horse, fixed),
                  MARK_REASON: typed.reasons.get(_number(horse)),
                  _ORDER: place.get(_number(horse), len(place))}
                 for horse in forecast["horses"]]
@@ -124,6 +132,14 @@ class RaceMessage:
     def _find(self, rid: str) -> ScheduledRace | None:
         day = f"{rid[:4]}-{rid[4:6]}-{rid[6:8]}"
         return next((race for race in self._schedule.read(day) if race.rid == rid), None)
+
+
+def _fixed_value(horse: dict[str, Any], fixed: Mapping[int, float]) -> float | None:
+    """直した1着の確率 × 単勝オッズ。どちらかが無い馬は、予想の JSON の単勝の期待値のまま。"""
+    number, odds = _number(horse), horse.get(WIN_ODDS)
+    if number in fixed and isinstance(odds, (int, float)):
+        return fixed[number] * float(odds)
+    return horse.get(WIN_VALUE)
 
 
 def _number(horse: dict[str, Any]) -> int | None:
