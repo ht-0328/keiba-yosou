@@ -59,11 +59,11 @@ def test_混戦で期待値1位が線以上なら_その馬が本命で_相手�
     assert typed.aim == "期待値狙い" and typed.bet_note() == "" and typed.caution == ""
 
 
-def test_買わないレースの印は見立ての順で_本命は見立ての1位() -> None:
+def test_買わないレースも本命は期待値1位で_相手は見立ての順() -> None:
     typed = TypedForecast.of(typed_forecast(EIGHT, EIGHT_ODDS, payout_rate=0.5, top=6, value=1.10, own=VIEW))
-    # 期待値1位の 6 は線に届かないので、◎ は見立ての1位の 5。人気の順（1・2・3・4・5）とは違う
-    assert typed.marks == {5: "◎", 4: "○", 1: "▲", 7: "△", 3: "△", 2: "消"}
-    assert typed.top_reason == "見立て（オッズを見ない予想）の1位"
+    # 期待値1位の 6 は線に届かないので単勝は買わないが、◎ は 6（6番人気）のまま。○▲△△ は見立ての順で、人気の順（1・2・3・4・5）とは違う
+    assert typed.marks == {6: "◎", 5: "○", 4: "▲", 1: "△", 7: "△", 2: "消"}
+    assert typed.top_reason == "単勝 30倍以下の馬の中で期待値がいちばん高い（1.10。1.20 以上で単勝を買う）"
     assert typed.stakes() == [] and typed.aim == "見送り"
     assert typed.bets.line() == "買い目: なし（期待値1位の 6 の期待値 1.10。1.20 以上で単勝と馬単を買う）"
 
@@ -78,11 +78,21 @@ def test_荒れるは_穴馬の期待値が線以上なら_星の単勝と_星�
                                    ("単勝", "08", 100), ("3連複", "050708", 100), ("3連複", "040708", 100), ("3連複", "040508", 100)]
     star_part = typed.bets.parts[1]
     assert star_part.startswith("単勝 8 100円 ／ 3連複 ") and star_part.endswith("各 100円（4点 400円。☆ の期待値 1.25）")
-    # ◎ を買わないレースでも、☆ がいれば ☆ の買い目だけ買う。◎ は見立ての1位の 5、☆ は期待値がいちばん高い 7（0.07 × 20 = 1.40）
+    # ◎ を買わないレースでも、☆ がいれば ☆ の買い目だけ買う。◎ は期待値1位の 6、☆ は期待値がいちばん高い 7（0.07 × 20 = 1.40）
     skipped = TypedForecast.of(typed_forecast(EIGHT, EIGHT_ODDS, payout_rate=0.80, top=6, value=1.10, own=VIEW))
-    assert skipped.marks == {5: "◎", 4: "○", 1: "▲", 3: "△", 8: "△", 7: "☆", 2: "消"}
-    assert skipped.bets.stakes() == [("単勝", "07", 100), ("3連複", "040507", 100), ("3連複", "010507", 100), ("3連複", "010407", 100)]
+    assert skipped.marks == {6: "◎", 5: "○", 4: "▲", 1: "△", 3: "△", 7: "☆", 2: "消"}
+    assert skipped.bets.stakes() == [("単勝", "07", 100), ("3連複", "050607", 100), ("3連複", "040607", 100), ("3連複", "040507", 100)]
     assert skipped.aim == "高配当狙い"
+
+
+def test_荒れるで単勝を買わない本命が大穴なら_本命で星の買い方をする() -> None:
+    # 期待値1位の 7（7番人気）は 1.15 で単勝の線に届かないが、6番人気以下で期待値がいちばん高い大穴でもある。印は ◎ のままで、
+    # ☆ の買い方（単勝と、3連複 ◎−○▲△ の2頭）を ◎ でする
+    typed = TypedForecast.of(typed_forecast(EIGHT, EIGHT_ODDS, payout_rate=0.80, top=7, value=1.15, own=VIEW))
+    assert typed.marks == {7: "◎", 5: "○", 4: "▲", 1: "△", 3: "△", 2: "消"}
+    assert typed.top_reason == "単勝 30倍以下の馬の中で期待値がいちばん高い（1.15。1.20 以上で単勝を買う）。7番人気の大穴なので、単勝と3連複を買う"
+    assert typed.bets.stakes() == [("単勝", "07", 100), ("3連複", "040507", 100), ("3連複", "010507", 100), ("3連複", "010407", 100)]
+    assert typed.bets.parts[0].endswith("各 100円（4点 400円。◎ の期待値 1.40）") and typed.aim == "高配当狙い"
 
 
 def test_荒れるで星がいなければ_理由に添える_混戦には星を付けない() -> None:
@@ -112,7 +122,10 @@ def test_自信ありは_勝つ確率の1位と2位で馬単_ほかの印は見�
 
 def test_見立ての無い予想は_勝つ確率の順で印を付け_消は付けない() -> None:
     typed = TypedForecast.of(typed_forecast(EIGHT, EIGHT_ODDS, payout_rate=0.5, top=6, value=1.10))
-    assert typed.marks == {1: "◎", 2: "○", 3: "▲", 4: "△", 5: "△"} and typed.top_reason == "勝つ確率がいちばん高い（見立ての無い予想）"
+    assert typed.marks == {6: "◎", 1: "○", 2: "▲", 3: "△", 4: "△"}
+    # 期待値1位の馬も決められない予想は、◎ も勝つ確率の1位
+    unknown = TypedForecast.of(typed_forecast(EIGHT, EIGHT_ODDS, payout_rate=0.5))
+    assert unknown.marks == {1: "◎", 2: "○", 3: "▲", 4: "△", 5: "△"} and unknown.top_reason == "勝つ確率がいちばん高い（見立ての無い予想）"
 
 
 def test_印の無い馬は買わない() -> None:

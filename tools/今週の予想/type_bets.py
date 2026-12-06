@@ -36,7 +36,8 @@ class TypeBets:
 
     - 自信あり（的中狙い）: ◎（勝つ確率1位の馬）の期待値が ``CONFIDENT_VALUE_LINE`` 以上のとき、馬単 ◎→○（勝つ確率2位の馬）の1点。
     - 混戦（期待値狙い）: ◎ を買うレース（期待値1位の馬の期待値が ``OPEN_VALUE_LINE`` 以上）は、単勝 ◎ と 馬単 ◎→○▲△△（見立ての順）。
-    - 荒れる（高配当狙い）: 混戦と同じ ◎ の買い目に、☆ がいれば 単勝 ☆ と 3連複 ☆−◎○▲ の2頭（3点）。
+    - 荒れる（高配当狙い）: 混戦と同じ ◎ の買い目に、☆ がいれば 単勝 ☆ と 3連複 ☆−◎○▲ の2頭（3点）。☆ の買い方をする大穴が ◎ 自身
+      （◎ の単勝を買わないレース）なら、単勝 ◎ と 3連複 ◎−○▲△ の2頭（3点）。
     線の決め方と過去の成績は、設計書「買うレースと買い目を決める」08 の 2 の「レースの型と買い目」。
 
     例: 荒れるで ◎ が 5番・期待値 1.31、○▲△△ が 3・8・11・2、☆ が 13 なら
@@ -107,14 +108,15 @@ def _value_part(forecast: dict[str, Any], marks: RaceMarks) -> _Part:
 
 
 def _star_part(forecast: dict[str, Any], marks: RaceMarks) -> _Part:
-    """☆ の買い目: 単勝 ☆ と、3連複 ☆−◎○▲ の2頭（☆ と、◎○▲ のうち2頭の組。3点）。"""
-    star, trio = marks.star, (marks.top, *marks.mates[:2])
+    """☆ の買い目: 単勝 ☆ と、3連複 ☆−◎○▲ の2頭（☆ と、◎○▲ のうち2頭の組。3点）。☆ の買い方をする大穴が ◎ 自身なら、相手は ○▲△。"""
+    star = marks.star
+    trio = tuple(marks.mates[:3]) if star == marks.top else (marks.top, *marks.mates[:2])
     combos = [tuple(sorted((star, first, second))) for first, second in combinations(trio, 2)]
     tickets = ((WIN, f"{star:02d}", STAKE_YEN), *((TRIO, "".join(f"{number:02d}" for number in combo), STAKE_YEN) for combo in combos))
     shape = BetShapes().text(["-".join(str(number) for number in combo) for combo in combos])
     value = corrected_values(forecast).get(star, 0.0)
     return tickets, (f"{WIN} {star} {STAKE_YEN:,}円 ／ {TRIO} {shape} 各 {STAKE_YEN:,}円"
-                     f"（{len(tickets)}点 {len(tickets) * STAKE_YEN:,}円。☆ の期待値 {value:.2f}）")
+                     f"（{len(tickets)}点 {len(tickets) * STAKE_YEN:,}円。{'◎' if star == marks.top else '☆'} の期待値 {value:.2f}）")
 
 
 def _skip_reason(forecast: dict[str, Any], race_type: RaceType) -> str:

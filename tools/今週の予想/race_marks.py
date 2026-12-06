@@ -12,7 +12,7 @@ MATE_MARKS: tuple[str, ...] = ("○", "▲", "△", "△")
 
 @dataclass(frozen=True)
 class RaceMarks:
-    """``top`` = ◎、``mates`` = ○▲△△ の馬（良い順）、``star`` = ☆、``dangers`` = 消 の馬。
+    """``top`` = ◎、``mates`` = ○▲△△ の馬（良い順）、``star`` = ☆ の買い方をする大穴（◎ と同じ馬のこともあり、そのときの印は ◎）、``dangers`` = 消 の馬。
     ``buys_top`` は ◎ の単勝を買うか（混戦・荒れるで、期待値1位の馬の期待値が線以上のレース）。
     ``reasons`` は 馬番 → その印を付けた理由（◎・☆・消 の馬だけ）。``caution`` は、消 の決まりに当たる馬に ◎ か ○ を付けたときの1行（無ければ空）。
     型を判定できないレースは ``top`` が None で、印は空。
@@ -31,7 +31,7 @@ class RaceMarks:
         if self.top is None:
             return {}
         marks = {self.top: TOP_MARK, **dict(zip(self.mates, MATE_MARKS))}
-        if self.star is not None:
+        if self.star is not None and self.star != self.top:
             marks[self.star] = VALUE_MARK
         return {**marks, **{number: OUT_MARK for number in self.dangers}}
 

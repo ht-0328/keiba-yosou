@@ -1,4 +1,4 @@
-"""レースの型ごとの印: ◎ は買う馬、○▲△△ は見立て（オッズを見ない予想）の順、☆ は荒れるのレースの穴馬、消 は見立ての低い人気馬。"""
+"""レースの型ごとの印: ◎ は期待値1位の馬、○▲△△ は見立て（オッズを見ない予想）の順、☆ は荒れるのレースの大穴、消 は見立ての低い人気馬。"""
 
 from __future__ import annotations
 
@@ -23,19 +23,21 @@ NO_VIEW_REASON = "勝つ確率がいちばん高い（見立ての無い予想�
 
 
 class TypeMarks:
-    """印は予想（見立て）で付け、◎ だけは買う馬にする（言うことと買うものを食い違わせない）。型を判定できないレースは空（前からの印をそのまま使う）。
+    """印は予想（見立て）で付け、◎ は期待値1位の馬（単勝を買うならこの馬）にする（言うことと買うものを食い違わせない。◎ を人気馬の写しにしない）。
+    型を判定できないレースは、見立ての印（``_view_only``）。
 
-    - ◎: 自信ありは勝つ確率（直した1着の確率）の1位。混戦・荒れるは、期待値1位の馬（単勝 30倍以下。公開ルールの直した ◎）の期待値が
-      ``OPEN_VALUE_LINE`` 以上ならその馬（単勝を買う馬）、届かなければ見立ての1着の確率の1位。
+    - ◎: 自信ありは勝つ確率（直した1着の確率）の1位。混戦・荒れるは、買うかどうかに関係なく、期待値1位の馬（単勝 30倍以下。公開ルールの直した ◎）。
+      その馬の期待値が ``OPEN_VALUE_LINE`` 以上なら単勝を買う（``buys_top``）。期待値1位の馬を決められなければ、見立ての1着の確率の1位。
     - ○▲△△: 見立ての1着の確率の順（◎・☆・消 を除く）。自信ありの ○ だけは勝つ確率の2位（買い目の馬単 ◎→○ の相手）。
     - ☆: 荒れるのレースで、``STAR_POPULARITY`` 番人気以下で期待値（直した1着の確率 × 単勝オッズ）が ``STAR_VALUE_LINE`` 以上の馬のうち、
-      期待値がいちばん高い馬（◎・消 を除く）。いなければ付けない。
+      期待値がいちばん高い馬（消 を除く）。◎ の単勝を買うレースでは ◎ も除く（◎ とは別の大穴）。◎ の単勝を買わないレースでは、その馬が ◎ 自身の
+      こともあり、そのときは印は ◎ のままで、☆ の買い方（単勝と3連複）を ◎ でする（``star`` が ``top`` と同じ）。いなければ付けない。
     - 消: ``DANGER_POPULARITY`` 番人気以内で、見立ての3着以内の確率が ``DANGER_RANK`` 位以下の馬。◎ と自信ありの ○ は買い目の馬なので 消 にせず、
       注意の1行（``caution``）にする。
     見立ての無い予想（見立てのモデルが入る前の版）は、見立ての代わりに勝つ確率の順を使い、消 は付けない。
     線の決め方と過去の成績は、設計書「買うレースと買い目を決める」08 の 2 の「レースの型と買い目」。
 
-    例: 混戦で期待値1位が 5番・期待値 1.31、見立ての順が 3・8・5・11・2・7 なら ◎5 ○3 ▲8 △11 △2。
+    例: 混戦で期待値1位が 5番・期待値 1.31、見立ての順が 3・8・5・11・2・7 なら ◎5 ○3 ▲8 △11 △2（期待値が 1.10 でも ◎ は 5 で、単勝は買わない）。
     """
 
     def of(self, forecast: dict[str, Any], race_type: RaceType) -> RaceMarks:
@@ -49,24 +51,28 @@ class TypeMarks:
         if race_type.kind == CONFIDENT:
             top, held, buys = ranked[0], (ranked[0], ranked[1]), False
             reasons = {top: CONFIDENT_REASON}
-        elif value is not None and value >= OPEN_VALUE_LINE:
+        elif value is not None:
             top = int(judged["top"])
-            held, buys = (top,), True
-            reasons = {top: f"単勝 30倍以下の馬の中で期待値がいちばん高い（{value:.2f}。単勝を買う馬）"}
+            held, buys = (top,), value >= OPEN_VALUE_LINE
+            shown = "単勝を買う馬" if buys else f"{OPEN_VALUE_LINE:.2f} 以上で単勝を買う"
+            reasons = {top: f"単勝 30倍以下の馬の中で期待値がいちばん高い（{value:.2f}。{shown}）"}
         else:
             top, held, buys = view[0], (view[0],), False
             reasons = {top: VIEW_REASON if own else NO_VIEW_REASON}
         popularity, rank = _popularity(forecast), own_top3_rank(forecast)
         candidates = _danger_candidates(popularity, rank)
         dangers = [number for number in candidates if number not in held]
-        star = _star(forecast, popularity, (top, *dangers)) if race_type.kind == UPSET else None
+        star = _star(forecast, popularity, (*((top,) if buys else ()), *dangers)) if race_type.kind == UPSET else None
         skipped = {top, star, *dangers}
         mates = [ranked[1]] if race_type.kind == CONFIDENT else []
         mates += [number for number in view if number not in skipped and number not in mates]
         reasons.update({number: f"{popularity[number]}番人気だが、見立てでは3着以内が {rank[number]}位" for number in dangers})
-        if star is not None:
+        if star is not None and star != top:
             reasons[star] = (f"{popularity[star]}番人気で期待値 {corrected_values(forecast)[star]:.2f}"
                              f"（{STAR_POPULARITY}番人気以下で期待値 {STAR_VALUE_LINE:.2f} 以上の馬の中でいちばん高い）")
+        elif star is not None:
+            reasons[top] += f"。{popularity[top]}番人気の大穴なので、単勝と3連複を買う"
+
         held_dangers = [number for number in candidates if number in held]
         caution = _caution(held_dangers[0], top, popularity, rank) if held_dangers else ""
         return RaceMarks(top, tuple(mates[:MATES]), star, tuple(dangers), buys, reasons, caution)
