@@ -48,6 +48,14 @@ def test_危険な人気馬は消_型の印が付いていれば型の印を優�
     assert not any(mark == "消" for mark, _ in SideMarks().of(_forecast({11: {"mark": "消"}}), TYPE_MARKS).values())
 
 
+def test_危険な人気馬に型の印が付いていれば_隠さずに注意の1行を出す() -> None:
+    danger = {"mark": "消", "is_danger": True, "mark_reason": "危険な人気馬（1番人気）"}
+    assert SideMarks.caution(_forecast({3: danger}), TYPE_MARKS) == "注意: ○ 3 は、人気馬の予想では危険な人気馬（型の印を優先して、消 にしていない）"
+    # 型の印の付いていない危険な人気馬は 消 で出るので、注意は要らない。危険な人気馬がいなければ空
+    assert SideMarks.caution(_forecast({11: danger}), TYPE_MARKS) == "" and SideMarks.caution(_forecast({}), TYPE_MARKS) == ""
+    assert TypedForecast.of(_forecast({3: danger})).caution.startswith("注意: ○ 3 は、")
+
+
 def test_候補がいなければ何も足さない() -> None:
     # 人気の無い予想（材料が無い）: ☆ の候補も 注 の候補もいない
     plain = typed_forecast(FLAT, ODDS, payout_rate=0.5, top=9, value=1.10)
@@ -63,4 +71,4 @@ def test_予想のまとめは_型の印のあとに星と注と消を並べ_理
     assert typed.marks == {9: "◎", 3: "○", 7: "▲", 1: "△", 5: "△", 13: "☆", 2: "注", 11: "消"} and typed.top == 9
     assert set(typed.reasons) == {9, 13, 2, 11} and typed.reasons[9] == typed.top_reason
     # 買い目は ☆・注・消 を使わない（足す前と同じ）
-    assert typed.bets.line() == "買い目: なし（◎ の期待値 1.10。1.20 以上で買う。高配当のワイド・3連複も無い）"
+    assert typed.bets.line() == "買い目: なし（◎ の期待値 1.10。1.20 以上で買う。高配当のワイド・3連複も無い）" and typed.aim == "見送り"

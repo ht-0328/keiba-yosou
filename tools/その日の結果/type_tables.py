@@ -1,4 +1,4 @@
-"""その日の結果の、発走前の通知に出した買い目（型ごとの買い目と、公開ルールの単勝）の表（レースごと・合計）を作る。"""
+"""その日の結果の、発走前の通知に出した買い目（型ごとの買い目）の表（レースごと・合計）を作る。"""
 
 from __future__ import annotations
 
@@ -7,7 +7,6 @@ from typing import Any
 
 from 共通.render import Table
 
-from 今週の予想.public_win import LABEL as PUBLIC_WIN
 from 今週の予想.race_type import AIMS, KINDS
 
 from その日の結果.race_result import RaceResult, Settled
@@ -15,8 +14,6 @@ from その日の結果.race_result import RaceResult, Settled
 WAITING = "結果待ち"
 #: 合計の表の、3つの型を足した行の名前。
 TYPE_TOTAL = "型の買い目（合計）"
-#: 合計の表の、通知に出した買い目の全部（型の買い目と公開ルールの単勝。同じ馬券は1回だけ）の行の名前。
-NOTIFIED_TOTAL = "通知の買い目（合計）"
 #: 型を判定できなかったレースの、型の欄の字。
 _NO_TYPE = "-"
 #: 型の行の下に内訳を出す券種の名前（その型で2つ以上の券種を買ったときだけ、買った券種の行を出す）。
@@ -24,8 +21,9 @@ _BREAKDOWN: tuple[str, ...] = ("単勝", "馬単", "ワイド", "3連複")
 
 
 class TypeTables:
-    """``build`` は 1. レースごと（型・型ごとの印・1〜3着・◎ の着順・型ごとの買い目と公開ルールの単勝の 買った額 → 戻った額）と、
-    2. 合計（型ごと・3つの型の合計・公開ルールの単勝・通知の買い目の全部の、買ったレース・当たったレース・投資・払戻・回収率・収支）を返す。
+    """``build`` は 1. レースごと（型・型ごとの印・1〜3着・◎ の着順・型ごとの買い目の 買った額 → 戻った額）と、
+    2. 合計（型ごと・3つの型の合計の、買ったレース・当たったレース・投資・払戻・回収率・収支）を返す。
+    通知に出した買い目だけを数える（公開ルールなどほかの買い方は、``DayTables`` の表で数える）。
     型の買い目に2つ以上の券種があった型（混戦・荒れるに高配当のワイド・3連複を足した日など）は、型の行の下に券種ごとの内訳の行（例 ``荒れるのうち ワイド``）を出す。
     結果の届いていないレースは「結果待ち」と出し、合計に入れない。"""
 
@@ -39,9 +37,8 @@ class TypeTables:
         for forecast, result in results:
             header = forecast.get("header") or {}
             head = [f"{header.get('競馬場', '')} {header.get('R', '')}R", result.race_type() or _NO_TYPE, result.typed_marks_line()]
-            settled = [result.typed().text(), result.public_all().text()]
-            rows.append([*head, result.top3(), result.typed_top_finish(), *settled] if result.finished else [*head, WAITING, "", "", ""])
-        columns = ["レース", "型", "印", "1〜3着（馬番と前からの印）", "◎", "型の買い目", PUBLIC_WIN]
+            rows.append([*head, result.top3(), result.typed_top_finish(), result.typed().text()] if result.finished else [*head, WAITING, "", ""])
+        columns = ["レース", "型", "印", "1〜3着（馬番と前からの印）", "◎", "型の買い目"]
         return Table(columns, rows, title=f"{day} の通知の買い目（レースごと。買った額 → 戻った額）")
 
     def _totals(self, day: date, results: list[tuple[dict[str, Any], RaceResult]]) -> Table:
@@ -52,14 +49,11 @@ class TypeTables:
             rows.append(self._total(f"{kind}（{AIMS[kind]}）", [result.typed() for result in of_kind]))
             rows += self._breakdown(kind, of_kind)
         rows.append(self._total(TYPE_TOTAL, [result.typed() for result in finished]))
-        rows.append(self._total(PUBLIC_WIN, [result.public_all() for result in finished]))
-        rows.append(self._total(NOTIFIED_TOTAL, [result.notified() for result in finished]))
         counts = "・".join(f"{kind} {sum(1 for result in finished if result.race_type() == kind)}" for kind in KINDS)
         note = (f"結果の届いたレース {len(finished)}／予想のあるレース {len(results)}。型の内訳は {counts}。"
                 "型の行の買ったレースは、型の買う線を超えて買い目を出したレース。"
                 "「…のうち 券種」の行は、その型の買い目を券種ごとに分けた内訳（2つ以上の券種を買った型だけ）。"
-                f"{PUBLIC_WIN}は、直した ◎ の単勝を 100円（混戦で買うレースでは、型の買い目の単勝と同じ馬券）。"
-                f"{NOTIFIED_TOTAL}は、型の買い目と{PUBLIC_WIN}を足したもので、同じ馬券は1回だけ数える")
+                "買い目の出なかったレースは見送りで、数えない")
         return Table(["買い目", "買ったレース", "当たったレース", "投資", "払戻", "回収率", "収支"], rows, title=f"{day} の通知の買い目の合計", note=note)
 
     def _breakdown(self, kind: str, results: list[RaceResult]) -> list[list[Any]]:

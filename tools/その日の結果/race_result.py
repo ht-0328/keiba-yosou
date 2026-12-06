@@ -39,7 +39,6 @@ class RaceResult:
 
     - ``race_type``・``typed``・``typed_of``・``typed_marks_line``・``typed_top_finish``: レースの型（``RaceType``）と、型ごとの買い目（``TypeBets``。発走前の通知に出す買い目）の精算
       （全部と、券種ごと）と、型ごとの印（``TypeMarks``）の1行と ◎ の着順。
-    - ``notified``: 通知に出した買い目の全部（型ごとの買い目と、公開ルールの単勝 ``PublicWin``。同じ単勝は1回だけ）の精算。
     - ``top3``: 1〜3着の馬番と、その馬の印（例 ``1着 11◎・2着 3△・3着 12▲``）。
     - ``plan``: 実際に買う買い目（買う計画の複勝・単勝・馬単・組の券種）の精算。
     - ``marks``: 全レースの印の買い目（AI だけの予想。「買う」のレースだけ数える）の精算。
@@ -90,10 +89,6 @@ class RaceResult:
     def typed_of(self, ticket_type: str) -> Settled:
         """型ごとの買い目のうち、1つの券種（券種の名前。例 ``ワイド``）の精算。その券種を買わないレースは投資 0。"""
         return self._settle([stake for stake in self._typed.bets.stakes() if stake[0] == ticket_type])
-
-    def notified(self) -> Settled:
-        """通知に出した買い目の全部（型ごとの買い目と、公開ルールの単勝。同じ単勝は1回だけ数える）の精算。"""
-        return self._settle(self._typed.stakes())
 
     def typed_marks_line(self) -> str:
         """型ごとの印の1行（例 ``◎5 ○7 ▲3``）。型を判定できないレースは空。"""

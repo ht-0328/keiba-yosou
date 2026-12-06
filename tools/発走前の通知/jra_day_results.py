@@ -22,7 +22,7 @@ _DAY_GLOB = "????-??-??"
 class JraDayResults:
     """1日の終わりの段（``DayClosing``）に差し込む、中央の成績。読むのは今週の予想が書いた予想の結果（発走前の通知が最後に書いた版）と、
     元DB の着順・払戻。``build`` は表（通知に出した買い目の表 ``TypeTables`` と、ほかの買い方の表 ``DayTables``）を ``reports/その日の結果/<開催日>.md`` に書き、
-    文（``DayDigest``。型ごとの買い目と公開ルールの単勝の成績）にそのファイルを添付する。"""
+    文（``DayDigest``。通知に出した型ごとの買い目の成績）にそのファイルを添付する。"""
 
     def __init__(self, store: ForecastStore | None = None, db_path: Path | None = None, out_dir: Path = OUT_DIR) -> None:
         self._store = store or ForecastStore()

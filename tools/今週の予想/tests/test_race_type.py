@@ -64,21 +64,52 @@ def test_混戦は_期待値1位が本命で_期待値が線以上なら単勝�
     assert low.line() == "買い目: なし（◎ の期待値 1.19。1.20 以上で買う。高配当のワイド・3連複も無い）"
 
 
-def test_公開ルールの単勝は_通知の本命と違う馬ならその旨を添え_型の買い目と同じ単勝なら重ねて買わない() -> None:
-    # 自信あり: 通知の ◎ は勝つ確率1位の 3。公開ルールの直した ◎（期待値1位）は 9
+def test_型の行は_買い目の出るレースだけ狙いを言い_出ないレースは見送りと言う() -> None:
+    # 自信あり: ◎ 3 の期待値 0.45 × 2.5 = 1.125 で買う → 的中狙い。荒れる見込みは型を決めるのに使っていないので出さない
+    bought = TypedForecast.of(typed_forecast(CLEAR, ODDS, payout_rate=0.80))
+    assert bought.aim == "的中狙い" and bought.type_line() == "型: 自信あり → 的中狙い（勝つ確率1位 45%・2番手との差 25ポイント）"
+    # 同じ自信ありでも、◎ の期待値が線に届かず買わないレースは「的中狙い」と言わない
+    skipped = TypedForecast.of(typed_forecast(CLEAR, {**ODDS, 3: 2.0}, payout_rate=0.80))
+    assert skipped.bets.stakes() == [] and skipped.aim == "見送り"
+    assert skipped.type_line() == "型: 自信あり → 見送り（勝つ確率1位 45%・2番手との差 25ポイント）"
+    # 混戦・荒れるも同じ。かっこの中には、型を決めるのに使った荒れる見込みも出す
+    flat = TypedForecast.of(typed_forecast(FLAT, ODDS, payout_rate=0.55, top=9, value=1.10))
+    assert flat.type_line() == "型: 混戦 → 見送り（勝つ確率1位 28%・2番手との差 4ポイント・荒れる見込み 55%）"
+    assert TypedForecast.of(typed_forecast(FLAT, ODDS, payout_rate=0.80, top=9, value=1.10)).type_line().startswith("型: 荒れる → 見送り（")
+    # 型を判定できないレースは、狙いも見送りも言わない
+    unknown = TypedForecast.of(typed_forecast({}, ODDS))
+    assert unknown.aim == "" and unknown.type_line() == "型: 判定できない（単勝・複勝・馬連のオッズがそろわない）"
+
+
+def test_買い目は型ごとの買い目だけで_本命と別の馬の単勝は出さない() -> None:
+    # 自信あり: 通知の ◎ は勝つ確率1位の 3。期待値1位の馬（9）の単勝は、型の判断と食い違うので出さない
     other = TypedForecast.of(typed_forecast(CLEAR, ODDS, top=9, value=1.30))
-    assert other.public_win.line() == "公開ルールの単勝: 9 100円（期待値 1.30。◎ 3 とは別の馬）"
-    assert other.stakes() == [("馬単", "0307", 100), ("単勝", "09", 100)]
-    # 混戦で買わないレース: 通知の ◎ と同じ馬。単勝だけを買う
-    same = TypedForecast.of(typed_forecast(FLAT, ODDS, top=9, value=1.10))
-    assert same.public_win.line() == "公開ルールの単勝: 9 100円（期待値 1.10）" and same.stakes() == [("単勝", "09", 100)]
-    # 混戦で買うレース: 型の買い目に同じ単勝があるので、足して買う点は無い
+    assert other.stakes() == [("馬単", "0307", 100)] and other.top == 3
+    # 混戦で買う線に届かないレースは、何も買わない（「買い目: なし」の下に別の買い目を並べない）
+    assert TypedForecast.of(typed_forecast(FLAT, ODDS, top=9, value=1.10)).stakes() == []
+    # 混戦で買うレースの単勝は ◎ の単勝
     bought = TypedForecast.of(typed_forecast(FLAT, ODDS, top=9, value=1.50))
-    assert bought.public_win.line() == "公開ルールの単勝: 9（買い目の単勝と同じ馬券。重ねて買わない）"
-    assert bought.public_win.yen == 0 and bought.stakes() == bought.bets.stakes()
-    # 判定できないレースは「なし」と理由
-    none = TypedForecast.of(typed_forecast(FLAT, ODDS))
-    assert none.public_win.line() == "公開ルールの単勝: なし（単勝・複勝・馬連のオッズがそろわない）" and none.public_win.yen == 0
+    assert bought.top == 9 and bought.stakes()[0] == ("単勝", "09", 100)
+
+
+def test_印は買うものに合わせて付ける_単勝で勝負しないレースは買う組の馬に付ける() -> None:
+    # 混戦で ◎ の期待値 1.09: 単勝と馬単は買わず、買うのは高配当の3連複 3-5-7 の1点だけ。単勝で勝負しないので、期待値1位の 9 ではなく、
+    # 買う組の馬に、勝つ確率の高い順（3・7・5）で印を付ける
+    only_trio = TypedForecast.of(typed_forecast(FLAT, ODDS, payout_rate=0.5, top=9, value=1.09, tickets=(high_ticket("3連複", 3, 5, 7),)))
+    assert only_trio.marks == {3: "◎", 7: "○", 5: "▲"} and only_trio.top == 3
+    assert only_trio.top_reason == "買う組にいちばん多く入る（同じ数なら勝つ確率の高い馬）" and only_trio.bet_note() == ""
+    # 組に入る回数の多い馬が先（9 は2組、ほかは1組ずつ）
+    two = TypedForecast.of(typed_forecast(FLAT, ODDS, payout_rate=0.5, top=9, value=1.10,
+                                          tickets=(high_ticket("ワイド", 5, 9), high_ticket("3連複", 2, 7, 9))))
+    assert two.marks == {9: "◎", 7: "○", 5: "▲", 2: "△"}
+    # 単勝で勝負するレース（◎ の期待値が線以上）は、単勝を買う馬が ◎。足した組に印の無い馬が入るときは、隠さずに1行添える
+    full = TypedForecast.of(typed_forecast(FLAT, ODDS, payout_rate=0.5, top=9, value=1.50,
+                                           tickets=(high_ticket("ワイド", 5, 9), high_ticket("3連複", 2, 3, 7))))
+    assert full.top == 9 and full.stakes()[0] == ("単勝", "09", 100) and full.marks == {9: "◎", 3: "○", 7: "▲", 1: "△", 5: "△"}
+    assert full.bet_note() == "※ 高配当のワイド・3連複は、組ごとの確率とオッズで選ぶ買い目なので、印の無い 2 も入る"
+    # 何も買わないレースは、期待値1位の馬が ◎（買うならこの馬）。注は無い
+    skipped = TypedForecast.of(typed_forecast(FLAT, ODDS, top=9, value=1.10))
+    assert skipped.top == 9 and skipped.bet_note() == ""
 
 
 def test_荒れるは_高配当の馬単の1着に多く入る馬が本命で_その組を全部買う() -> None:
@@ -109,15 +140,14 @@ def test_混戦は_期待値が線以上なら高配当のワイドを足し_高
     assert wide.startswith("ワイド（高配当） ") and wide.endswith(" 各 100円（2点 200円）")
     assert trio.startswith("3連複（高配当） ") and trio.endswith(" 100円（1点 100円）")
     assert typed.bets.line() == f"買い目（合計 300円）: {wide} ／ {trio}"
-    # 公開ルールの単勝は、型の買い目に同じ単勝が無いので、足して買う
-    assert typed.stakes()[-1] == ("単勝", "09", 100)
+    assert typed.aim == "期待値狙い" and typed.stakes() == typed.bets.stakes()
     # ◎ の期待値がワイドを足す線に届かなければ、3連複だけ
     low = TypedForecast.of(typed_forecast(FLAT, ODDS, payout_rate=0.5, top=9, value=1.09, tickets=tickets))
     assert [stake[0] for stake in low.bets.stakes()] == ["3連複"]
-    # 単勝と馬単の線も超えたレースは、主な買い目のあとに足す。公開ルールの単勝は重ねて買わないまま
+    # 単勝と馬単の線も超えたレースは、主な買い目のあとに足す
     full = TypedForecast.of(typed_forecast(FLAT, ODDS, payout_rate=0.5, top=9, value=1.50, tickets=tickets))
     assert [stake[0] for stake in full.bets.stakes()] == ["単勝", "馬単", "馬単", "馬単", "馬単", "ワイド", "ワイド", "3連複"]
-    assert full.bets.yen == 800 and len(full.bets.parts) == 3 and full.public_win.yen == 0
+    assert full.bets.yen == 800 and len(full.bets.parts) == 3
     # 高配当の買い目が無いレースは、理由に添える（ワイドは線に届いたときだけ）
     none = TypedForecast.of(typed_forecast(FLAT, ODDS, payout_rate=0.5, top=9, value=1.09))
     assert none.bets.line() == "買い目: なし（◎ の期待値 1.09。1.20 以上で買う。高配当の3連複も無い）"

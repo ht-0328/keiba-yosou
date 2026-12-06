@@ -67,10 +67,8 @@ def test_文は見出し_型_型ごとの印_型ごとの買い目の1行だけ�
         "▲ 7 馬7",
         "△ 1 馬1・5 馬5",
         "買い目（合計 500円）: 単勝 9 100円 ／ 馬単 1着流し 9 → 1・3・5・7 各 100円（5点 500円。◎ の期待値 1.50）",
-        # 公開ルールの単勝は、型の買い目の単勝と同じ馬券なので、重ねて買わないと出す
-        "公開ルールの単勝: 9（買い目の単勝と同じ馬券。重ねて買わない）",
     ]
-    # 出す買い目は、型ごとの買い目と公開ルールの単勝だけ。続きの投稿（ほかの買い方）は出さない
+    # 出す買い目は、型ごとの買い目だけ（単勝を買う馬は ◎）。続きの投稿（ほかの買い方）は出さない
     assert notice.follow_ups == ()
     image = tmp_path / "中央" / "2026-12-05" / f"{RID}.png"
     assert notice.attachments == (image, store.reasons_path(RID))
@@ -80,16 +78,26 @@ def test_文は見出し_型_型ごとの印_型ごとの買い目の1行だけ�
     assert list(card.table["horse_no"]) == [9, 3, 7, 1, 5, 2] and list(card.table["mark"]) == ["◎", "○", "▲", "△", "△", "－"]
 
 
-def test_型の買い目を買わないレースは_型と印を出して_買い目はなしと理由_公開ルールの単勝は出す(tmp_path: Path) -> None:
+def test_買わないレースは_狙いの代わりに見送りと言い_買い目はなしと理由だけで_別の買い目を並べない(tmp_path: Path) -> None:
     forecast = _typed(payout_rate=0.55, top=9, value=1.10)
     message, _ = _message(tmp_path, forecast)
     lines = message.build(RID).text.splitlines()
+    assert lines[1] == "型: 混戦 → 見送り（勝つ確率1位 28%・2番手との差 4ポイント・荒れる見込み 55%）"
     assert lines[2] == "◎ 9 馬9：単勝 30倍以下の馬の中で期待値がいちばん高い"
-    assert lines[-2:] == ["買い目: なし（◎ の期待値 1.10。1.20 以上で買う。高配当のワイド・3連複も無い）", "公開ルールの単勝: 9 100円（期待値 1.10）"]
-    # 画像の買い目の欄は、買う行（公開ルールの単勝）と合計。型の買い目を買わない理由は小さく添える
-    footer = message.card(forecast, RACE, {}).footer
-    assert footer.lines == ("公開ルールの単勝: 9 100円（期待値 1.10）",) and footer.total == "合計 100円"
-    assert footer.notes == ("型の買い目はなし（◎ の期待値 1.10。1.20 以上で買う。高配当のワイド・3連複も無い）",)
+    assert lines[-1] == "買い目: なし（◎ の期待値 1.10。1.20 以上で買う。高配当のワイド・3連複も無い）"
+    assert not any("公開ルール" in line for line in lines)
+    # 画像の見出しの札も見送り。買い目の欄は「なし」と理由
+    card = message.card(forecast, RACE, {})
+    assert card.badge == "見送り" and card.footer.none and card.footer.total == ""
+    assert card.footer.notes == ("◎ の期待値 1.10。1.20 以上で買う。高配当のワイド・3連複も無い",)
+
+
+def test_表の単勝の期待値は_文と同じ_直した確率と単勝オッズの積(tmp_path: Path) -> None:
+    forecast = _typed(payout_rate=0.55, top=9, value=1.50)
+    message, _ = _message(tmp_path, forecast)
+    table = message.card(forecast, RACE, {}).table.set_index("horse_no")
+    # 直した1着の確率 0.28 × 単勝 2.5倍 = 0.70（予想の JSON の単勝の期待値 0.9 ではない）
+    assert table.loc[3, "win_value"] == pytest.approx(0.28 * 2.5) and table.loc[9, "win_value"] == pytest.approx(0.10 * 15.0)
 
 
 def test_荒れるのレースは_高配当の馬単の組をまとめて買える形で出す(tmp_path: Path) -> None:
@@ -99,10 +107,9 @@ def test_荒れるのレースは_高配当の馬単の組をまとめて買え�
     lines = message.build(RID).text.splitlines()
     assert lines[1].startswith("型: 荒れる → 高配当狙い（")
     assert lines[2] == "◎ 7 馬7：高配当の馬単で1着にいちばん多く入る"
-    # 公開ルールの単勝の馬（期待値1位）が通知の ◎ と違うときは、その旨を添える
-    assert lines[-2:] == ["買い目（合計 300円）: 馬単 1着流し 7 → 1・3・9 各 100円（3点 300円）",
-                          "公開ルールの単勝: 9 100円（期待値 1.10。◎ 7 とは別の馬）"]
-    assert message.card(forecast, RACE, {}).footer.total == "合計 400円"
+    # ◎ と別の馬（期待値1位の 9）の単勝は出さない。買い目は型の買い目だけ
+    assert lines[-1] == "買い目（合計 300円）: 馬単 1着流し 7 → 1・3・9 各 100円（3点 300円）"
+    assert message.card(forecast, RACE, {}).footer.total == "合計 300円"
 
 
 def test_型の印の付かなかった馬に_前からの決まりで_星と注と消を足して_理由を添える(tmp_path: Path) -> None:
@@ -132,10 +139,11 @@ def test_買い方が2つ以上あるレースは_買い目を買い方ごとに
     message, _ = _message(tmp_path, forecast)
     lines = message.build(RID).text.splitlines()
     # 混戦で線を超えたレース: 主な買い目（単勝と馬単）に、高配当のワイドと3連複を足す
-    assert lines[-5:-3] == ["買い目（合計 700円）:", "・単勝 9 100円 ／ 馬単 1着流し 9 → 1・3・5・7 各 100円（5点 500円。◎ の期待値 1.50）"]
-    assert lines[-3].startswith("・ワイド（高配当） ") and lines[-3].endswith(" 100円（1点 100円）")
-    assert lines[-2].startswith("・3連複（高配当） ") and lines[-2].endswith(" 100円（1点 100円）")
-    assert lines[-1] == "公開ルールの単勝: 9（買い目の単勝と同じ馬券。重ねて買わない）"
+    assert lines[-4:-2] == ["買い目（合計 700円）:", "・単勝 9 100円 ／ 馬単 1着流し 9 → 1・3・5・7 各 100円（5点 500円。◎ の期待値 1.50）"]
+    assert lines[-2].startswith("・ワイド（高配当） ") and lines[-2].endswith(" 100円（1点 100円）")
+    assert lines[-1].startswith("・3連複（高配当） ") and lines[-1].endswith(" 100円（1点 100円）")
+    # 買う馬の全部に印が付いているので、注の行は無い（最後の行は 3連複）
+    assert not any(line.startswith("※") for line in lines)
     # 画像の買い目の欄も、買い方ごとに1行ずつ
     footer = message.card(forecast, RACE, {}).footer
     assert len(footer.lines) == 3 and footer.lines[1].startswith("ワイド（高配当） ") and footer.total == "合計 700円"
@@ -189,8 +197,7 @@ def test_型を判定できない予想は_前からの印を出して_買い目
     lines = message.build(RID).text.splitlines()
     assert lines[1] == "型: 判定できない（直した1着の確率が予想に入っていない（前の版の予想））"
     assert lines[2:4] == ["◎ 3 馬A：単勝の期待値がレース内1位", "消 7 馬B：危険な人気馬（2番人気）"]
-    assert lines[-2:] == ["買い目: なし（直した1着の確率が予想に入っていない（前の版の予想））",
-                          "公開ルールの単勝: なし（この予想には入っていない（前の版の予想））"]
+    assert lines[-1] == "買い目: なし（直した1着の確率が予想に入っていない（前の版の予想））"
     assert message.card(_old_forecast(), None, {}).badge == ""
     # 前からの印の順（◎、消、無印）。危険な人気馬でない消は無印にして、3着以内の確率の高い順
     card = message.card(_old_forecast(danger=False), RACE, {})

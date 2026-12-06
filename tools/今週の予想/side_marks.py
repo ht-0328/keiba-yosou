@@ -38,6 +38,19 @@ class SideMarks:
         return {number: found[number] for mark in SIDE_MARKS for number in found if found[number][0] == mark}
 
     @staticmethod
+    def caution(forecast: dict[str, Any], marks: dict[int, str]) -> str:
+        """予想が危険な人気馬とした馬に型の印が付いているときの1行（型の印を優先して 消 にしないので、隠さずに知らせる）。無ければ空。
+
+        例: 型の印が ○ の 11 が危険な人気馬なら「注意: ○ 11 は、人気馬の予想では危険な人気馬（型の印を優先して、消 にしていない）」。
+        """
+        dangers = [int(horse[HORSE_NO]) for horse in forecast.get("horses") or []
+                   if horse.get(HORSE_NO) is not None and horse.get(MARK) == OUT_MARK and bool(horse.get(IS_DANGER))]
+        marked = [number for number in dangers if number in marks]
+        if not marked:
+            return ""
+        return f"注意: {marks[marked[0]]} {marked[0]} は、人気馬の予想では危険な人気馬（型の印を優先して、消 にしていない）"
+
+    @staticmethod
     def _table(forecast: dict[str, Any], marks: dict[int, str]) -> pd.DataFrame:
         """馬番のある全頭の表。印は、型の印 → 危険な人気馬の 消 → 無印 の順に決めておく（☆・注 は無印の馬から選ぶ）。"""
         rows = []
