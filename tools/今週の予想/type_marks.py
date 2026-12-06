@@ -6,6 +6,7 @@ from typing import Any
 
 from 今週の予想.big_upset_pick import BIG_UPSET
 from 今週の予想.corrected_win import by_probability, corrected_values
+from 今週の予想.huge_upset_pick import HUGE_UPSET
 from 今週の予想.forecast_columns import HORSE_NO, IS_DANGER, MARK, MARK_REASON, POPULARITY, PUBLIC_RULE, TRIO_UPSET
 from 今週の予想.mark_rule import OUT_MARK
 from 今週の予想.own_view import own_top3_rank, own_win_order
@@ -37,7 +38,8 @@ class TypeMarks:
       こともあり、そのときは印は ◎ のままで、☆ の買い方（単勝と3連複）を ◎ でする（``star`` が ``top`` と同じ）。いなければ付けない。
     - 注: 見立ての順で、○▲△△ の次の ``NOTES`` 頭（◎・☆・消 を除く）。3着までに来るかもしれないひもの候補として出す。型の買い目には入れない
       （ひもとして3連複に入れる形は、過去のどの期間でも回収率が 100% を割った）。3連複が大荒れの見込みのレースだけは、大荒れの買い目
-      （``BigUpsetPick``）の相手に入る（割安な組だけ）。見立ての無い予想には付けない。
+      （``BigUpsetPick``）の相手に入る（割安な組だけ）。超荒れの見込みのレースは、超荒れの買い目（``HugeUpsetPick``）の3連複の3頭目
+      （消を除いた全頭）に入る。見立ての無い予想には付けない。
     - 消: 危険な人気馬の予想（予想「人気馬が4着以下になるかを予想」。予想の JSON の印が 消 で ``is_danger`` が真の馬。1レース1頭まで）と、
       ``DANGER_POPULARITY`` 番人気以内で見立ての3着以内の確率が ``DANGER_RANK`` 位以下の馬。◎ と自信ありの ○ は買い目の馬なので 消 にせず、
       注意の1行（``caution``）にする。
@@ -84,7 +86,7 @@ class TypeMarks:
         held_dangers = [number for number in candidates if number in held]
         caution = _caution(held_dangers[0], top, popularity, rank, number_flagged=held_dangers[0] in flagged) if held_dangers else ""
         notes = mates[MATES:MATES + NOTES] if own else []
-        reasons.update(_note_reasons(forecast, notes, upset_partner=forecast.get(TRIO_UPSET) == BIG_UPSET))
+        reasons.update(_note_reasons(forecast, notes, level=forecast.get(TRIO_UPSET)))
         return RaceMarks(top, tuple(mates[:MATES]), star, tuple(dangers), buys, reasons, caution, tuple(notes))
 
     @staticmethod
@@ -105,10 +107,12 @@ class TypeMarks:
         return RaceMarks(view[0], tuple(mates[:MATES]), None, tuple(dangers), False, reasons, "", tuple(notes))
 
 
-def _note_reasons(forecast: dict[str, Any], notes: list[int], *, upset_partner: bool = False) -> dict[int, str]:
-    """注 の理由（見立ての順位と、買い目に入れるか）。``upset_partner`` が真（3連複が大荒れの見込みの当日のレース）なら、大荒れの買い目の相手に入る。"""
+def _note_reasons(forecast: dict[str, Any], notes: list[int], *, level: str | None = None) -> dict[int, str]:
+    """注 の理由（見立ての順位と、買い目に入れるか）。``level`` は当日のレースの3連複の荒れ具合。大荒れなら大荒れの買い目の相手に、
+    超荒れなら超荒れの買い目の3連複の3頭目（消を除いた全頭）に入る。ほかは買い目に入れない。"""
     rank = {number: place + 1 for place, number in enumerate(own_win_order(forecast))}
-    use = f"3連複が{BIG_UPSET}の見込みなので、割安な組なら買い目の相手に入れる" if upset_partner else "買い目には入れない"
+    use = {BIG_UPSET: f"3連複が{BIG_UPSET}の見込みなので、割安な組なら買い目の相手に入れる",
+           HUGE_UPSET: f"3連複が{HUGE_UPSET}の見込みなので、穴の馬がいれば、超荒れの買い目の3連複（3頭目は消を除いた全頭）に入る"}.get(level or "", "買い目には入れない")
     return {number: f"ひもの候補（見立て {rank[number]}位。{use}）" for number in notes}
 
 

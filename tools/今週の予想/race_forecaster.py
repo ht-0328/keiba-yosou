@@ -61,7 +61,7 @@ _RENAMES: dict[str, str] = {
 #: 1頭の結果に入れる、表の列。
 _HORSE_COLUMNS: tuple[str, ...] = (
     columns.RANK, columns.MARK, columns.MARK_REASON, columns.HORSE_NO, columns.HORSE_NAME, columns.HORSE_ID,
-    columns.PROBABILITY, columns.WIN_ODDS, columns.POPULARITY, columns.MARKET_TOP3, columns.PLACE_VALUE, columns.UPDOWN,
+    columns.PROBABILITY, columns.WIN_ODDS, columns.PLACE_ODDS_LOW, columns.POPULARITY, columns.MARKET_TOP3, columns.PLACE_VALUE, columns.UPDOWN,
     columns.WIN_PROBABILITY, columns.WIN_VALUE, columns.MARKET_WIN, columns.AXIS, columns.UNRATED, *columns.DANGER_COLUMNS,
 )
 #: 予想の名前（画面に出す）。

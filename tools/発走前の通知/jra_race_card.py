@@ -33,7 +33,7 @@ class JraRaceCard:
     frames: Mapping[int, int]
     #: 型ごとの買い目の中身（``TypeBets.shown``。例 ``馬単 3→7 100円（◎ の期待値 1.08）``）。買わないレースは空。
     bet: str = ""
-    #: 型ごとの買い目を、買い方ごとに分けたもの（``TypeBets.parts``。◎ の買い目・☆ の買い目・大荒れの買い目の順。買うものだけ）。
+    #: 型ごとの買い目を、買い方ごとに分けたもの（``TypeBets.parts``。◎ の買い目・☆ の買い目・大荒れの買い目・超荒れの買い目（馬連・3連複）の順。買うものだけ）。
     bet_parts: tuple[str, ...] = ()
     #: 買い目の合計の金額（``TypeBets.yen``。買わなければ 0）。
     bet_yen: int = 0
