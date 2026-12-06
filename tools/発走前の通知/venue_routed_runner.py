@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from pathlib import Path
 
 from 発走前の通知.day_notifier_protocols import Runner
@@ -13,9 +14,9 @@ class VenueRoutedRunner:
         self._local = local
         self._banei = banei
 
-    def run_day(self, day: str) -> None:
-        self._local.run_day(day)
-        self._banei.run_day(day)
+    def run_day(self, day: str, until: datetime | None = None) -> None:
+        self._local.run_day(day, until)
+        self._banei.run_day(day, until)
 
     def run_race(self, rid: str, day: str) -> None:
         (self._banei if is_banei(rid) else self._local).run_race(rid, day)

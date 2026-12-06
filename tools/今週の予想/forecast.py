@@ -6,6 +6,7 @@
     uv run python tools/今週の予想/forecast.py --date 2026-10-04 --venue 東京 --race 11 --detail   # 1レースと、各馬の理由
     uv run python tools/今週の予想/forecast.py 2026100405040211 --timing 木曜     # rid と時点を指定
     uv run python tools/今週の予想/forecast.py --skip-saved                       # 同じ時点で作ってあるレースは作り直さない
+    uv run python tools/今週の予想/forecast.py --date 2026-10-04 --until 2026-10-04T09:26   # 9:26 を過ぎたら残りのレースは予想しない
 
 予想は「近走と適性から3着以内を予想」の学習済みモデル（reports/近走と適性から3着以内を予想/models/。3着以内のモデルと1着のモデル）で、
 3着以内に入る確率の高い順に全頭を並べ、設計書「買うレースと買い目を決める」07 の 5 の決め方で印を付ける。
@@ -30,12 +31,14 @@ plan.json と表1に書き、まとめに WIN5 の節を足す。予想の前に
 1レースに数十秒かかる（はじめの1レースは、事実表とスピード指数を作るので数分）。
 --facts-cache <置き場所> を渡すと、事実表を全部作る代わりに、その置き場所の写し（前の日まで）＋その日から後の行で作る（共通.facts_cache。
 写しが無いか古ければ全部作って写しを書く）。予想の中身は変わらず、速くなるだけ（発走前の通知が渡す）。
+--until <時刻> を渡すと、その時刻を過ぎたら残りのレースは予想しない（発走前の通知の朝の準備が、最初に通知するレースの取り込みの少し前を渡す。
+打ち切ったレースは、そのレースの通知のときに予想する）。
 """
 
 from __future__ import annotations
 
 import sys
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -90,6 +93,9 @@ def main(args) -> None:
             cli.emit(tables, args)
             return
         for number, race_id in enumerate(race_ids, start=1):
+            if _past_until(args.until):
+                print(f"{args.until:%H:%M} を過ぎたので、残りの {len(race_ids) - number + 1} レースは予想しません", file=sys.stderr, flush=True)
+                break
             print(f"[{number}/{len(race_ids)}] {race_id} を予想します", file=sys.stderr, flush=True)
             if args.skip_saved and _same_timing_saved(con, store, race_id):
                 print("  同じ時点で作ってあるので飛ばします", file=sys.stderr, flush=True)
@@ -111,6 +117,11 @@ def main(args) -> None:
     _write_summaries(store, race_ids)
     cli.emit(tables, args)
     print(f"\n保存先: {args.out_dir}", file=sys.stderr)
+
+
+def _past_until(until: datetime | None) -> bool:
+    """``--until`` の時刻を過ぎたか（渡していなければ、いつまでも過ぎない）。"""
+    return until is not None and datetime.now() >= until
 
 
 def _prepare_facts(con, args) -> None:
@@ -216,6 +227,8 @@ def build_parser():
     parser.add_argument("--timing", type=PredictionTiming.parse, default=None,
                         help="時点を決めて予想する: 木曜・前日・当日（省略すると DB の情報から自動で選ぶ）")
     parser.add_argument("--skip-saved", action="store_true", help="同じ時点・同じ作り方の版で作ってある結果は作り直さない")
+    parser.add_argument("--until", type=datetime.fromisoformat, default=None,
+                        help="この時刻（YYYY-MM-DDTHH:MM）を過ぎたら、残りのレースは予想しない（発走前の通知の朝の準備が、最初のレースの通知に食い込まないように）")
     parser.add_argument("--detail", action="store_true", help="各馬の総合の理由の表も出す")
     parser.add_argument("--models", type=Path, default=DEFAULT_MODELS,
                         help="学習済みモデルの置き場所（既定: reports/近走と適性から3着以内を予想/models）")

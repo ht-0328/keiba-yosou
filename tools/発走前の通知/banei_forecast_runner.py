@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 
 from 発走前の通知.banei_forecast_store import BaneiForecastStore
@@ -26,7 +27,7 @@ class BaneiForecastRunner:
         self._process = process or ForecastRunner(program=("python", str(BANEI_PREDICT_SCRIPT)), log_name=BANEI_LOG_NAME)
         self._log = log
 
-    def run_day(self, day: str) -> None:
+    def run_day(self, day: str, until: datetime | None = None) -> None:
         self._log(f"{day}: ばんえいは朝の全レースの予想を作らない（レースごとに発走前に予想する）")
 
     def run_race(self, rid: str, day: str) -> None:
