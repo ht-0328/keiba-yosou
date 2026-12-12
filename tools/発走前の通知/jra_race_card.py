@@ -25,13 +25,13 @@ class JraRaceCard:
     #: 時点（例 ``当日の時点``）。
     timing: str
     race_day: bool
-    #: レースの型の1行（``TypedForecast.type_line()``。買い目の出るレースは ``型: 混戦 → 期待値狙い（…）``、出ないレースは ``型: 混戦 → 見送り（…）``）。
+    #: レースの型の1行（``TypedForecast.type_line()``。買い目の出るレースは ``型: 期待値狙い（…）``、出ないレースは ``型: 期待値狙い → 見送り（…）``）。
     type_text: str
     #: 印の順（◎○▲△、最後に無印）に並べた全頭。列名は ``今週の予想.forecast_columns``。印は型ごとの印（``TypeMarks``。型を判定できないレースは前からの印）。
     table: pd.DataFrame
     #: 馬番 → 枠番（馬番の色づけに使う。無い馬は色を付けない）。
     frames: Mapping[int, int]
-    #: 型ごとの買い目の中身（``TypeBets.shown``。例 ``馬単 3→7 100円（◎ の期待値 1.08）``）。買わないレースは空。
+    #: 型ごとの買い目の中身（``TypeBets.shown``。例 ``単勝 5 1,000円 ／ 複勝 5 1,000円 ／ …（26点 6,000円。◎ の期待値 1.31）``）。買わないレースは空。
     bet: str = ""
     #: 型ごとの買い目を、買い方ごとに分けたもの（``TypeBets.parts``。◎ の買い目・☆ の買い目・大荒れの買い目・超荒れの買い目（馬連・3連複）の順。買うものだけ）。
     bet_parts: tuple[str, ...] = ()
@@ -47,9 +47,8 @@ class JraRaceCard:
     jockeys: Mapping[int, str] = field(default_factory=dict)
     #: 画像の見出しの札（実際にやること。買い目の出るレースは型の狙い（例 ``期待値狙い``）、出ないレースは ``見送り``。型を判定できなければ空）。
     type_badge: str = ""
-    #: 危険な人気馬に型の印が付いているときの1行（``TypedForecast.caution``）。無ければ空。
-    caution: str = ""
-    #: 買い目に印の無い馬が入っているレースの1行（``TypedForecast.bet_note()``。買い目は印からだけ組むので、ふつうは空）。
+    #: 買い目に添える1行（``TypedForecast.bet_note()``。見送りのロジックで買わなかった買い目と理由・大荒れ（超荒れ）の見込みなのに
+    #: その買い目を買わない理由・買い目に印の無い馬が入っているレースの知らせ。無ければ空）。
     bet_note: str = ""
 
     @property
@@ -80,6 +79,6 @@ class JraRaceCard:
         印の無い馬が買い目に入っているときの注と、危険な人気馬の注意は、小さく添える。"""
         bought = list(self.bet_parts or (self.bet,)) if self.bet_yen else []
         reason = [self.bet_reason] if not bought and self.bet_reason else []
-        notes = [*reason, *(note for note in (self.bet_note, self.caution) if note)]
+        notes = [*reason, *([self.bet_note] if self.bet_note else [])]
         total = f"合計 {self.bet_yen:,}円" if bought else ""
         return BetFooter(FOOTER_LABEL, tuple(bought), total, tuple(notes))

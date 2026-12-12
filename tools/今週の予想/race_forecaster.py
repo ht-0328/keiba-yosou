@@ -33,6 +33,7 @@ from 今週の予想.danger_reasons import DangerReasons
 from 今週の予想.forecast_tickets import ForecastTickets
 from 今週の予想.high_payout_picker import HighPayoutPicker
 from 今週の予想.ticket_rules import GRADED_CLASSES
+from 今週の予想.estimated_styles import EstimatedStyles
 from 今週の予想.forecast_version import FORECAST_VERSION
 from 今週の予想.horse_evaluator import HorseEvaluator
 from 今週の予想.filter_columns import MEMBER_SOURCES, member_column
@@ -47,6 +48,7 @@ from 今週の予想.story_attacher import StoryAttacher
 from 今週の予想.invited_rates import InvitedRates
 from 今週の予想.own_view_attacher import OwnViewAttacher
 from 今週の予想.own_view_store import OwnViewStore
+from 今週の予想.past_style_repository import JRA_VENUES, PastStyleRepository
 from 今週の予想.unrated_entry_reader import UnratedEntryReader
 from 今週の予想.unrated_rater import UnratedRater
 
@@ -137,6 +139,7 @@ class RaceForecaster:
                                       lambda table: rater.rate(table, header["日付"]))
         self._stories.attach(con, horses, date.fromisoformat(header["日付"]))
         self._attach_own_view(horses, self._own.view(con, race_id, chosen, explained.table))
+        self._attach_styles(horses, EstimatedStyles().of(PastStyleRepository(con, JRA_VENUES).read(race_id)))
         band = self._win_value_band(horses)
         grades = self._grader.grade(con, race_id, chosen, horses)
         odds_known = chosen is not PredictionTiming.THURSDAY
@@ -169,6 +172,12 @@ class RaceForecaster:
         for horse in horses:
             win, top3 = view.get(horse[columns.HORSE_NO], (None, None)) if horse.get(columns.HORSE_NO) is not None else (None, None)
             horse[columns.OWN_WIN_PROBABILITY], horse[columns.OWN_PROBABILITY] = win, top3
+
+    @staticmethod
+    def _attach_styles(horses: list[dict[str, Any]], styles: dict[int, str]) -> None:
+        """各馬に推定脚質（逃げ・先行・差し・追込。過去走の無い馬と、枠順のまだ無い馬は None）を付ける。型の買い目の展開の見送りに使う。"""
+        for horse in horses:
+            horse[columns.STYLE] = styles.get(horse[columns.HORSE_NO]) if horse.get(columns.HORSE_NO) is not None else None
 
     def _win_value_band(self, horses: list[dict[str, Any]]) -> str | None:
         """◎ の単勝の期待値が線（1.00）以上か未満か。期待値が無ければ（木曜・1着のモデルが無い）None。"""

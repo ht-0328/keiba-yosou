@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from 今週の予想.tests.test_race_type import EIGHT, EIGHT_ODDS, HUGE_TOP3, VIEW
+from 今週の予想.tests.test_race_type import EIGHT, EIGHT_ODDS, FLAGGED, HUGE_TOP3, VIEW
 from 今週の予想.tests.typed_sample import big_upset, huge_upset, typed_forecast
 from 今週の予想.typed_forecast import TypedForecast
 
@@ -14,46 +14,60 @@ from その日の結果.tests.test_race_result import FINISHES, _forecast, _Payo
 from その日の結果.type_tables import HUGE_TOTAL, TYPE_TOTAL, UPSET_TOTAL, WAITING, TypeTables
 
 DAY = date(2026, 11, 28)
-#: 抜けた馬がいる（1位 0.45）／いない（1位 0.28）。単勝オッズ。
-CLEAR = {5: 0.45, 7: 0.20, 3: 0.15, 9: 0.10, 1: 0.06, 2: 0.04}
+#: 直した1着の確率。
 FLAT = {5: 0.28, 7: 0.24, 3: 0.18, 9: 0.14, 1: 0.10, 2: 0.06}
-ODDS = {5: 2.5, 7: 4.0, 3: 6.0, 9: 9.0, 1: 15.0, 2: 30.0}
+#: 単勝オッズ（7 が1番人気・5 が2番人気）。期待値は 5 が 0.28 × 4.5 = 1.26 でいちばん高く、線（1.20）以上。6番人気の 2 は 0.90 で ☆ にならない。
+ODDS = {7: 2.5, 5: 4.5, 3: 6.0, 9: 8.0, 1: 11.0, 2: 15.0}
+#: ◎ の 5 は線に届かず（1.18）、6番人気の 2 が期待値 0.06 × 19 = 1.14 で ☆ になる単勝オッズ。
+STAR_ODDS = {**ODDS, 5: 4.2, 2: 19.0}
+#: 1・2番人気の 7・5 の3着以内の確率の合計が 1.32（1.30 以上。的中狙い）。
+STRONG = {7: 0.70, 5: 0.62}
 
 
 def _results() -> list[tuple[dict, RaceResult]]:
-    """自信あり（馬単 5→7 が当たる）・混戦（買う線に届かず見送り）・荒れる（☆ 2 の単勝と3連複 3点が外れる）・結果待ち・型を判定できない予想 の5レース。
-    払戻は 単勝 5 が 400円・馬単 5→7 が 1,800円（``_Payouts``）。着順は 1着 5・2着 7・3着 9。"""
-    forecasts = [typed_forecast(CLEAR, ODDS, top=3, value=1.05),
-                 typed_forecast(FLAT, ODDS, payout_rate=0.5, top=5, value=1.10),
-                 typed_forecast(FLAT, ODDS, payout_rate=0.8)]   # 6番人気の 2 は期待値 0.06 × 30 = 1.80 なので ☆
+    """的中狙い（買い目なし）・期待値狙い（◎ 5 の単勝と馬単 5→7 が当たる）・高配当狙い（☆ 2 の単勝・複勝・3連複 3点が外れる）・結果待ち・
+    型を判定できない予想 の5レース。払戻は 単勝 5 が 400円・馬単 5→7 が 1,800円（``_Payouts``）。着順は 1着 5・2着 7・3着 9。"""
+    forecasts = [typed_forecast(FLAT, ODDS, top3=STRONG), typed_forecast(FLAT, ODDS), typed_forecast(FLAT, STAR_ODDS, level="大荒れ")]
     made = [(forecast, RaceResult(forecast, FINISHES, _Payouts(), {})) for forecast in forecasts]
-    waiting = typed_forecast(CLEAR, ODDS)
+    waiting = typed_forecast(FLAT, ODDS)
     return [*made, (waiting, RaceResult(waiting, [], _Payouts(known=False), {})), (_forecast(), RaceResult(_forecast(), FINISHES, _Payouts(), {}))]
 
 
-def test_通知の買い目の表は_レースごとの型と印と買った額と_買い目ごとと合計の成績() -> None:
+def test_通知の買い目の表は_レースごとの型と印と買った額と_買い目を出す型ごとと合計の成績() -> None:
     races, totals = TypeTables().build(DAY, _results())
-    assert races.columns == ["レース", "型", "印", "1〜3着（馬番と前からの印）", "◎", "型の買い目"]
-    assert [row[1] for row in races.rows] == ["自信あり", "混戦", "荒れる", "自信あり", "-"]
-    assert races.rows[0][2:] == ["◎5 ○7 ▲3", "1着 5－・2着 7－・3着 9－", "1着", "100円 → 1,800円"]
-    assert races.rows[1][-1] == "買わない"   # 見送りのレースは、何も買っていない（別の買い目を数えない）
-    assert races.rows[2][2:] == ["◎5 ○7 ▲3", "1着 5－・2着 7－・3着 9－", "1着", "400円 → 0円"]   # ◎ は買わないが、着順は出す
-    assert races.rows[3][3] == WAITING and races.rows[4][2] == "" and races.rows[4][4] == ""   # 型を判定できない予想は、印も ◎ の着順も空
-    assert totals.rows == [["自信あり（的中狙い）", 1, 1, "100円", "1,800円", "1800.0%", "+1,700円"],
-                           ["荒れる（高配当狙い）", 1, 0, "400円", "0円", "0.0%", "-400円"],
-                           ["荒れるのうち 単勝", 1, 0, "100円", "0円", "0.0%", "-100円"],
-                           ["荒れるのうち 3連複", 1, 0, "300円", "0円", "0.0%", "-300円"],
-                           ["混戦（期待値狙い）", 0, 0, "0円", "0円", "-", "+0円"],
-                           [TYPE_TOTAL, 2, 1, "500円", "1,800円", "360.0%", "+1,300円"]]
-    assert "結果の届いたレース 4／予想のあるレース 5。型の内訳は 自信あり 1・荒れる 1・混戦 1" in totals.note
+    assert races.columns == ["レース", "型", "印", "1〜3着（馬番と印）", "◎", "型の買い目"]
+    assert [row[1] for row in races.rows] == ["的中狙い", "期待値狙い", "高配当狙い", "期待値狙い", "-"]
+    # 的中狙いのレースは、印は出すが何も買っていない。1〜3着には型ごとの印を添える
+    assert races.rows[0][2:] == ["◎5 ○7 ▲3", "1着 5◎・2着 7○・3着 9△", "1着", "買わない"]
+    # 期待値狙い: 単勝 1,000円 × 4倍 ＋ 馬単 5→7 500円 × 18倍。複勝と3連単は払戻の表に無いので 0
+    assert races.rows[1][-1] == "5,600円 → 13,000円"
+    assert races.rows[2][2:] == ["◎5 ○7 ▲3", "1着 5◎・2着 7○・3着 9△", "1着", "1,700円 → 0円"]   # ◎ は買わないが、着順は出す
+    # 型を判定できない予想は、印も ◎ の着順も空で、1〜3着には前からの印
+    assert races.rows[3][3] == WAITING and races.rows[4][2:5] == ["", "1着 5◎・2着 7○・3着 9－", ""]
+    # 的中狙いは買い目を出さないので、行が無い
+    assert totals.rows == [["高配当狙い", 1, 0, "1,700円", "0円", "0.0%", "-1,700円"],
+                           ["高配当狙いのうち 単勝", 1, 0, "300円", "0円", "0.0%", "-300円"],
+                           ["高配当狙いのうち 複勝", 1, 0, "500円", "0円", "0.0%", "-500円"],
+                           ["高配当狙いのうち 3連複", 1, 0, "900円", "0円", "0.0%", "-900円"],
+                           ["期待値狙い", 1, 1, "5,600円", "13,000円", "232.1%", "+7,400円"],
+                           ["期待値狙いのうち 単勝", 1, 1, "1,000円", "4,000円", "400.0%", "+3,000円"],
+                           ["期待値狙いのうち 複勝", 1, 0, "1,000円", "0円", "0.0%", "-1,000円"],
+                           ["期待値狙いのうち 馬単", 1, 1, "2,000円", "9,000円", "450.0%", "+7,000円"],
+                           ["期待値狙いのうち 3連単", 1, 0, "1,600円", "0円", "0.0%", "-1,600円"],
+                           [TYPE_TOTAL, 2, 1, "7,300円", "13,000円", "178.1%", "+5,700円"]]
+    assert "結果の届いたレース 4／予想のあるレース 5。型の内訳は 的中狙い 1・高配当狙い 1・期待値狙い 1" in totals.note
+    # 高配当狙いのレースは、1〜3着（5◎・7○・9△）が全部印の馬なのに ☆ の買い目が外れた
+    assert "買って外れたレースのうち、1〜3着が全部印の馬だったレースは 1。" in totals.note
 
 
-def test_混戦で買うレースは_本命の単勝と馬単を数える() -> None:
-    # 型の買い目は 単勝 5 と 馬単 5→7・3・9・1（500円）。単勝 5 が 400円、馬単 5→7 が 1,800円
-    forecast = typed_forecast(FLAT, ODDS, payout_rate=0.5, top=5, value=1.50)
+def test_消の馬の頭数と_3着以内に来た頭数を_合計の表の注に出す() -> None:
+    # 1番人気の 7 を危険な人気馬の予想が消す（2着に来る）。消 の馬は印にも買い目にも入らない
+    forecast = typed_forecast(FLAT, ODDS, extras={7: FLAGGED})
     result = RaceResult(forecast, FINISHES, _Payouts(), {})
-    assert result.typed().text() == "500円 → 2,200円"
-    assert result.typed_of("単勝").text() == "100円 → 400円" and result.typed_of("馬単").text() == "400円 → 1,800円"
+    assert result.typed_danger_counts() == (1, 1) and result.typed_top3() == "1着 5◎・2着 7消・3着 9▲"
+    # 馬単 5→7 は買っていないので、当たるのは単勝 5 だけ。1〜3着に 消 がいるので「印は当たったのに取れなかった」には数えない
+    assert result.typed_of("馬単").back == 0 and result.typed_of("単勝").text() == "1,000円 → 4,000円" and not result.typed_marks_missed()
+    assert "消 の馬は 1頭で、うち3着以内に来たのは 1頭。" in TypeTables().build(DAY, [(forecast, result)])[1].note
 
 
 def test_成績の文は_通知に出した買い目の成績だけを書く() -> None:
@@ -61,37 +75,48 @@ def test_成績の文は_通知に出した買い目の成績だけを書く() -
     lines = DayDigest().text(DAY, results, TypeTables().build(DAY, results)[1]).splitlines()
     assert lines == ["**2026-11-28 中央の成績**（結果の届いたレース 4／予想のあるレース 5・結果待ち 1）",
                      "◎: 1着 3・2着 0・3着 0・着外 0",
-                     "自信あり（的中狙い）: 1レース中 1レース的中　100円 → 1,800円（回収率 1800.0%・収支 +1,700円）",
-                     "荒れる（高配当狙い）: 1レース中 0レース的中　400円 → 0円（回収率 0.0%・収支 -400円）",
-                     "荒れるのうち 単勝: 1レース中 0レース的中　100円 → 0円（回収率 0.0%・収支 -100円）",
-                     "荒れるのうち 3連複: 1レース中 0レース的中　300円 → 0円（回収率 0.0%・収支 -300円）",
-                     "型の買い目（合計）: 2レース中 1レース的中　500円 → 1,800円（回収率 360.0%・収支 +1,300円）",
-                     "買ったレースなし: 混戦（期待値狙い）"]
+                     "高配当狙い: 1レース中 0レース的中　1,700円 → 0円（回収率 0.0%・収支 -1,700円）",
+                     "高配当狙いのうち 単勝: 1レース中 0レース的中　300円 → 0円（回収率 0.0%・収支 -300円）",
+                     "高配当狙いのうち 複勝: 1レース中 0レース的中　500円 → 0円（回収率 0.0%・収支 -500円）",
+                     "高配当狙いのうち 3連複: 1レース中 0レース的中　900円 → 0円（回収率 0.0%・収支 -900円）",
+                     "期待値狙い: 1レース中 1レース的中　5,600円 → 13,000円（回収率 232.1%・収支 +7,400円）",
+                     "期待値狙いのうち 単勝: 1レース中 1レース的中　1,000円 → 4,000円（回収率 400.0%・収支 +3,000円）",
+                     "期待値狙いのうち 複勝: 1レース中 0レース的中　1,000円 → 0円（回収率 0.0%・収支 -1,000円）",
+                     "期待値狙いのうち 馬単: 1レース中 1レース的中　2,000円 → 9,000円（回収率 450.0%・収支 +7,000円）",
+                     "期待値狙いのうち 3連単: 1レース中 0レース的中　1,600円 → 0円（回収率 0.0%・収支 -1,600円）",
+                     "型の買い目（合計）: 2レース中 1レース的中　7,300円 → 13,000円（回収率 178.1%・収支 +5,700円）"]
+    # 買ったレースの無い型は、まとめて1行にする
+    only_hit = _results()[:1]
+    assert DayDigest().text(DAY, only_hit, TypeTables().build(DAY, only_hit)[1]).splitlines()[-1] == f"買ったレースなし: 高配当狙い・期待値狙い・{TYPE_TOTAL}"
 
 
-class _WidePayouts(_Payouts):
-    """``_Payouts`` に、3連複 5-7-9 の 700円を足したもの。"""
+class _StarPayouts(_Payouts):
+    """``_Payouts`` に、複勝 9 の 250円と、3連複 5-7-9 の 700円を足したもの。"""
 
     def yen(self, race_id: str, ticket_type: str, combo: str) -> int | None:
-        return 700 if (ticket_type, combo) == ("3連複", "050709") else super().yen(race_id, ticket_type, combo)
+        added = {("複勝", "09"): 250, ("3連複", "050709"): 700}
+        return added[(ticket_type, combo)] if (ticket_type, combo) in added else super().yen(race_id, ticket_type, combo)
 
 
-def test_型の買い目に2つ以上の券種があれば_型の行の下に券種ごとの内訳を出す() -> None:
-    # 荒れる: ☆ 9（6番人気・期待値 0.14 × 40 = 5.60）の単勝（外れ）と、3連複 ☆−◎○▲ の3点（5-7-9 が当たり）を買うレース
-    forecast = typed_forecast(FLAT, {**ODDS, 9: 40.0}, payout_rate=0.8)
-    result = RaceResult(forecast, FINISHES, _WidePayouts(), {})
-    assert result.typed().text() == "400円 → 700円"
-    assert result.typed_of("単勝").text() == "100円 → 0円" and result.typed_of("3連複").text() == "300円 → 700円"
-    assert result.typed_of("馬単").text() == "買わない"
+def test_星の買い目は_単勝と複勝と3連複を券種ごとに数える() -> None:
+    # ☆ 9（6番人気・期待値 0.14 × 40 = 5.60。3着）の単勝（外れ）・複勝（当たり）と、3連複 ☆−◎○▲ の3点（5-7-9 が当たり）を買うレース。
+    # ◎ の 5 は期待値 1.18 で線に届かないので、◎ の買い目は買わない
+    forecast = typed_forecast(FLAT, {**ODDS, 5: 4.2, 9: 40.0})
+    result = RaceResult(forecast, FINISHES, _StarPayouts(), {})
+    assert result.typed().text() == "1,700円 → 3,350円"
+    assert result.typed_of("単勝").text() == "300円 → 0円" and result.typed_of("複勝").text() == "500円 → 1,250円"
+    assert result.typed_of("3連複").text() == "900円 → 2,100円" and result.typed_of("馬単").text() == "買わない"
     results = [(forecast, result)]
     totals = TypeTables().build(DAY, results)[1]
-    assert totals.rows[:4] == [["自信あり（的中狙い）", 0, 0, "0円", "0円", "-", "+0円"],
-                               ["荒れる（高配当狙い）", 1, 1, "400円", "700円", "175.0%", "+300円"],
-                               ["荒れるのうち 単勝", 1, 0, "100円", "0円", "0.0%", "-100円"],
-                               ["荒れるのうち 3連複", 1, 1, "300円", "700円", "233.3%", "+400円"]]
-    assert [row[0] for row in totals.rows[4:]] == ["混戦（期待値狙い）", TYPE_TOTAL]
+    assert totals.rows == [["高配当狙い", 0, 0, "0円", "0円", "-", "+0円"],
+                           ["期待値狙い", 1, 1, "1,700円", "3,350円", "197.1%", "+1,650円"],
+                           ["期待値狙いのうち 単勝", 1, 0, "300円", "0円", "0.0%", "-300円"],
+                           ["期待値狙いのうち 複勝", 1, 1, "500円", "1,250円", "250.0%", "+750円"],
+                           ["期待値狙いのうち 3連複", 1, 1, "900円", "2,100円", "233.3%", "+1,200円"],
+                           [TYPE_TOTAL, 1, 1, "1,700円", "3,350円", "197.1%", "+1,650円"]]
     lines = DayDigest().text(DAY, results, totals).splitlines()
-    assert "荒れるのうち 3連複: 1レース中 1レース的中　300円 → 700円（回収率 233.3%・収支 +400円）" in lines
+    assert "期待値狙いのうち 3連複: 1レース中 1レース的中　900円 → 2,100円（回収率 233.3%・収支 +1,200円）" in lines
+    assert lines[-1] == "買ったレースなし: 高配当狙い"
 
 
 class _TrioPayouts(_Payouts):
@@ -106,24 +131,28 @@ class _TrioPayouts(_Payouts):
 
 
 def test_大荒れの買い目を買った日は_合計の下にそれだけを抜き出した行を出す() -> None:
-    # 混戦で ◎ の単勝は買わず、3連複が大荒れの見込みなので、◎か○を含む印の3連複だけを買うレース。そのうち1つの組が 5,000円
-    forecast = big_upset(typed_forecast(EIGHT, EIGHT_ODDS, payout_rate=0.5, top=6, value=1.10, own=VIEW))
+    # 3連複が大荒れの見込みで、◎か○を含む印の3連複を買うレース（G1 なので ◎ と ☆ の買い目は見送り）。そのうち1つの組が 5,000円
+    forecast = big_upset(typed_forecast(EIGHT, EIGHT_ODDS, own=VIEW, klass="G1"))
     stakes = TypedForecast.of(forecast).bets.upset_stakes()
     result = RaceResult(forecast, FINISHES, _TrioPayouts(stakes[0][1]), {})
     spent = len(stakes) * 100
     assert result.typed_upset().text() == f"{spent:,}円 → 5,000円" and result.typed().text() == result.typed_upset().text()
     totals = TypeTables().build(DAY, [(forecast, result)])[1]
-    assert [row[0] for row in totals.rows] == ["自信あり（的中狙い）", "荒れる（高配当狙い）", "混戦（期待値狙い）", TYPE_TOTAL, UPSET_TOTAL]
+    assert [row[0] for row in totals.rows] == ["高配当狙い", "期待値狙い", TYPE_TOTAL, UPSET_TOTAL]
     assert totals.rows[-1] == [UPSET_TOTAL, 1, 1, f"{spent:,}円", "5,000円", f"{5000 / spent:.1%}", f"{5000 - spent:+,}円"]
     assert f"「{UPSET_TOTAL}」の行は" in totals.note
+    # ◎ と ☆ の買い目も買うレース（G1 でない）は、型の行にその分も入り、大荒れの行は大荒れの買い目だけ
+    open_race = big_upset(typed_forecast(EIGHT, EIGHT_ODDS, own=VIEW))
+    both = RaceResult(open_race, FINISHES, _TrioPayouts(stakes[0][1]), {})
+    assert both.typed_upset().stake == spent and both.typed().stake > spent
     # 大荒れの買い目を買わなかった日は、その行を出さない
-    plain = typed_forecast(FLAT, ODDS, payout_rate=0.5, top=5, value=1.50)
+    plain = typed_forecast(FLAT, ODDS)
     assert UPSET_TOTAL not in [row[0] for row in TypeTables().build(DAY, [(plain, RaceResult(plain, FINISHES, _Payouts(), {}))])[1].rows]
 
 
 def test_超荒れの買い目を買った日は_合計の下にそれだけを抜き出した行を出す() -> None:
-    # 混戦で ◎ の単勝は買わず、3連複が超荒れの見込みなので、馬連 穴−強い人気馬 と 3連複 穴−◎○▲−全頭 を買うレース。3連複の1つの組が 5,000円
-    forecast = huge_upset(typed_forecast(EIGHT, EIGHT_ODDS, payout_rate=0.5, top=6, value=1.10, own=VIEW), probability=HUGE_TOP3)
+    # 3連複が超荒れの見込みで、馬連 穴−強い人気馬 と 3連複 穴−◎○▲−全頭 を買うレース（G1 なので ◎ と ☆ の買い目は見送り）。3連複の1つの組が 5,000円
+    forecast = huge_upset(typed_forecast(EIGHT, EIGHT_ODDS, own=VIEW, klass="G1"), probability=HUGE_TOP3)
     stakes = TypedForecast.of(forecast).bets.huge_stakes()
     result = RaceResult(forecast, FINISHES, _TrioPayouts(next(combo for ticket, combo, _ in stakes if ticket == "3連複")), {})
     spent = len(stakes) * 100

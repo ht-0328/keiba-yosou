@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from 発走前の通知.estimated_styles import EstimatedStyles
+from 今週の予想.estimated_styles import EstimatedStyles
 
 
 def _past(rows: list[tuple[int, str, float | None, float | None]]) -> pd.DataFrame:

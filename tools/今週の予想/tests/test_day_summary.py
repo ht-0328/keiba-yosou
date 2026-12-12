@@ -85,16 +85,17 @@ def test_当日の予想で買い目の出たレースは_見出しと一覧と�
     store = ForecastStore(tmp_path)
     flat = {3: 0.28, 7: 0.24, 1: 0.18, 5: 0.14, 9: 0.10, 2: 0.06}
     odds = {3: 2.5, 7: 4.0, 1: 6.0, 5: 9.0, 9: 15.0, 2: 30.0}
-    made = typed_forecast(flat, odds, payout_rate=0.5, top=9, value=1.50)
+    made = typed_forecast(flat, odds)
     forecast = {**_forecast(TOKYO_1R, "東京", 1, "", "未勝利", "2025-04-19T09:40:00"), "timing": "当日", "payout_rate": 0.5,
                 "public_rule": made["public_rule"], "horses": [{**sample_forecast()["horses"][0], **horse} for horse in made["horses"]]}
     store.save(forecast)
     text = DaySummary(store).markdown(DAY)
-    assert "- 型の買い目（発走前の通知と同じ）: 1 レース・合計 500円" in text
+    # ◎ は期待値1位の 2（直した確率 0.06 × 単勝 30.0倍 = 1.80）
+    assert "- 型の買い目（発走前の通知と同じ）: 1 レース・合計 5,600円" in text
     row = next(line for line in text.splitlines() if line.startswith("| 東京 1R"))
-    assert _cells(row)[5:] == ["混戦 → 期待値狙い", "9 馬9（5番人気）", "3 馬3（1番人気）", "7 馬7（2番人気）", "", "500円"]
-    assert ("- 東京 1R（09:50）混戦 → 期待値狙い（勝つ確率1位 28%・2番手との差 4ポイント・荒れる見込み 50%）: "
-            "買い目（合計 500円）: 単勝 9 100円 ／ 馬単 1着流し 9 → 1・3・5・7 各 100円（5点 500円。◎ の期待値 1.50）") in text
+    assert _cells(row)[5:] == ["期待値狙い", "2 馬2（6番人気）", "3 馬3（1番人気）", "7 馬7（2番人気）", "", "5,600円"]
+    assert ("- 東京 1R（09:50）期待値狙い（1・2番人気の3着以内の確率の合計 0.50・3連複の荒れ具合の予測が無い）: "
+            "買い目（合計 5,600円）: 単勝 2 1,000円 ／ 複勝 2 1,000円 ／ 馬単 1着流し 2 → 1・3・5・7 各 500円 ／ ") in text
     # 短い版にも、買い目の出たレースの文が載る
     assert "### 2025-04-19（土） 東京 1R" in DaySummary(store).markdown(DAY, brief=True)
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import duckdb
 
-from 発走前の通知.past_style_repository import PastStyleRepository
+from 今週の予想.past_style_repository import PastStyleRepository
 
 _KEYS = ("開催年", "開催月日", "競馬場コード", '"開催回[第N回]"', '"開催日目[N日目]"', "レース番号")
 _SE = ("データ区分", "データ作成年月日", *_KEYS, "馬番", "血統登録番号", "今回レース脚質判定",

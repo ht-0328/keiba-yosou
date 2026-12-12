@@ -7,8 +7,8 @@ from pathlib import Path
 from 共通 import db
 from 共通.local_codes import LOCAL_VENUE_RANGE
 
-from 発走前の通知.estimated_styles import EstimatedStyles
-from 発走前の通知.past_style_repository import JRA_VENUES, PastStyleRepository
+from 今週の予想.estimated_styles import EstimatedStyles
+from 今週の予想.past_style_repository import JRA_VENUES, PastStyleRepository
 
 
 class RaceStyles:

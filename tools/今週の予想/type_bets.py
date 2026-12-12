@@ -1,9 +1,9 @@
-"""レースの型ごとの買い目: 印からだけ組む（自信ありは馬単 ◎→○、混戦・荒れるは期待値が線以上の ◎ の単勝と馬単、荒れるは ☆ の単勝と3連複。
-3連複が大荒れの見込みのレースは、どの型でも、馬連か3連複の印の組を別の1行で足す。超荒れの見込みのレースは、どの型でも、
-穴の馬を軸にした馬連と3連複を別の行で足す）。"""
+"""レースの型ごとの買い目: 印からだけ組む（◎ の期待値が線以上なら ◎ の単勝・複勝・馬単・3連単、☆ がいれば ☆ の単勝・複勝・3連複。
+3連複が大荒れ・超荒れの見込みのレースは、その買い目を別の行で足す。的中狙いのレースは買い目を出さない）。"""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from itertools import combinations
 from typing import Any
@@ -11,22 +11,26 @@ from typing import Any
 from 今週の予想.bet_shapes import BetShapes
 from 今週の予想.big_upset_pick import BigUpsetPick
 from 今週の予想.corrected_win import corrected_values
-from 今週の予想.forecast_columns import PUBLIC_RULE
 from 今週の予想.huge_upset_pick import HUGE_UPSET, LONGSHOT_WORDS, QUINELLA, HugeUpsetPick
 from 今週の予想.race_marks import RaceMarks
-from 今週の予想.race_type import CONFIDENT, UPSET, RaceType
+from 今週の予想.race_type import HIT, RaceType
+from 今週の予想.type_skip import TypeSkip
 
-#: 1点の金額（円）。
-STAKE_YEN = 100
-#: 自信ありで買う線: ◎（勝つ確率1位の馬）の期待値（直した1着の確率 × 単勝オッズ）。
-CONFIDENT_VALUE_LINE = 1.05
-#: 混戦・荒れるで、期待値1位の馬（公開ルールの直した ◎）を ◎ にして単勝と馬単を買う線（その馬の期待値）。
-OPEN_VALUE_LINE = 1.20
-#: ☆ の線（荒れるのレースだけ）: この人気より下（6番人気以下）で、期待値がこの値以上の馬。☆ の単勝と、3連複 ☆−◎○▲ を買う。
+#: ◎ の買い目を買う線（◎ = 期待値1位の馬の、直した1着の確率 × 単勝オッズ）。
+TOP_VALUE_LINE = 1.20
+#: ☆ の線: この人気より下（6番人気以下）で、期待値がこの値以上の馬。
 STAR_POPULARITY = 6
 STAR_VALUE_LINE = 1.10
+#: 1点の金額（円）。当たりやすく回収率の高かった買い目ほど厚くする。◎ の単勝・複勝・馬単の1点・3連単の1点。
+TOP_WIN_YEN, TOP_PLACE_YEN, TOP_EXACTA_YEN, TOP_TRIFECTA_YEN = 1000, 1000, 500, 100
+#: ☆ の単勝・複勝・3連複の1点。
+STAR_WIN_YEN, STAR_PLACE_YEN, STAR_TRIO_YEN = 300, 500, 300
+#: 大荒れ・超荒れの買い目の1点（点数が多いので薄く）。
+UPSET_YEN = 100
 #: 券種の名前（払戻を引くときの名前）。
-WIN, EXACTA, TRIO = "単勝", "馬単", "3連複"
+WIN, PLACE, EXACTA, TRIO, TRIFECTA = "単勝", "複勝", "馬単", "3連複", "3連単"
+#: 的中狙いのレースで買い目を出さない理由。
+HIT_REASON = "的中狙いのレースは、人気上位で決まる見込みで配当が見合わないので、買い目を出さない"
 #: 買い方ごとの書き方をつなぐ字。
 _PART_JOIN = " ／ "
 #: 買い方1つぶん: 精算に使う点（券種の名前, 組番, 金額）の並びと、通知の書き方。
@@ -35,23 +39,23 @@ _Part = tuple[tuple[tuple[str, str, int], ...], str]
 
 @dataclass(frozen=True)
 class TypeBets:
-    """1レースの、型ごとの買い目（1点 ``STAKE_YEN`` 円）。印（``RaceMarks``）からだけ組み、印の無い馬は買わない。買わないレースは ``tickets`` が空で、
-    ``reason`` に理由。``parts`` は買い方ごとの書き方（◎ の買い目・☆ の買い目の順。買うものだけ）。
+    """1レースの、型ごとの買い目。印（``RaceMarks``）からだけ組み、消 の馬は買わない。買わないレースは ``tickets`` が空で、``reason`` に理由。
+    ``parts`` は買い方ごとの書き方（◎ の買い目・☆ の買い目・大荒れの買い目・超荒れの買い目の順。買うものだけ）。
 
-    - 自信あり（的中狙い）: ◎（勝つ確率1位の馬）の期待値が ``CONFIDENT_VALUE_LINE`` 以上のとき、馬単 ◎→○（勝つ確率2位の馬）の1点。
-    - 混戦（期待値狙い）: ◎ を買うレース（期待値1位の馬の期待値が ``OPEN_VALUE_LINE`` 以上）は、単勝 ◎ と 馬単 ◎→○▲△△（見立ての順）。
-    - 荒れる（高配当狙い）: 混戦と同じ ◎ の買い目に、☆ がいれば 単勝 ☆ と 3連複 ☆−◎○▲ の2頭（3点）。☆ の買い方をする大穴が ◎ 自身
-      （◎ の単勝を買わないレース）なら、単勝 ◎ と 3連複 ◎−○▲△ の2頭（3点）。
-    - 大荒れ（型を問わず、3連複の荒れ具合が大荒れの見込みのレース）: ``BigUpsetPick`` が選んだ組（◎ が見立てでも上位で自信があれば
-      馬連 ◎−印 の割安な組、自信がなければ3連複の ◎か○を含む印の組）。型の買い目と別の1行にし、``upset_tickets`` にその点を分けて持つ
-      （その日の結果で分けて数える）。
-    - 超荒れ（型を問わず、3連複の荒れ具合が超荒れの見込みのレース）: ``HugeUpsetPick`` が選んだ組（馬連 穴−強い人気馬 と、3連複 穴−◎○▲−
-      消を除いた全頭）。穴の馬と3連複の3頭目には印の無い馬も入る（超荒れのレースは、印の馬だけの組では過去に取れなかった）。
-      型の買い目と別の行にし、``huge_tickets`` にその点を分けて持つ。超荒れの買い目は、ほかの買い目のあと（いちばん後ろ）に並べる。
-    線の決め方と過去の成績は、設計書「買うレースと買い目を決める」08 の 2 の「レースの型と買い目」。
+    - 的中狙い: 買い目を出さない（印の形で買うと、過去のどの期間でも回収率が 100% を割った）。
+    - 期待値狙い・高配当狙い: ◎ の期待値が ``TOP_VALUE_LINE`` 以上なら、単勝 ◎・複勝 ◎・馬単 ◎→○▲△△・3連単 ◎→○▲△△→○▲△△注。
+      ☆ がいれば、単勝 ☆・複勝 ☆・3連複 ☆−◎○▲ の2頭（3点）。☆ の買い方をする大穴が ◎ 自身（◎ の買い目を買わないレース）なら、
+      単勝 ◎・複勝 ◎・3連複 ◎−○▲△ の2頭（3点）。
+    - 大荒れ（高配当狙いで、3連複の荒れ具合が大荒れの見込みのレース）: ``BigUpsetPick`` が選んだ3連複の組。``upset_tickets`` に分けて持つ。
+    - 超荒れ（高配当狙いで、超荒れの見込みのレース）: ``HugeUpsetPick`` が選んだ組（馬連 穴−強い人気馬 と、3連複 穴−◎○▲−消を除いた全頭）。
+      穴の馬と3連複の3頭目には印の無い馬も入る。``huge_tickets`` に分けて持ち、いちばん後ろに並べる。
+    - 見送り（``TypeSkip``）: 展開のロジックに当たれば ◎ の買い目を、クラスのロジックに当たれば ◎ と ☆ の買い目を買わない。
+      大荒れ・超荒れの買い目は見送らない。ほかの買い目が残るレースは、見送った買い目と理由と、大荒れ・超荒れの見込みなのにその買い目を
+      買わない理由を ``skipped`` に持つ（通知の買い目のあとに添える）。
+    1点の金額は、買い目ごとに決めた額（``TOP_WIN_YEN`` など）。線と金額の決め方と過去の成績は、設計書「買うレースと買い目を決める」08 の 2。
 
-    例: 荒れるで ◎ が 5番・期待値 1.31、○▲△△ が 3・8・11・2、☆ が 13 なら
-    「単勝 5 100円 ／ 馬単 1着流し 5 → 2・3・8・11 各 100円（5点 500円。◎ の期待値 1.31） ／ 単勝 13 100円 ／ 3連複 … 各 100円（4点 400円。☆ の期待値 1.18）」。
+    例: ◎ が 5番・期待値 1.31、○▲△△ が 3・8・11・2、注 が 7・9 なら「単勝 5 1,000円 ／ 複勝 5 1,000円 ／ 馬単 1着流し 5 → 2・3・8・11 各 500円 ／
+    3連単 … 各 100円（26点 6,000円。◎ の期待値 1.31）」。
     """
 
     tickets: tuple[tuple[str, str, int], ...]
@@ -59,22 +63,30 @@ class TypeBets:
     reason: str = ""
     upset_tickets: tuple[tuple[str, str, int], ...] = ()
     huge_tickets: tuple[tuple[str, str, int], ...] = ()
+    skipped: str = ""
 
     @classmethod
-    def of(cls, forecast: dict[str, Any], race_type: RaceType, marks: RaceMarks) -> TypeBets:
+    def of(cls, forecast: dict[str, Any], race_type: RaceType, marks: RaceMarks, styles: Mapping[int, str] | None = None) -> TypeBets:
         if not race_type.judged or marks.top is None:
             return cls((), (), race_type.reason or "型を判定できない")
+        if race_type.kind == HIT:
+            return cls((), (), HIT_REASON)
+        skip = TypeSkip.of(forecast, marks.top, styles)
+        top_part = _top_part(forecast, marks) if marks.buys_top and marks.mates else None
+        star_part = _star_part(forecast, marks) if marks.star is not None and len(marks.mates) >= 2 else None
+        skipped = _skipped_words(top_part is not None, star_part is not None, skip, star_is_top=marks.star == marks.top)
+        top_part = None if skip.top_reason else top_part
+        star_part = None if skip.star_reason else star_part
         upset = BigUpsetPick.of(forecast, marks)
         upset_part = _upset_part(upset) if upset.combos else None
         huge = HugeUpsetPick.of(forecast, marks)
         huge_parts = _huge_parts(huge)
-        level_reason = upset.reason or huge.reason
-        if race_type.kind == CONFIDENT:
-            part, reason = _confident_part(forecast, marks)
-            return cls._joined([part, upset_part, *huge_parts], _joined_reason(reason, level_reason), upset_part, huge_parts)
-        parts = [_value_part(forecast, marks) if marks.buys_top else None,
-                 _star_part(forecast, marks) if race_type.kind == UPSET and marks.star is not None else None, upset_part, *huge_parts]
-        return cls._joined(parts, _joined_reason(_skip_reason(forecast, race_type), level_reason), upset_part, huge_parts)
+        bought = [part for part in (top_part, star_part, upset_part, *huge_parts) if part is not None]
+        if not bought:
+            return cls((), (), "。".join(word for word in (skipped or _no_bet_reason(forecast, marks), upset.reason or huge.reason) if word))
+        left_out = "。".join(word for word in (skipped, upset.reason or huge.reason) if word)
+        return cls(tuple(ticket for tickets, _ in bought for ticket in tickets), tuple(text for _, text in bought), "",
+                   upset_part[0] if upset_part is not None else (), tuple(ticket for tickets, _ in huge_parts for ticket in tickets), left_out)
 
     @property
     def yen(self) -> int:
@@ -82,7 +94,7 @@ class TypeBets:
 
     @property
     def type_bought(self) -> bool:
-        """型の買い目（大荒れ・超荒れの買い目のほかの買い目）を買うか。"""
+        """◎ か ☆ の買い目（大荒れ・超荒れの買い目のほかの買い目）を買うか。"""
         return len(self.tickets) > len(self.upset_tickets) + len(self.huge_tickets)
 
     @property
@@ -96,7 +108,7 @@ class TypeBets:
         return _PART_JOIN.join(self.parts)
 
     def line(self) -> str:
-        """通知の1行（例 ``買い目（合計 100円）: 馬単 3→7 100円（◎ の期待値 1.08）``）。買わなければ「買い目: なし（理由）」。"""
+        """通知の1行（例 ``買い目（合計 6,000円）: 単勝 5 1,000円 ／ …``）。買わなければ「買い目: なし（理由）」。"""
         if not self.tickets:
             return f"買い目: なし（{self.reason}）"
         return f"買い目（合計 {self.yen:,}円）: {self.shown}"
@@ -113,37 +125,43 @@ class TypeBets:
         """超荒れの買い目だけの、精算に使う並び。買わなければ空。"""
         return list(self.huge_tickets)
 
-    @classmethod
-    def _joined(cls, parts: list[_Part | None], reason: str, upset_part: _Part | None = None, huge_parts: list[_Part] | None = None) -> TypeBets:
-        """買い方ごとの点と書き方を1つにまとめる。買うものが1つも無ければ、買わない理由だけ。"""
-        bought = [part for part in parts if part is not None]
-        if not bought:
-            return cls((), (), reason)
-        return cls(tuple(ticket for tickets, _ in bought for ticket in tickets), tuple(text for _, text in bought), "",
-                   upset_part[0] if upset_part is not None else (), tuple(ticket for tickets, _ in huge_parts or [] for ticket in tickets))
 
-
-def _confident_part(forecast: dict[str, Any], marks: RaceMarks) -> tuple[_Part | None, str]:
-    """自信ありの買い目（馬単 ◎→○ の1点）と、買わないときの理由。"""
+def _top_part(forecast: dict[str, Any], marks: RaceMarks) -> _Part:
+    """◎ の買い目: 単勝 ◎・複勝 ◎・馬単 ◎→○▲△△・3連単 ◎→○▲△△→○▲△△注（2着と3着は別の馬）。"""
     top = marks.top
-    value = corrected_values(forecast).get(top)
-    if value is None or not marks.mates:
-        return None, "◎ の単勝オッズが無い"
-    if value < CONFIDENT_VALUE_LINE:
-        return None, f"◎ の期待値 {value:.2f}。{CONFIDENT_VALUE_LINE:.2f} 以上で買う"
-    second = marks.mates[0]
-    return (((EXACTA, _code(top, second), STAKE_YEN),), f"{EXACTA} {top}→{second} {STAKE_YEN:,}円（◎ の期待値 {value:.2f}）"), ""
+    thirds = (*marks.mates, *marks.notes)
+    trifectas = [(top, second, third) for second in marks.mates for third in thirds if second != third]
+    tickets = ((WIN, f"{top:02d}", TOP_WIN_YEN), (PLACE, f"{top:02d}", TOP_PLACE_YEN),
+               *((EXACTA, _code(top, mate), TOP_EXACTA_YEN) for mate in marks.mates),
+               *((TRIFECTA, _code(*combo), TOP_TRIFECTA_YEN) for combo in trifectas))
+    exacta = BetShapes().text([f"{top}→{mate}" for mate in marks.mates])
+    trifecta = BetShapes().text(["→".join(str(number) for number in combo) for combo in trifectas])
+    return tickets, (f"{WIN} {top} {TOP_WIN_YEN:,}円 ／ {PLACE} {top} {TOP_PLACE_YEN:,}円 ／ {EXACTA} {exacta} 各 {TOP_EXACTA_YEN:,}円 ／ "
+                     f"{TRIFECTA} {trifecta} 各 {TOP_TRIFECTA_YEN:,}円（{_total(tickets)}。◎ の期待値 {corrected_values(forecast)[top]:.2f}）")
+
+
+def _star_part(forecast: dict[str, Any], marks: RaceMarks) -> _Part:
+    """☆ の買い目: 単勝 ☆・複勝 ☆ と、3連複 ☆−◎○▲ の2頭（☆ と、◎○▲ のうち2頭の組。3点）。☆ の買い方をする大穴が ◎ 自身なら、相手は ○▲△。"""
+    star = marks.star
+    trio = tuple(marks.mates[:3]) if star == marks.top else (marks.top, *marks.mates[:2])
+    combos = [tuple(sorted((star, first, second))) for first, second in combinations(trio, 2)]
+    tickets = ((WIN, f"{star:02d}", STAR_WIN_YEN), (PLACE, f"{star:02d}", STAR_PLACE_YEN),
+               *((TRIO, _code(*combo), STAR_TRIO_YEN) for combo in combos))
+    shape = BetShapes().text(["-".join(str(number) for number in combo) for combo in combos])
+    mark = "◎" if star == marks.top else "☆"
+    return tickets, (f"{WIN} {star} {STAR_WIN_YEN:,}円 ／ {PLACE} {star} {STAR_PLACE_YEN:,}円 ／ {TRIO} {shape} 各 {STAR_TRIO_YEN:,}円"
+                     f"（{_total(tickets)}。{mark} の期待値 {corrected_values(forecast).get(star, 0.0):.2f}）")
 
 
 def _upset_part(pick: BigUpsetPick) -> _Part:
-    """大荒れの買い目: 選んだ組（馬連か3連複）を各 ``STAKE_YEN`` 円。"""
-    tickets = tuple((pick.ticket_type, "".join(f"{number:02d}" for number in combo), STAKE_YEN) for combo in pick.combos)
+    """大荒れの買い目: 選んだ3連複の組を各 ``UPSET_YEN`` 円。"""
+    tickets = tuple((pick.ticket_type, _code(*combo), UPSET_YEN) for combo in pick.combos)
     shape = BetShapes().text(["-".join(str(number) for number in combo) for combo in pick.combos])
-    return tickets, f"{pick.ticket_type} {shape} 各 {STAKE_YEN:,}円（{len(tickets)}点 {len(tickets) * STAKE_YEN:,}円。{pick.why}）"
+    return tickets, f"{pick.ticket_type} {shape} 各 {UPSET_YEN:,}円（{_total(tickets)}。{pick.why}）"
 
 
 def _huge_parts(pick: HugeUpsetPick) -> list[_Part]:
-    """超荒れの買い目: 馬連 穴−強い人気馬（強い人気馬がいれば）と、3連複 穴−◎○▲−消を除いた全頭を、それぞれ各 ``STAKE_YEN`` 円の1行。"""
+    """超荒れの買い目: 馬連 穴−強い人気馬（強い人気馬がいれば）と、3連複 穴−◎○▲−消を除いた全頭を、それぞれ各 ``UPSET_YEN`` 円の1行。"""
     if not pick.found:
         return []
     longshots = "・".join(str(number) for number in pick.longshots)
@@ -153,51 +171,36 @@ def _huge_parts(pick: HugeUpsetPick) -> list[_Part]:
     for ticket_type, combos, why in lines:
         if not combos:
             continue
-        tickets = tuple((ticket_type, "".join(f"{number:02d}" for number in combo), STAKE_YEN) for combo in combos)
+        tickets = tuple((ticket_type, _code(*combo), UPSET_YEN) for combo in combos)
         shape = BetShapes().text(["-".join(str(number) for number in combo) for combo in combos])
-        parts.append((tickets, f"{ticket_type} {shape} 各 {STAKE_YEN:,}円（{len(tickets)}点 {len(tickets) * STAKE_YEN:,}円。{why}）"))
+        parts.append((tickets, f"{ticket_type} {shape} 各 {UPSET_YEN:,}円（{_total(tickets)}。{why}）"))
     return parts
 
 
-def _joined_reason(reason: str, level_reason: str) -> str:
-    """買わない理由に、大荒れ・超荒れの買い目を買わない理由（その見込みのレースだけ）を足す。"""
-    return f"{reason}。{level_reason}" if level_reason else reason
+def _skipped_words(top_ready: bool, star_ready: bool, skip: TypeSkip, *, star_is_top: bool = False) -> str:
+    """見送りのロジックで買わなかった買い目と理由（例 ``◎ の買い目は見送り（…）``）。見送った買い目が無ければ空。
+    ``star_is_top`` は、☆ の買い方をする大穴が ◎ 自身か（☆ の印の無いレースなので、「☆ の買い目」と言わない）。"""
+    top = skip.top_reason if top_ready else ""
+    star = skip.star_reason if star_ready else ""
+    if top and top == star:
+        return f"◎ と ☆ の買い目は見送り（{top}）"
+    star_name = "◎ の大穴の買い目（単勝・複勝と3連複）" if star_is_top else "☆ の買い目"
+    return "。".join(f"{name}は見送り（{reason}）" for name, reason in (("◎ の買い目", top), (star_name, star)) if reason)
 
 
-def _value_part(forecast: dict[str, Any], marks: RaceMarks) -> _Part:
-    """◎ を買うレースの買い目: 単勝 ◎ と、馬単 ◎→○▲△△。"""
-    top = marks.top
-    value = float((forecast.get(PUBLIC_RULE) or {})["value"])
-    tickets = ((WIN, f"{top:02d}", STAKE_YEN), *((EXACTA, _code(top, mate), STAKE_YEN) for mate in marks.mates))
-    exacta = BetShapes().text([f"{top}→{mate}" for mate in marks.mates])
-    return tickets, (f"{WIN} {top} {STAKE_YEN:,}円 ／ {EXACTA} {exacta} 各 {STAKE_YEN:,}円"
-                     f"（{len(tickets)}点 {len(tickets) * STAKE_YEN:,}円。◎ の期待値 {value:.2f}）")
+def _no_bet_reason(forecast: dict[str, Any], marks: RaceMarks) -> str:
+    """期待値狙い・高配当狙いで、◎ の買い目も ☆ の買い目も出なかった理由。"""
+    value = corrected_values(forecast).get(marks.top)
+    top = (f"◎ {marks.top} の期待値 {value:.2f}。{TOP_VALUE_LINE:.2f} 以上で ◎ の買い目を買う" if value is not None
+           else "◎ の期待値を出せない（単勝オッズか直した1着の確率が無い）")
+    return f"{top}。☆（{STAR_POPULARITY}番人気以下で期待値 {STAR_VALUE_LINE:.2f} 以上の馬）もいない"
 
 
-def _star_part(forecast: dict[str, Any], marks: RaceMarks) -> _Part:
-    """☆ の買い目: 単勝 ☆ と、3連複 ☆−◎○▲ の2頭（☆ と、◎○▲ のうち2頭の組。3点）。☆ の買い方をする大穴が ◎ 自身なら、相手は ○▲△。"""
-    star = marks.star
-    trio = tuple(marks.mates[:3]) if star == marks.top else (marks.top, *marks.mates[:2])
-    combos = [tuple(sorted((star, first, second))) for first, second in combinations(trio, 2)]
-    tickets = ((WIN, f"{star:02d}", STAKE_YEN), *((TRIO, "".join(f"{number:02d}" for number in combo), STAKE_YEN) for combo in combos))
-    shape = BetShapes().text(["-".join(str(number) for number in combo) for combo in combos])
-    value = corrected_values(forecast).get(star, 0.0)
-    return tickets, (f"{WIN} {star} {STAKE_YEN:,}円 ／ {TRIO} {shape} 各 {STAKE_YEN:,}円"
-                     f"（{len(tickets)}点 {len(tickets) * STAKE_YEN:,}円。{'◎' if star == marks.top else '☆'} の期待値 {value:.2f}）")
+def _total(tickets: tuple[tuple[str, str, int], ...]) -> str:
+    """点数と金額の言い方（例 ``26点 6,000円``）。"""
+    return f"{len(tickets)}点 {sum(yen for _, _, yen in tickets):,}円"
 
 
-def _skip_reason(forecast: dict[str, Any], race_type: RaceType) -> str:
-    """混戦・荒れるで買わない理由。"""
-    judged = forecast.get(PUBLIC_RULE) or {}
-    if judged.get("ready"):
-        reason = f"期待値1位の {int(judged['top'])} の期待値 {float(judged['value']):.2f}。{OPEN_VALUE_LINE:.2f} 以上で単勝と馬単を買う"
-    else:
-        reason = str(judged.get("reason") or "期待値1位の馬を決められない")
-    if race_type.kind == UPSET:
-        reason += f"。☆（{STAR_POPULARITY}番人気以下で期待値 {STAR_VALUE_LINE:.2f} 以上の馬）もいない"
-    return reason
-
-
-def _code(first: int, second: int) -> str:
-    """馬単の組番（1着・2着の順に2桁ずつ）。"""
-    return f"{first:02d}{second:02d}"
+def _code(*numbers: int) -> str:
+    """組番（馬番を2桁ずつつないだもの。着順のある券種は着順の順）。"""
+    return "".join(f"{number:02d}" for number in numbers)

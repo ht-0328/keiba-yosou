@@ -67,3 +67,6 @@ PUBLIC_RULE = "public_rule"
 #: 当日の予想だけ。ほかの時点と、前の版の予想には無い）。
 HIGH_PAYOUT = "high_payout"
 DANGER_COLUMNS: tuple[str, ...] = (FAVORITE_BAND, OUT_PROBABILITY, MARKET_OUT, DANGER_SCORE, DANGER_LINE, IS_DANGER)
+#: 推定脚質（逃げ・先行・差し・追込。そのレースより前の直近3走の脚質の中央。過去走の無い馬は None）。型の買い目の展開の見送り
+#: （``TypeSkip``）に使う。通知・まとめ・その日の結果が同じ判定になるように、予想の JSON に残す。
+STYLE = "style"

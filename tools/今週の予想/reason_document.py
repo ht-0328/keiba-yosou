@@ -26,7 +26,7 @@ class ReasonDocument:
     確率と期待値、総合の文（確率・市場との差・押し上げた／割り引いた分類・印とその理由）、良い点・悪い点（分類ごとの確率の動きと根拠の特徴量）、
     近走の文（近5走・敗因の候補・評価のことば）を並べる。前の版の結果（``story`` が無い）は近走を省く。
 
-    発走前の通知に添付するので、通知と同じことを言う。レースの型を判定できる予想（当日の予想。``TypedForecast``）は、頭に 型の行（狙いか見送り）・
+    発走前の通知に添付するので、通知と同じことを言う。レースの型を判定できる予想（当日の予想。``TypedForecast``）は、頭に 型の行（型と、買わないレースは見送り）・
     印・買い目を通知と同じ形で出し、馬ごとの印・1着の確率・単勝の期待値も通知と同じもの（型ごとの印、直した1着の確率 × 単勝オッズ）にする。
     型を判定できない予想（木曜・前日など）は、前からの形（期待度・前からの印・複勝の買い目）のまま出す。
     """
@@ -55,11 +55,11 @@ class ReasonDocument:
 
     @staticmethod
     def _typed_head(forecast: dict[str, Any], typed: TypedForecast) -> list[str]:
-        """通知と同じ判断（型の行・印・買い目・注意と注）。通知に出さない期待度・前からの印・複勝の買い目は書かない。"""
+        """通知と同じ判断（型の行・印・買い目・買い目に添える知らせ）。通知に出さない期待度・前からの印・複勝の買い目は書かない。"""
         marks = " ".join(f"{mark}{number}" for number, mark in typed.marks.items())
         bets = [f"- {typed.bets.line()}"] if len(typed.bets.parts) < 2 else [f"- 買い目（合計 {typed.bets.yen:,}円）:",
                                                                              *(f"  - {part}" for part in typed.bets.parts)]
-        notes = [f"- {note}" for note in (typed.caution, typed.bet_note()) if note]
+        notes = [f"- {typed.bet_note()}"] if typed.bet_note() else []
         return [
             f"- 時点: {forecast['timing']}（{forecast['timing_reason']}）",
             f"- 予想: {forecast['model']}",

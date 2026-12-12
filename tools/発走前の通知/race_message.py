@@ -37,16 +37,16 @@ _ORDER = "_order"
 
 
 class RaceMessage:
-    """文は 見出し・レースの型と実際にやること（``TypedForecast.type_line``。自信あり → 的中狙い・荒れる → 高配当狙い・混戦 → 期待値狙い。
-    買い目の出ないレースは、狙いの代わりに「見送り」。画像の見出しの札も同じ）・
-    その日の馬場の傾向（``tendencies``。先に終わった同じ芝ダのレースがあれば）・型ごとの印（``TypeMarks``。◎ は買う馬、○▲△△ は見立て
-    （オッズを見ない予想）の順、☆ は荒れるのレースの穴馬、消 は見立ての低い人気馬。1つの印につき1行で、馬ごとに人気を添え、◎・☆・消 の行には理由を添える）・
+    """文は 見出し・レースの型と実際にやること（``TypedForecast.type_line``。的中狙い・高配当狙い・期待値狙い。買い目の出ないレースは、
+    型のあとに「見送り」。画像の見出しの札も同じ）・その日の馬場の傾向（``tendencies``。先に終わった同じ芝ダのレースがあれば）・
+    型ごとの印（``TypeMarks``。先に 消 を決め、残りの馬に付ける。◎ は期待値1位の馬、○▲△△ は見立て（オッズを見ない予想）の順、☆ は大穴、
+    注 はひも、消 は AI とロジックが消した人気馬。1つの印につき1行で、馬ごとに人気を添え、◎・☆・注・消 の行には理由を添える）・
     型ごとの買い目（``TypeBets``。印からだけ組む。ただし3連複が超荒れの見込みのレースの超荒れの買い目は、穴の馬と消を除いた全頭も使う。
-    買い方が2つ以上なら買い方ごとに1行。買わないレースは「なし」と理由）。
-    消 の決まりに当たる馬に買い目のために ◎ か ○ を付けたレースは、印のあとに注意の1行を添える。
+    買い方が2つ以上なら買い方ごとに1行。買わないレースは「なし」と理由）。消 にした馬は、印にも買い目にも入らない。
+    展開・クラスのロジックで買い目を見送ったレースは、買い目のあとにその知らせを添える。
     出す買い目は型ごとの買い目だけで、印と関係なく組を選ぶ買い方（公開ルールの単勝・期待値の買い目・印の買い目・推奨買目・高配当の買い目・
     荒れる型の馬単）は通知に出さない（予想の JSON には残るので、道具「その日の結果」の表では数えられる）。
-    表の「単勝の期待値」は、文と同じ計算（直した1着の確率 × 単勝オッズ）にそろえる。型を判定できないレース（当日でない予想など）は、前からの印を出して買い目は「なし」。
+    表の「単勝の期待値」は、文と同じ計算（直した1着の確率 × 単勝オッズ）にそろえる。型を判定できないレース（当日でない予想など）は、見立ての印を出して買い目は「なし」。
     ◎ の理由・近走は、添付の全頭の予想根拠で見る。
     添付は、全頭の表の画像（``RaceImage``。推定脚質の列は ``styles``。``reports/発走前の通知/中央/<開催日>/<rid>.png``）と、``ForecastStore`` が書いた
     全頭の予想根拠（``<rid>.md``。あれば）。"""
@@ -83,7 +83,7 @@ class RaceMessage:
     def card(self, forecast: dict[str, Any], race: ScheduledRace | None, frames: Mapping[int, int], tendency: str = "",
              styles: Mapping[int, str] | None = None, jockeys: Mapping[int, str] | None = None) -> JraRaceCard:
         """予想の JSON（``horses``・``tickets``・``public_rule``・配当率・時点）とレース一覧の行から、通知の中身を組む。"""
-        typed = TypedForecast.of(forecast)
+        typed = TypedForecast.of(forecast, styles)
         timing = str(forecast.get("timing", ""))
         return JraRaceCard(heading=f"{race.venue} {race.number}R" if race else str(forecast["title"]),
                            name=race.name if race else "", post=f"{race.post:%H:%M} 発走" if race else "",
@@ -91,13 +91,14 @@ class RaceMessage:
                            table=self._table(forecast, typed), frames=dict(frames),
                            bet=typed.bets.shown, bet_parts=typed.bets.parts, bet_yen=typed.bets.yen, bet_reason=typed.bets.reason,
                            tendency=tendency, styles=dict(styles or {}), jockeys=dict(jockeys or {}), type_badge=typed.aim,
-                           caution=typed.caution, bet_note=typed.bet_note())
+                           bet_note=typed.bet_note())
 
     def describe(self, card: JraRaceCard) -> str:
-        """通知の文: 見出し・レースの型と実際にやること・馬場の傾向（あれば）・印の付いた馬（1つの印につき1行）・危険な人気馬の注意（あれば）・
-        型ごとの買い目（買い方が1つなら1行。2つ以上なら、見出しの行の下に買い方ごとに1行）・印の無い馬が買い目に入っているときの注（あれば）。"""
+        """通知の文: 見出し・レースの型と実際にやること・馬場の傾向（あれば）・印の付いた馬（1つの印につき1行）・
+        型ごとの買い目（買い方が1つなら1行。2つ以上なら、見出しの行の下に買い方ごとに1行）・買い目に添える知らせ（見送りのロジックで買わなかった
+        買い目と理由・印の無い馬が買い目に入っているときの注。あれば）。"""
         lines = [f"**{card.title}** 中央の予想・{card.timing}", card.type_text, *([card.tendency] if card.tendency else []),
-                 *MarkLines(popularity=True).lines(card.table), *([card.caution] if card.caution else []), card.bet_line,
+                 *MarkLines(popularity=True).lines(card.table), card.bet_line,
                  *([card.bet_note] if card.bet_note else [])]
         return "\n".join(lines)
 

@@ -1,4 +1,4 @@
-"""レースの型: 自信あり（的中狙い）・荒れる（高配当狙い）・混戦（期待値狙い）のどれかを、直した1着の確率と荒れ具合の予測から決める。"""
+"""レースの型: 的中狙い・高配当狙い・期待値狙い のどれかを、消 を除いて出し直した3着以内の確率と、3連複の荒れ具合の予測から決める。"""
 
 from __future__ import annotations
 
@@ -6,58 +6,69 @@ from dataclasses import dataclass
 from typing import Any
 
 from 今週の予想.corrected_win import corrected_shares
+from 今週の予想.danger_first import DangerFirst
+from 今週の予想.forecast_columns import HORSE_NO, POPULARITY, TRIO_UPSET
+from 今週の予想.top3_view import top3_without
 
-#: 型の名前。
-CONFIDENT, UPSET, OPEN = "自信あり", "荒れる", "混戦"
-#: 型 → 狙い（買い方の方針）。
-AIMS: dict[str, str] = {CONFIDENT: "的中狙い", UPSET: "高配当狙い", OPEN: "期待値狙い"}
-#: 買い目の出ないレースで、狙いの代わりに出す字。
+#: 型の名前（狙い）。
+HIT, UPSET, VALUE = "的中狙い", "高配当狙い", "期待値狙い"
+#: 買い目の出ないレースで、型のあとに出す字。
 SKIP = "見送り"
 #: 型を並べる順（その日の成績の行の順）。
-KINDS: tuple[str, ...] = (CONFIDENT, UPSET, OPEN)
-#: 自信ありにする線: 勝つ確率1位の馬の確率（レースの中で合計 1 にそろえた値）と、2番手との差。
-CONFIDENT_TOP_LINE = 0.35
-CONFIDENT_GAP_LINE = 0.10
-#: 荒れるにする線: 配当率（荒れ具合の予測の、券種ごとの「中荒れ以上の確率」の平均。予想の JSON の ``payout_rate``）。
-#: 過去の確かめでは、年ごとに学び直した予測の 0.65 以上（全レースの上から約4割）を荒れる側にした。通知が出す配当率はそれより高めに出るので
-#: （通知の記録では 0.65 以上が6割近い）、通知の記録で同じ割合（上から約4割）になる値を線にする。
-UPSET_RATE_LINE = 0.77
-#: 予想の JSON の、配当率の鍵。
-_PAYOUT_RATE = "payout_rate"
+KINDS: tuple[str, ...] = (HIT, UPSET, VALUE)
+#: 的中狙いにする線: 人気上位 ``HIT_HEADS`` 頭の3着以内の確率の合計がこの値以上か、1番人気の3着以内の確率が ``HIT_SOLO_LINE`` 以上。
+HIT_HEADS = 2
+HIT_TOTAL_LINE = 1.30
+HIT_SOLO_LINE = 0.75
+#: 高配当狙いにする3連複の荒れ具合（予想の JSON の ``trio_upset``。``TrioUpsetJudge`` が決めたもの）。
+UPSET_LEVELS: tuple[str, ...] = ("大荒れ", "超荒れ")
+#: 3連複の荒れ具合のいちばん下の区分（「固いの見込み」とは言わないので、言い方を分ける）。
+_SOLID = "固い"
 
 
 @dataclass(frozen=True)
 class RaceType:
-    """1レースの型。先に当てはまったものに決める（1レースは1つの型だけ）。
+    """1レースの型。先に当てはまったものに決める（1レースは1つの型だけ）。確率は、消（``DangerFirst``）を除いた残りの馬で出し直した値を使う。
 
-    - 自信あり: 勝つ確率1位の馬の確率が ``CONFIDENT_TOP_LINE`` 以上で、2番手との差が ``CONFIDENT_GAP_LINE`` 以上。
-    - 荒れる: 自信ありでなく、配当率が ``UPSET_RATE_LINE`` 以上。
-    - 混戦: どちらでもない（配当率が無いレースも混戦にする）。
-    勝つ確率は、公開ルールの判定が残した全頭の直した1着の確率（``public_rule`` の ``corrected``）。無ければ判定できない（``kind`` が None）。
+    - 的中狙い: 人気上位の馬が強く、その馬たちで決まると見えるレース。1・2番人気の3着以内の確率の合計が ``HIT_TOTAL_LINE`` 以上か、
+      1番人気の3着以内の確率が ``HIT_SOLO_LINE`` 以上。その馬が 消 か 注 止まり（AI かロジックが疑った馬）なら、的中狙いにしない。
+      的中狙いのレースは買い目を出さない（印の形で買うと、過去のどの期間でも回収率が 100% を割った）。
+    - 高配当狙い: 的中狙いでなく、3連複の荒れ具合が ``UPSET_LEVELS``（大荒れ・超荒れ）の見込み。
+    - 期待値狙い: どちらでもない。
+    直した1着の確率（``public_rule`` の ``corrected``）が無い予想は判定できない（``kind`` が None。木曜・前日の予想など）。
+    ``strong`` は的中狙いの根拠の馬（人気の順）、``heads_rate`` は1・2番人気の3着以内の確率の合計（どちらかが疑われた馬なら None）、
+    ``solo_rate`` は1番人気の3着以内の確率（同じく None）、``level`` は3連複の荒れ具合。
     線の決め方と過去の成績は、設計書「買うレースと買い目を決める」08 の 2 の「レースの型と買い目」。
 
-    例: 確率1位が 0.42・2番手が 0.20 なら自信あり。確率1位が 0.28 で配当率が 0.80 なら荒れる。確率1位が 0.28 で配当率が 0.55 なら混戦。
+    例: 1・2番人気の3着以内の確率が 0.72・0.61 なら合計 1.33 で的中狙い。合計 1.05 で3連複が大荒れの見込みなら高配当狙い。中荒れなら期待値狙い。
     """
 
     kind: str | None
-    top_share: float | None
-    gap: float | None
-    payout_rate: float | None
+    strong: tuple[int, ...] = ()
+    heads_rate: float | None = None
+    solo_rate: float | None = None
+    level: str | None = None
     reason: str = ""
 
     @classmethod
-    def of(cls, forecast: dict[str, Any]) -> RaceType:
-        shares = sorted(corrected_shares(forecast).values(), reverse=True)
-        rate = forecast.get(_PAYOUT_RATE)
-        rate = float(rate) if isinstance(rate, (int, float)) else None
-        if len(shares) < 2:
-            return cls(None, None, None, rate, _missing_reason(forecast))
-        top, gap = shares[0], shares[0] - shares[1]
-        if top >= CONFIDENT_TOP_LINE and gap >= CONFIDENT_GAP_LINE:
-            return cls(CONFIDENT, top, gap, rate)
-        if rate is not None and rate >= UPSET_RATE_LINE:
-            return cls(UPSET, top, gap, rate)
-        return cls(OPEN, top, gap, rate)
+    def of(cls, forecast: dict[str, Any], danger: DangerFirst | None = None) -> RaceType:
+        danger = danger if danger is not None else DangerFirst.of(forecast)
+        level = forecast.get(TRIO_UPSET)
+        level = str(level) if isinstance(level, str) else None
+        if len(corrected_shares(forecast, danger.dangers)) < 2:
+            return cls(None, level=level, reason=_missing_reason(forecast))
+        rates = top3_without(forecast, danger.dangers)
+        doubted = {*danger.dangers, *danger.held}
+        favorites = _by_popularity(forecast)
+        heads = favorites[:HIT_HEADS]
+        heads_rate = (sum(rates.get(number, 0.0) for number in heads)
+                      if len(heads) == HIT_HEADS and not doubted & set(heads) and len(rates) >= HIT_HEADS + 2 else None)
+        solo_rate = rates.get(favorites[0], 0.0) if favorites and favorites[0] not in doubted and len(rates) >= 3 else None
+        if heads_rate is not None and heads_rate >= HIT_TOTAL_LINE:
+            return cls(HIT, tuple(heads), heads_rate, solo_rate, level)
+        if solo_rate is not None and solo_rate >= HIT_SOLO_LINE:
+            return cls(HIT, (favorites[0],), heads_rate, solo_rate, level)
+        return cls(UPSET if level in UPSET_LEVELS else VALUE, (), heads_rate, solo_rate, level)
 
     @property
     def judged(self) -> bool:
@@ -65,19 +76,44 @@ class RaceType:
 
     @property
     def aim(self) -> str:
-        """狙い（例 ``的中狙い``）。判定できなければ空。"""
-        return AIMS.get(self.kind or "", "")
+        """狙い（型の名前と同じ。例 ``的中狙い``）。判定できなければ空。"""
+        return self.kind or ""
 
-    def text(self, bought: bool = True, doing: str = "") -> str:
-        """通知の1行。買い目の出るレースは狙い（例 ``型: 混戦 → 期待値狙い（勝つ確率1位 28%・2番手との差 6ポイント・荒れる見込み 55%）``）、
-        出ないレース（``bought`` が偽）は狙いの代わりに見送り（例 ``型: 混戦 → 見送り（…）``）。言うことと買うものを食い違わせないため。
-        ``doing`` を渡すと、狙いの代わりにそれを出す（例 型の買い目は無く大荒れの買い目だけを買うレースの ``大荒れ狙い``）。
-        かっこの中は、型を決めるのに使った数だけ（自信ありは荒れる見込みを使わずに決まるので、出さない）。"""
+    def text(self, bought: bool = True) -> str:
+        """通知の1行。買い目の出るレースは型（例 ``型: 期待値狙い（1・2番人気の3着以内の確率の合計 1.05・3連複は中荒れの見込み）``）、
+        出ないレース（``bought`` が偽）は型のあとに見送り（例 ``型: 的中狙い → 見送り（…）``）。言うことと買うものを食い違わせないため。
+        かっこの中は、型を決めるのに使った数。"""
         if not self.judged:
             return f"型: 判定できない（{self.reason}）"
-        rate = f"・荒れる見込み {self.payout_rate:.0%}" if self.payout_rate is not None and self.kind != CONFIDENT else ""
-        doing = doing or (self.aim if bought else SKIP)
-        return f"型: {self.kind} → {doing}（勝つ確率1位 {self.top_share:.0%}・2番手との差 {self.gap * 100:.0f}ポイント{rate}）"
+        doing = self.kind if bought else f"{self.kind} → {SKIP}"
+        return f"型: {doing}（{self._materials()}）"
+
+    def _materials(self) -> str:
+        """型を決めるのに使った数の言い方。"""
+        level = _level_words(self.level)
+        if self.kind == HIT and len(self.strong) == 1:
+            return (f"1番人気の {self.strong[0]} の3着以内の確率 {self.solo_rate:.0%}（{HIT_SOLO_LINE:.0%} 以上）。"
+                    "人気上位で決まる見込みで、配当が見合わないので買い目は出さない")
+        if self.kind == HIT:
+            return (f"1・2番人気の {'・'.join(str(number) for number in self.strong)} の3着以内の確率の合計 {self.heads_rate:.2f}"
+                    f"（{HIT_TOTAL_LINE:.2f} 以上）。人気上位で決まる見込みで、配当が見合わないので買い目は出さない")
+        heads = (f"1・2番人気の3着以内の確率の合計 {self.heads_rate:.2f}" if self.heads_rate is not None
+                 else "1・2番人気に 消 か 注 の馬がいる")
+        return f"{heads}・{level}"
+
+
+def _level_words(level: str | None) -> str:
+    """3連複の荒れ具合の言い方（例 ``3連複は中荒れの見込み``・``3連複は固い見込み``）。"""
+    if not level:
+        return "3連複の荒れ具合の予測が無い"
+    return f"3連複は{level}見込み" if level == _SOLID else f"3連複は{level}の見込み"
+
+
+def _by_popularity(forecast: dict[str, Any]) -> list[int]:
+    """馬番を人気の順に（同じ人気は馬番の小さい順。人気の無い馬は入らない。消 の馬も入る）。"""
+    found = {int(horse[HORSE_NO]): int(horse[POPULARITY]) for horse in forecast.get("horses") or []
+             if horse.get(HORSE_NO) is not None and isinstance(horse.get(POPULARITY), (int, float)) and not isinstance(horse.get(POPULARITY), bool)}
+    return sorted(found, key=lambda number: (found[number], number))
 
 
 def _missing_reason(forecast: dict[str, Any]) -> str:
