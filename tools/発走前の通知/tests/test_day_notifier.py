@@ -97,6 +97,16 @@ class _Runner:
         return Path(f"{day}.log")
 
 
+class _Views:
+    """見立てのあるレースの rid の集まり（通知の合間の準備が、先に予想するレースを選ぶのに使う）。"""
+
+    def __init__(self, saved: set[str]) -> None:
+        self._saved = saved
+
+    def exists(self, race_id: str) -> bool:
+        return race_id in self._saved
+
+
 class _Message:
     def build(self, rid: str) -> RaceNotice:
         return RaceNotice(f"文 {rid}")
@@ -159,11 +169,11 @@ WIN5_SLOT = Win5Slot(DAY, ("2025041905010110", "2025041908010110", "202504190301
 
 def _notifier(tmp_path: Path, clock: _Clock, races: list[ScheduledRace], calls: list[str], poster: _Poster, *,
               fetch_fail: str = "", run_fail: str = "", run_silent: str = "", run_locked: int = 0,
-              schedule_locked: tuple[int, ...] = (), win5: _Win5 | None = None) -> DayNotifier:
+              schedule_locked: tuple[int, ...] = (), win5: _Win5 | None = None, prepared: _Views | None = None) -> DayNotifier:
     store = ForecastStore(tmp_path)
     return DayNotifier(minutes_before=10, schedule=_Schedule(races, schedule_locked), fetcher=_Fetcher(calls, fetch_fail),
                        runner=_Runner(store, calls, run_fail, run_silent, run_locked), message=_Message(), poster=poster, store=store,
-                       now=lambda: clock.now, sleep=clock.sleep, log=lambda _: None, win5=win5, win5_minutes=25)
+                       now=lambda: clock.now, sleep=clock.sleep, log=lambda _: None, win5=win5, win5_minutes=25, prepared=prepared)
 
 
 def test_朝の準備のあと発走10分前ごとに取り込んで予想して投稿する(tmp_path: Path) -> None:
@@ -183,6 +193,31 @@ def test_最初に通知するレースの取り込みの4分前を過ぎて起�
     assert [call for call in calls if call.startswith("run_day")] == []
     assert calls[:3] == ["sync", f"fetch_day {DAY}", f"fetch_race {RACE1.rid}"]
     assert poster.posts == [f"文 {RACE1.rid}", f"文 {RACE2.rid}"]
+
+
+def test_見立ての無いレースは_通知の合間に先に予想しておく(tmp_path: Path) -> None:
+    clock, calls, poster = _Clock(datetime(2025, 4, 19, 9, 47)), [], _Poster()
+    late = ScheduledRace("2025041905010103", "東京", 3, "", datetime(2025, 4, 19, 11, 0))
+    _notifier(tmp_path, clock, [RACE1, RACE2, late], calls, poster, prepared=_Views({RACE2.rid})).run(DAY)
+    # 9:47 は 1R の取り込み（9:50）まで4分を切っているので、先の予想は始めない。1R の通知のあと、2R の取り込み（10:20）までの間に、
+    # 見立ての無い 3R を先に予想する（2R は見立てがあるので予想しない。1回試したレースはくり返さない）
+    assert calls == ["sync", f"fetch_day {DAY}", f"fetch_race {RACE1.rid}", f"run_race {RACE1.rid}", f"run_race {late.rid}",
+                     f"fetch_race {RACE2.rid}", f"run_race {RACE2.rid}", f"fetch_race {late.rid}", f"run_race {late.rid}"]
+    assert poster.posts == [f"文 {RACE1.rid}", f"文 {RACE2.rid}", f"文 {late.rid}"]
+
+
+def test_裏でWIN5を予想している間は_先の予想を始めない(tmp_path: Path) -> None:
+    clock, calls, poster = _Clock(datetime(2025, 4, 19, 10, 10)), [], _Poster()
+    race = ScheduledRace("2025041905010110", "東京", 10, "", datetime(2025, 4, 19, 10, 35))
+    late = ScheduledRace("2025041905010111", "東京", 11, "", datetime(2025, 4, 19, 11, 30))
+    win5 = _Win5(WIN5_SLOT, calls, clock, done_at=datetime(2025, 4, 19, 10, 30))
+    _notifier(tmp_path, clock, [race, late], calls, poster, win5=win5, prepared=_Views(set())).run(DAY, prepare=False)
+    # WIN5 の予想は 10:10〜10:30。10R の取り込み（10:25）までの 15分は空いているが、WIN5 を予想している間なので先の予想を始めない。
+    # WIN5 を投稿したあとの空き時間に、見立ての無い 11R を先に予想する
+    posted = next(index for index, call in enumerate(calls) if call.startswith("win5 post"))
+    assert calls[:posted] == ["win5 start 10:10", f"fetch_race {race.rid}", f"run_race {race.rid}"]
+    assert calls[posted + 1:] == [f"run_race {late.rid}", f"fetch_race {late.rid}", f"run_race {late.rid}"]
+    assert poster.posts == [f"文 {race.rid}", "文 WIN5", f"文 {late.rid}"]
 
 
 def test_発走が近くて通知しないレースは_全レースの予想の打ち切りの時刻に数えない(tmp_path: Path) -> None:

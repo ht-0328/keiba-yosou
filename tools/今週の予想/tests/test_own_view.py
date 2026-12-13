@@ -37,9 +37,11 @@ class _Thursday:
 def test_見立ては保存して読める(tmp_path: Path) -> None:
     store = OwnViewStore(tmp_path)
     assert store.read(RID) is None
+    assert store.exists(RID) is False
     path = store.write(RID, {3: (0.20, 0.55), 1: (0.10, 0.30)})
     assert path == tmp_path / "2026-12-13" / "見立て" / f"{RID}.json"
     assert store.read(RID) == {1: (0.10, 0.30), 3: (0.20, 0.55)}
+    assert store.exists(RID) is True
 
 
 def test_木曜の時点は予想そのものを見立てにして_保存しない(tmp_path: Path) -> None:

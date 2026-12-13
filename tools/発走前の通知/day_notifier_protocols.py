@@ -45,6 +45,13 @@ class Runner(Protocol):
     def log_path(self, day: str) -> Path: ...
 
 
+class Prepared(Protocol):
+    """朝の準備で作るもの（中央の見立て。``OwnViewStore``）が、そのレースについてもうあるかを答えるもの。
+    通知の合間の準備（``IdlePrepare``）が、先に予想しておくレースを選ぶのに使う。"""
+
+    def exists(self, race_id: str) -> bool: ...
+
+
 class Message(Protocol):
     def build(self, rid: str) -> RaceNotice: ...
 
