@@ -29,6 +29,10 @@ class OwnViewStore:
         saved = json.loads(path.read_text(encoding="utf-8"))
         return {int(number): (float(win), float(top3)) for number, (win, top3) in saved["horses"].items()}
 
+    def exists(self, race_id: str) -> bool:
+        """保存した見立てがあるか（中身は読まない。発走前の通知が、先に作っておくレースを選ぶのに使う）。"""
+        return self._path(race_id).is_file()
+
     def write(self, race_id: str, view: dict[int, tuple[float, float]]) -> Path:
         """見立てを書く（前のものがあれば置き換える）。"""
         path = self._path(race_id)

@@ -9,6 +9,7 @@ from 共通 import db
 from yosou.review import ReviewStore
 
 from 今週の予想.forecast_store import ForecastStore
+from 今週の予想.own_view_store import OwnViewStore
 from 今週の予想.wallet import Wallet
 from 今週の予想.win5_planner import Win5Planner
 from 今週の予想.win5_record_store import Win5RecordStore
@@ -18,7 +19,7 @@ from 発走前の通知.banei_forecast_runner import BaneiForecastRunner
 from 発走前の通知.banei_forecast_store import BaneiForecastStore
 from 発走前の通知.banei_race_message import BaneiRaceMessage
 from 発走前の通知.database_snapshot import DatabaseSnapshot
-from 発走前の通知.day_notifier_protocols import DayResults, Fetcher, Message, Runner, SavedAt, Schedule, Win5
+from 発走前の通知.day_notifier_protocols import DayResults, Fetcher, Message, Prepared, Runner, SavedAt, Schedule, Win5
 from 発走前の通知.figure_cache_copy import FigureCacheCopy
 from 発走前の通知.folders import FACTS_CACHE_FOLDER, WIN5_LOG_NAME, WIN5_PROGRAM
 from 発走前の通知.forecast_runner import ForecastRunner
@@ -53,17 +54,20 @@ class NotifierParts:
     win5: Win5 | None = None
     #: その日の成績（最後のレースのあとと、朝のさかのぼりで投稿する）。
     results: DayResults | None = None
+    #: 朝の準備で作る見立てがあるかを答えるもの（中央だけ。通知の合間に、見立ての残ったレースを先に予想しておくのに使う。地方は None）。
+    prepared: Prepared | None = None
 
     @classmethod
     def jra(cls) -> NotifierParts:
         """中央: 今週の出馬表のレース一覧、jvstore、forecast.py（事実表の写しを使う）、馬場の傾向とレースの型と型ごとの印・買い目の文と表の画像（と全頭の予想根拠）、
-        今週の予想の保存。WIN5 の段（``Win5Job``。元DB の写しで WIN5 の予想を裏で動かす）と、その日の成績（``JraDayResults``。道具「その日の結果」と同じ表）も付ける。"""
+        今週の予想の保存。WIN5 の段（``Win5Job``。元DB の写しで WIN5 の予想を裏で動かす）と、その日の成績（``JraDayResults``。道具「その日の結果」と同じ表）と、
+        見立ての保存（``OwnViewStore``。通知の合間の準備が、見立ての無いレースを選ぶのに使う）も付ける。"""
         store = ForecastStore()
         schedule = RaceSchedule()
         message = RaceMessage(store, schedule=schedule, tendencies=TrackTendencies(default=db.JRA), styles=RaceStyles())
         fetcher = StoreFetcher()
         return cls(schedule=schedule, fetcher=fetcher, runner=ForecastRunner(facts_cache=FACTS_CACHE_FOLDER), message=message, store=store,
-                   win5=cls.win5_job(store, fetcher), results=JraDayResults(store))
+                   win5=cls.win5_job(store, fetcher), results=JraDayResults(store), prepared=OwnViewStore())
 
     @staticmethod
     def win5_job(store: ForecastStore, fetcher: StoreFetcher) -> Win5Job:

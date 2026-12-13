@@ -10,7 +10,8 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 
 from 発走前の通知.day_closing import DayClosing
-from 発走前の通知.day_notifier_protocols import DayResults, Fetcher, Message, Poster, Runner, SavedAt, Schedule, Win5
+from 発走前の通知.day_notifier_protocols import DayResults, Fetcher, Message, Poster, Prepared, Runner, SavedAt, Schedule, Win5
+from 発走前の通知.idle_prepare import IdlePrepare
 from 発走前の通知.notice_delivery import LOCK_RETRY, LOCK_WORDS, WARNING, NoticeDelivery
 from 発走前の通知.posted_results import PostedResults
 from 発走前の通知.race_notice import RaceNotice
@@ -38,6 +39,8 @@ def _stderr(text: str) -> None:
 class DayNotifier:
     """朝の準備は 出馬表の取り込み → その日の速報の取り込み → 全レースの予想（見立てを作って保存し、発走前の予想は読むだけで済ませる）。
     全レースの予想は、最初に通知するレースの取り込みの ``PREPARE_ROOM`` 前で打ち切り、残りのレースは通知のときに予想する。
+    ``prepared`` を渡すと（中央だけ）、打ち切りで見立ての残ったレースを、通知と通知の間の空いた時間に1レースずつ先に予想しておく
+    （``IdlePrepare``。通知のときの予想が、見立てを作る分だけ遅くならないように）。裏で WIN5 を予想している間は始めない。
     そのあと、発走の早い順に、発走の ``minutes_before`` 分前になったら 速報の取り込み → 予想 → 投稿。
     失敗しても止めず、その旨を投稿して次のレースへ進む。元DB が使用中（別の画面や道具がロックを持っている）で失敗したときは、
     発走に間に合う間は待ってやり直し、レースの一覧を読み直せないときは前に読んだ一覧で続ける（``NoticeDelivery``）。
@@ -58,7 +61,8 @@ class DayNotifier:
                  margin: timedelta = DEFAULT_MARGIN, now: Callable[[], datetime] = datetime.now,
                  sleep: Callable[[float], None] = time.sleep, log: Callable[[str], None] = _stderr,
                  win5: Win5 | None = None, win5_minutes: int = DEFAULT_WIN5_MINUTES,
-                 results: DayResults | None = None, posted: PostedResults | None = None) -> None:
+                 results: DayResults | None = None, posted: PostedResults | None = None,
+                 prepared: Prepared | None = None) -> None:
         self._minutes = minutes_before
         self._schedule = schedule
         self._fetcher = fetcher
@@ -75,6 +79,7 @@ class DayNotifier:
         #: 最後に読めたレースの一覧（元DB が使用中で読み直せないときに使う）。
         self._races: list[ScheduledRace] | None = None
         self._win5 = Win5Notifier(win5, self._delivery, minutes=win5_minutes, now=now, sleep=sleep, log=log) if win5 else None
+        self._idle = IdlePrepare(runner, prepared, room=PREPARE_ROOM, now=now, log=log) if prepared is not None else None
         self._closing = (DayClosing(results, fetcher, posted, poster, self._delivery, now=now, sleep=sleep, log=log)
                          if results is not None and posted is not None else None)
 
@@ -99,6 +104,8 @@ class DayNotifier:
                 continue
             if race is None and not self._win5_running():
                 break
+            if self._prepare_ahead(race, done):
+                continue
             if race is None or self._nap_until(race.due_at(self._minutes), race.label):
                 self._nap_while_win5(race)
                 continue
@@ -158,6 +165,13 @@ class DayNotifier:
             self._log("最初に通知するレースまで時間が無いので、全レースの予想は飛ばします（レースごとの通知のときに予想します）")
             return
         self._prepare_step("全レースの予想", lambda: self._runner.run_day(day, until))
+
+    def _prepare_ahead(self, race: ScheduledRace | None, done: set[str]) -> bool:
+        """通知の合間の準備（``prepared`` を渡したときだけ）: 次のレースの取り込みまで時間があり、見立ての無いレースが残っていれば、
+        1レース予想して True（呼ぶ側はレースを選び直す）。次のレースが無いとき・裏で WIN5 を予想している間は始めない。"""
+        if self._idle is None or race is None or self._win5_running():
+            return False
+        return self._idle.step(self._races or [], done, race.due_at(self._minutes))
 
     def _prepare_until(self) -> datetime | None:
         """朝の全レースの予想を打ち切る時刻: 通知するレース（発走まで余裕のあるレース）のうち、いちばん早い取り込みの時刻の ``PREPARE_ROOM`` 前。

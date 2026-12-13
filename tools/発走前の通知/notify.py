@@ -21,7 +21,9 @@
 （係数 reports/地方の推奨買目/係数.json が要る。無ければ tools/地方の推奨買目/fit.py で当てはめる）。朝の全レースの予想は無く、
 馬体重が届く前のレースは前日の時点（オッズだけ）で予想する。
 中央の朝の全レースの予想（見立てを作って保存し、発走前の予想は読むだけで済ませる）は、最初に通知するレースの取り込みの4分前で打ち切る
-（その時刻を過ぎて起動したら始めない）。打ち切ったレースは、そのレースの通知のときに予想する（見立てもそこで作るので、1レース1分ほど延びる）。
+（その時刻を過ぎて起動したら始めない）。打ち切ったレースは、通知と通知の間の空いた時間（次の通知の取り込みまで4分以上あるとき）に、
+発走の早い順に1レースずつ先に予想して見立てを作っておく（裏で WIN5 を予想している間は始めない）。それでも間に合わなかったレースは、
+そのレースの通知のときに予想する（見立てもそこで作るので、1レース1分ほど延びる）。
 通知は起動したらプロセスの優先度を「通常」に上げる（タスクスケジューラのタスクは「通常以下」で始まり、ほかのアプリやバッテリーの節電で予想が後回しにされて発走に間に合わないことがあったため。あとから始める予想と取り込みのプロセスも「通常」で動く）。
 取り込みと予想に 1〜2分かかるので、通知は発走の 8〜9分前に届く。
 中央は、WIN5 のある日（元DB に速報の WIN5 0B51 がある日。無ければ朝に1回だけ jvstore rt で取り込んで探す）に、1レース目の発走の 25分前
@@ -95,7 +97,8 @@ def main() -> int:
     posted = PostedResults(POSTED_RESULTS_FOLDER, LOCAL_LOG_NAME if args.local else CENTRAL_LOG_NAME, keep=not args.dry_run)
     notifier = DayNotifier(minutes_before=args.minutes or settings.minutes_before, schedule=parts.schedule, fetcher=parts.fetcher,
                            runner=parts.runner, message=parts.message, poster=poster, store=parts.store, sync=not args.no_sync,
-                           win5=win5, win5_minutes=settings.win5_minutes_before, results=results, posted=posted)
+                           win5=win5, win5_minutes=settings.win5_minutes_before, results=results, posted=posted,
+                           prepared=parts.prepared)
     if args.win5:
         return _notify_win5(notifier, win5, day)
     if args.rid:
