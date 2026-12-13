@@ -125,35 +125,34 @@ def _jra_card(bet: str = "", bet_yen: int = 0, bet_reason: str = "") -> JraRaceC
          PLACE_VALUE: float("nan"), WIN_VALUE: None},
     ])], ignore_index=True)
     return JraRaceCard(heading="京都 11R", name="みやこＳ", post="15:35 発走", timing="当日の時点", race_day=True,
-                       type_text="型: 混戦 → 期待値狙い（勝つ確率1位 28%・2番手との差 4ポイント・荒れる見込み 55%）", table=table,
+                       type_text="型: 期待値狙い（1・2番人気の3着以内の確率の合計 0.57・3連複は中荒れの見込み）", table=table,
                        frames={6: 5, 8: 6}, bet=bet, bet_yen=bet_yen, bet_reason=bet_reason, type_badge="期待値狙い")
 
 
 def test_中央は消の札と_値の無い馬も描き_型ごとの買い目の行と合計のぶんの高さ() -> None:
-    card = _jra_card("単勝 6 100円 ／ 馬単 1着流し 6 → 3・8・10 各 100円（4点 400円。◎ の期待値 1.31）", 400)
-    assert (card.footer.label, card.footer.total, card.badge) == ("買い目", "合計 400円", "期待値狙い")
-    assert card.bet_line == "買い目（合計 400円）: 単勝 6 100円 ／ 馬単 1着流し 6 → 3・8・10 各 100円（4点 400円。◎ の期待値 1.31）"
+    card = _jra_card("単勝 6 1,000円 ／ 複勝 6 1,000円 ／ 馬単 1着流し 6 → 3・10 各 500円（4点 3,000円。◎ の期待値 1.31）", 3000)
+    assert (card.footer.label, card.footer.total, card.badge) == ("買い目", "合計 3,000円", "期待値狙い")
+    assert card.bet_line == "買い目（合計 3,000円）: 単勝 6 1,000円 ／ 複勝 6 1,000円 ／ 馬単 1着流し 6 → 3・10 各 500円（4点 3,000円。◎ の期待値 1.31）"
     image = RaceImage().draw(card)
     assert image.size == (style.WIDTH, _height(1 + 1) + style.ROW_H * 2)
 
 
 def test_中央で買わないときは_なし_と理由() -> None:
-    card = _jra_card(bet_reason="◎ の期待値 1.10。1.20 以上で買う")
-    assert card.bet_line == "買い目: なし（◎ の期待値 1.10。1.20 以上で買う）"
+    card = _jra_card(bet_reason="◎ 6 の期待値 1.10。1.20 以上で ◎ の買い目を買う")
+    assert card.bet_line == "買い目: なし（◎ 6 の期待値 1.10。1.20 以上で ◎ の買い目を買う）"
     assert RaceImage().draw(card).height == _height(2) + style.ROW_H * 2
 
 
-def test_中央の買い目の欄は_型の買い目の行と合計で_注と注意は小さく添える() -> None:
-    plain = _jra_card("馬単 6→8 100円（◎ の期待値 1.12）", 100)
-    assert plain.footer.lines == ("馬単 6→8 100円（◎ の期待値 1.12）",) and plain.footer.total == "合計 100円" and plain.footer.notes == ()
-    # 組ごとに選ぶ買い目の注と、危険な人気馬の注意は、買い目の行にせず小さく添える（合計は変わらない）
-    noted = replace(plain, bet_note="※ 高配当のワイド・3連複は、組ごとの確率とオッズで選ぶ買い目なので、印の無い 1・3 も入る",
-                    caution="注意: ○ 8 は、人気馬の予想では危険な人気馬（型の印を優先して、消 にしていない）")
-    assert noted.footer.lines == plain.footer.lines and noted.footer.total == "合計 100円"
-    assert noted.footer.notes == ("※ 高配当のワイド・3連複は、組ごとの確率とオッズで選ぶ買い目なので、印の無い 1・3 も入る",
-                                  "注意: ○ 8 は、人気馬の予想では危険な人気馬（型の印を優先して、消 にしていない）")
+def test_中央の買い目の欄は_型の買い目の行と合計で_買い目に添える1行は小さく添える() -> None:
+    plain = _jra_card("単勝 6 300円 ／ 複勝 6 500円（2点 800円。☆ の期待値 1.12）", 800)
+    assert plain.footer.lines == ("単勝 6 300円 ／ 複勝 6 500円（2点 800円。☆ の期待値 1.12）",) and plain.footer.total == "合計 800円"
+    assert plain.footer.notes == ()
+    # 見送った買い目と理由などの1行は、買い目の行にせず小さく添える（合計は変わらない）
+    noted = replace(plain, bet_note="※ ◎ の買い目は見送り（逃げ・先行が少なく、差し・追込の ◎ が届きにくい）")
+    assert noted.footer.lines == plain.footer.lines and noted.footer.total == "合計 800円"
+    assert noted.footer.notes == ("※ ◎ の買い目は見送り（逃げ・先行が少なく、差し・追込の ◎ が届きにくい）",)
     assert RaceImage().draw(noted).height > RaceImage().draw(plain).height
-    # 買わないレースは「なし」と理由。注意があれば理由のあとに添える
-    none = replace(_jra_card(bet_reason="型を判定できない"), caution="注意: ◎ 6 は、人気馬の予想では危険な人気馬（型の印を優先して、消 にしていない）")
+    # 買わないレースは「なし」と理由だけ
+    none = _jra_card(bet_reason="型を判定できない")
     assert none.footer.none and none.footer.total == ""
-    assert none.footer.notes == ("型を判定できない", "注意: ◎ 6 は、人気馬の予想では危険な人気馬（型の印を優先して、消 にしていない）")
+    assert none.footer.notes == ("型を判定できない",)

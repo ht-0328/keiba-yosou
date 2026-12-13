@@ -14,7 +14,7 @@ PLACE_ODDS = {1: 1.2, 2: 1.4, 3: 1.8, 4: 2.2, 5: 2.8, 6: 3.5, 7: 6.0, 8: 9.0}
 #: 予想の3着以内の確率: 3番・4番（人気馬）と 7番・8番（6番人気以下）を、複勝オッズより来ると見る。6番は少し下に見る。
 TOP3 = {1: 0.29, 2: 0.28, 3: 0.55, 4: 0.45, 5: 0.25, 6: 0.24, 7: 0.23, 8: 0.22}
 #: ◎6 ○5 ▲4 △1 △7・注3 8・消2。
-MARKS = RaceMarks(6, (5, 4, 1, 7), None, (2,), False, {}, "", (3, 8))
+MARKS = RaceMarks(6, (5, 4, 1, 7), None, (2,), False, {}, (3, 8))
 
 
 def _forecast(upset: str | None = "超荒れ", top3: dict[int, float] | None = None, place_odds: dict[int, float] | None = None) -> dict[str, Any]:

@@ -20,7 +20,7 @@ LATER = "型と買い目: 当日の予想で、発走10分前のオッズで決�
 
 class RaceDescriber:
     """1レースの予想の結果（``RaceForecaster.forecast`` の辞書。保存した JSON と同じ形）を、発走前の通知と同じ判定（``TypedForecast``）で、
-    型の行・印（馬ごとに人気・単勝オッズ・見立ての順位・期待値と、◎・☆・消 の理由）・注意・買い目・◎ の近走にした Markdown にする。
+    型の行・印（馬ごとに人気・単勝オッズ・見立ての順位・期待値と、◎・☆・注・消 の理由）・買い目・見送った買い目の知らせ・◎ の近走にした Markdown にする。
     次のレースの予想（スキル）と、開催日ごとのまとめ（``DaySummary``）が同じ文を使う。
 
     型を判定できない予想（木曜・前日）は、見立て（オッズを見ない予想）の印を出し、型と買い目は「当日の予想で決める」と書く。
@@ -38,10 +38,8 @@ class RaceDescriber:
         lines = [f"### {forecast['title']}", f"時点: {forecast['timing']}（{forecast['timing_reason']}）。",
                  typed.type_line() if typed.race_type.judged else LATER,
                  *self._mark_lines(forecast, marks, typed.reasons if typed.marks else _old_reasons(forecast))]
-        if typed.caution:
-            lines.append(typed.caution)
         if typed.race_type.judged:
-            lines.append(typed.bets.line())
+            lines += [typed.bets.line(), *([typed.bet_note()] if typed.bet_note() else [])]
         top = next((horse for horse in forecast["horses"] if _number_of(horse) is not None and marks.get(_number_of(horse)) == TOP_MARK), None)
         story = (top or {}).get("story") or {}
         if story.get("lines"):

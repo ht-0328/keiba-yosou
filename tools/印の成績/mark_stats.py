@@ -1,7 +1,7 @@
 """印の成績: 7つの区切りの予測（学習に使っていない期間）に、今週の予想と同じ決め方で印（◎○▲△☆注消と無印）と ◎ の単勝の期待値の帯（1.00 以上・未満）を付け、印ごとの成績を数える。
 
     uv run python tools/印の成績/mark_stats.py                                          # 今の本番と同じ作り（前日）で数える
-    uv run python tools/印の成績/mark_stats.py --form h2h_pool_ability/h2h-race_day --win h2h_pool_ability/win-race_day --timing 当日   # 当日の予測
+    uv run python tools/印の成績/mark_stats.py --form h2h_pool_ability/h2h-race_day --win h2h_pool_ability/win-race_day --timing 当日 --danger favorites_race_day/race_day   # 当日の予測（危険な人気馬も当日のモデルの作り）
     uv run python tools/印の成績/mark_stats.py --form h2h_ability/h2h-thursday --win pace_thursday/win-thursday --timing 木曜   # 木曜の予測（オッズを使わない決め方）
     uv run python tools/印の成績/mark_stats.py --form form_experiments/new --no-danger  # 危険な人気馬の判定を使わない
     uv run python tools/印の成績/mark_stats.py --no-win                                 # 1着の予想を使わない（◎ は3着以内の確率の1位。前の決め方）

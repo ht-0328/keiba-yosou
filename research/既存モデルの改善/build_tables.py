@@ -2,6 +2,7 @@
 
     uv run python research/既存モデルの改善/build_tables.py                            # 4つ全部
     uv run python research/既存モデルの改善/build_tables.py --only form_aptitude_top3  # 1つだけ
+    uv run python research/既存モデルの改善/build_tables.py --only favorites_race_day  # 人気馬の予想の、当日のモデルの材料の表（既定では作らない）
 
 出るもの: reports/既存モデルの改善/tables/<予想の名前>/（ids・features・targets・evaluation・baseline の pickle と meta.json）。
 学習データを作るのは、予想のパッケージの dataset_builder そのもの（特徴量の作り方はこの研究に持たない）。
@@ -19,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from 共通 import cli, db  # noqa: E402
 from 共通.render import Table  # noqa: E402
 
-from 既存モデルの改善.analysis.tables import MODEL_TABLES, TABLE_PERIOD, ModelTableSpec, TableStore  # noqa: E402
+from 既存モデルの改善.analysis.tables import MODEL_TABLES, RACE_DAY_TABLES, TABLE_PERIOD, ModelTableSpec, TableStore  # noqa: E402
 
 #: リポジトリ直下（research/既存モデルの改善/ から2つ上）。
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -27,7 +28,8 @@ _DEFAULT_OUT = _REPO_ROOT / "reports" / "既存モデルの改善" / "tables"
 
 
 def main(args) -> None:
-    specs = [spec for spec in MODEL_TABLES if not args.only or spec.name in args.only]
+    # 当日のモデルの材料の表は、名前で指定したときだけ作る（スピード指数を使うので時間がかかる）
+    specs = [spec for spec in (*MODEL_TABLES, *RACE_DAY_TABLES) if (spec.name in args.only if args.only else spec in MODEL_TABLES)]
     store = TableStore(args.tables)
     rows = [_build(spec, store, args) for spec in specs]
     cli.emit(Table(["予想", "行数", "特徴量の数", "秒", "フォルダ"], rows, title="学習データ（全期間）"), args)

@@ -17,6 +17,11 @@ from その日の結果.day_payouts import DayPayouts
 
 #: 買う計画の複勝の券種。
 _PLACE = "複勝"
+#: 消 の印と、印の無い馬の字。
+_DANGER_MARK = "消"
+_NO_MARK = "－"
+#: 着順を持つ頭数（1〜3着）。
+_PLACES = 3
 
 
 @dataclass(frozen=True)
@@ -40,7 +45,9 @@ class RaceResult:
     - ``race_type``・``typed``・``typed_of``・``typed_upset``・``typed_huge``・``typed_marks_line``・``typed_top_finish``: レースの型（``RaceType``）と、
       型ごとの買い目（``TypeBets``。発走前の通知に出す買い目）の精算（全部と、券種ごとと、大荒れの買い目だけと、超荒れの買い目だけ）と、
       型ごとの印（``TypeMarks``）の1行と ◎ の着順。
-    - ``top3``: 1〜3着の馬番と、その馬の印（例 ``1着 11◎・2着 3△・3着 12▲``）。
+    - ``typed_top3``・``typed_marks_missed``・``typed_danger_counts``: 1〜3着の馬番と型ごとの印、買って外れたのに1〜3着が全部印の馬だったか、
+      消 の頭数とそのうち3着以内に来た頭数（消 が効いているかを見続けるため）。
+    - ``top3``: 1〜3着の馬番と、その馬の前からの印（例 ``1着 11◎・2着 3△・3着 12▲``）。
     - ``plan``: 実際に買う買い目（買う計画の複勝・単勝・馬単・組の券種）の精算。
     - ``marks``: 全レースの印の買い目（AI だけの予想。「買う」のレースだけ数える）の精算。
     - ``logic``: AI＋ロジック予想（展開・クラスのロジックで見送ったレースは買わない）の精算。
@@ -59,7 +66,7 @@ class RaceResult:
         self._payouts = payouts
         self._styles = styles
         self._rid = str(forecast["rid"])
-        self._typed = TypedForecast.of(forecast)
+        self._typed = TypedForecast.of(forecast, styles)
 
     @property
     def finished(self) -> bool:
@@ -80,7 +87,7 @@ class RaceResult:
         return next((f"{finish}着" for finish, number in self._finishes if number == top), "着外")
 
     def race_type(self) -> str:
-        """レースの型の名前（自信あり・荒れる・混戦。判定できないレースは空）。"""
+        """レースの型の名前（的中狙い・高配当狙い・期待値狙い。判定できないレースは空）。"""
         return self._typed.race_type.kind or ""
 
     def typed(self) -> Settled:
@@ -92,7 +99,7 @@ class RaceResult:
         return self._settle([stake for stake in self._typed.bets.stakes() if stake[0] == ticket_type])
 
     def typed_upset(self) -> Settled:
-        """型ごとの買い目のうち、大荒れの買い目（3連複が大荒れの見込みのレースの馬連か3連複）の精算。買わないレースは投資 0。"""
+        """型ごとの買い目のうち、大荒れの買い目（3連複が大荒れの見込みのレースの3連複）の精算。買わないレースは投資 0。"""
         return self._settle(self._typed.bets.upset_stakes())
 
     def typed_huge(self) -> Settled:
@@ -111,6 +118,26 @@ class RaceResult:
         if top is None:
             return ""
         return next((f"{finish}着" for finish, number in self._finishes if number == top), "着外")
+
+    def typed_top3(self) -> str:
+        """1〜3着の馬番と、型ごとの印（例 ``1着 11◎・2着 3注・3着 12－``。印の無い馬は ``－``）。型を判定できないレースは前からの印（``top3``）。"""
+        marks = self._typed.marks
+        if not marks:
+            return self.top3()
+        return "・".join(f"{finish}着 {number}{marks.get(number, _NO_MARK)}" for finish, number in self._finishes)
+
+    def typed_marks_missed(self) -> bool:
+        """型ごとの買い目を買って1点も当たらず、1〜3着が全部印の馬（消 を除く）だったか（印は当たったのに買い目で取れなかったレース）。"""
+        settled = self.typed()
+        placed = [number for _, number in self._finishes]
+        marked = {number for number, mark in self._typed.marks.items() if mark != _DANGER_MARK}
+        return bool(settled.stake) and not settled.back and len(placed) >= _PLACES and all(number in marked for number in placed)
+
+    def typed_danger_counts(self) -> tuple[int, int]:
+        """型ごとの印の 消 の頭数と、そのうち3着以内に来た頭数。"""
+        dangers = [number for number, mark in self._typed.marks.items() if mark == _DANGER_MARK]
+        placed = {number for _, number in self._finishes}
+        return len(dangers), sum(1 for number in dangers if number in placed)
 
     def plan(self) -> Settled:
         plan = self._forecast.get("plan") or {}

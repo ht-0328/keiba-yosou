@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from 今週の予想.big_upset_pick import BIG_UPSET_AIM
-from 今週の予想.huge_upset_pick import HUGE_UPSET_AIM
+from 今週の予想.danger_first import DangerFirst
 from 今週の予想.race_type import SKIP, RaceType
 from 今週の予想.type_bets import TypeBets
 from 今週の予想.type_marks import TypeMarks
@@ -19,10 +19,11 @@ _TOP_MARK = "◎"
 class TypedForecast:
     """発走前の通知（``RaceMessage``）とその日の結果（``RaceResult``）が、同じ判定を使うための入口。
 
-    通知が言うこと（型の狙い・印）と、やること（買い目）を食い違わせないために、ここで1つにまとめる。印は予想（見立て。オッズを見ない予想）で付け、
-    ◎ だけは買う馬にする（``TypeMarks``）。買い目は、その印からだけ組む（``TypeBets``）。
-    ``marks`` は 馬番 → 印（◎○▲△△☆消。型を判定できないレースは空で、前からの印をそのまま使う）。``top_reason`` は ◎ にした理由、
-    ``reasons`` は 馬番 → その印を付けた理由（◎・☆・消 の馬だけ）。``caution`` は、消 の決まりに当たる馬に ◎ か ○ を付けたときの1行（無ければ空）。
+    流れは、消 を決める（``DangerFirst``。AI が消した馬を独自ロジックで確かめる）→ 残りの馬で確率を出し直して型を決める（``RaceType``）→
+    印を付ける（``TypeMarks``）→ 印から買い目を組む（``TypeBets``）→ 展開・クラスのロジックで見送る（``TypeSkip``）。
+    先に 消 にした馬は、印にも買い目にも入らない。
+    ``marks`` は 馬番 → 印（◎○▲△△☆注消。印を付けられないレースは空で、前からの印をそのまま使う）。``top_reason`` は ◎ にした理由、
+    ``reasons`` は 馬番 → その印を付けた理由（◎・☆・注・消 の馬だけ）。
     """
 
     race_type: RaceType
@@ -30,43 +31,42 @@ class TypedForecast:
     top_reason: str
     bets: TypeBets
     reasons: dict[int, str] = field(default_factory=dict)
-    caution: str = ""
 
     @classmethod
-    def of(cls, forecast: dict[str, Any]) -> TypedForecast:
-        race_type = RaceType.of(forecast)
-        marks = TypeMarks().of(forecast, race_type)
-        bets = TypeBets.of(forecast, race_type, marks)
-        return cls(race_type, marks.as_dict(), marks.top_reason, bets, marks.reasons, marks.caution)
+    def of(cls, forecast: dict[str, Any], styles: Mapping[int, str] | None = None) -> TypedForecast:
+        """``styles`` は 馬番 → 推定脚質。予想の JSON に推定脚質が残っていない予想（前の版）で、展開の見送りを判定するときだけ使う。"""
+        danger = DangerFirst.of(forecast)
+        race_type = RaceType.of(forecast, danger)
+        marks = TypeMarks().of(forecast, race_type, danger, styles)
+        bets = TypeBets.of(forecast, race_type, marks, styles)
+        return cls(race_type, marks.as_dict(), marks.top_reason, bets, marks.reasons)
 
     @property
     def top(self) -> int | None:
-        """◎ の馬番（型を判定できなければ None）。"""
+        """◎ の馬番（印が無ければ None）。"""
         return next((number for number, mark in self.marks.items() if mark == _TOP_MARK), None)
 
     @property
     def aim(self) -> str:
-        """このレースで実際にやること: 買い目の出るレースは型の狙い（例 ``的中狙い``）、出ないレースは ``見送り``。型を判定できなければ空。
-        大荒れの買い目（``TypeBets`` の ``upset_tickets``）を買うレースは ``大荒れ狙い``（型の買い目もあれば ``期待値狙い・大荒れ狙い``）、
-        超荒れの買い目（``huge_tickets``）を買うレースは ``超荒れ狙い``。"""
+        """このレースで実際にやること: 買い目の出るレースは型（例 ``期待値狙い``）、出ないレースは ``見送り``。型を判定できなければ空。"""
         if not self.race_type.judged:
             return ""
-        if not self.bets.tickets:
-            return SKIP
-        aims = [self.race_type.aim] if self.bets.type_bought else []
-        return "・".join([*aims, *([BIG_UPSET_AIM] if self.bets.upset_tickets else []), *([HUGE_UPSET_AIM] if self.bets.huge_tickets else [])])
+        return self.race_type.aim if self.bets.tickets else SKIP
 
     def type_line(self) -> str:
-        """通知の型の1行。買い目の出ないレースは、狙いの代わりに見送りと出す。大荒れ・超荒れの買い目を買うレースは、そのことも狙いに出す。"""
-        return self.race_type.text(bool(self.bets.tickets), self.aim if self.bets.tickets else "")
+        """通知の型の1行。買い目の出ないレースは、型のあとに見送りと出す。"""
+        return self.race_type.text(bool(self.bets.tickets))
 
     def bet_note(self) -> str:
-        """買い目に、印の無い馬が入っているレースの1行。買い目は印からだけ組むので、ふつうは空（入っていたら隠さずに知らせる）。
+        """買い目に添える1行: 見送りのロジックで買わなかった買い目と理由・大荒れ（超荒れ）の見込みなのにその買い目を買わない理由と、
+        買い目に印の無い馬が入っているレースの知らせ（無ければ空）。
+        買い目は印からだけ組むので、印の無い馬はふつう入らない（入っていたら隠さずに知らせる）。
         超荒れの買い目は、穴の馬と全頭を使う決まりなので数えない（``TypeBets.mark_tickets``）。"""
         unmarked = sorted(_horses(self.bets.mark_tickets) - set(self.marks))
-        if not unmarked:
-            return ""
-        return f"※ 買い目に、印の無い {'・'.join(str(number) for number in unmarked)} が入っている"
+        notes = [f"※ {self.bets.skipped}"] if self.bets.skipped else []
+        if unmarked:
+            notes.append(f"※ 買い目に、印の無い {'・'.join(str(number) for number in unmarked)} が入っている")
+        return " ".join(notes)
 
     def stakes(self) -> list[tuple[str, str, int]]:
         """通知に出した買い目の、精算に使う並び。"""

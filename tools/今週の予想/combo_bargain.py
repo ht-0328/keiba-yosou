@@ -18,31 +18,34 @@ class ComboBargain:
     - オッズから見た勝つ確率: 単勝オッズから見た勝率（``market_win``）を、合計 1 にそろえたもの。
     - 組の確率: 勝つ確率から順に引いていく近似（1着の確率 × 残りの中での2着の確率 × …）を、着順の並び全部で足したもの。
     馬連・3連複の組のオッズは、発走10分前のものが過去に残っていない。そのため単勝オッズだけで作れるこの形で組を選び、過去の確かめも同じ形で行った。
-    ``model``・``market`` は 馬番 → 勝つ確率（合計 1）。
+    ``model``・``market`` は 馬番 → 勝つ確率（合計 1）。``runners`` は単勝オッズのある馬の数（消 の馬も数える）。
 
     例: 予想の組の確率が 2%、オッズから見た組の確率が 1% なら、割安さは 2.0。
     """
 
     model: dict[int, float]
     market: dict[int, float]
+    runners: int = 0
 
     @classmethod
-    def of(cls, forecast: dict[str, Any]) -> ComboBargain | None:
-        """単勝オッズのある馬の全部に、見立てと直した1着の確率がそろっていなければ None（割安さを出せない）。"""
-        market = _shares(_values(forecast, MARKET_WIN))
+    def of(cls, forecast: dict[str, Any], excluded: tuple[int, ...] = ()) -> ComboBargain | None:
+        """単勝オッズのある馬の全部に、見立てと直した1着の確率がそろっていなければ None（割安さを出せない）。
+        ``excluded``（消 の馬）を渡すと、その馬を除いた残りの馬で、どの確率も合計 1 にそろえる（消 の馬のぶんを残りに配る）。"""
+        priced = _values(forecast, MARKET_WIN)
         own, corrected = _values(forecast, OWN_WIN_PROBABILITY), corrected_win(forecast)
-        if not market or not set(market) <= set(own) or not set(market) <= set(corrected):
+        if not priced or not set(priced) <= set(own) or not set(priced) <= set(corrected):
             return None
+        market = _shares({number: value for number, value in priced.items() if number not in excluded})
         own_shares = _shares({number: own[number] for number in market})
         corrected_shares = _shares({number: corrected[number] for number in market})
-        if not own_shares or not corrected_shares:
+        if not market or not own_shares or not corrected_shares:
             return None
-        return cls(_shares({number: (own_shares[number] + corrected_shares[number]) / 2 for number in market}), market)
+        return cls(_shares({number: (own_shares[number] + corrected_shares[number]) / 2 for number in market}), market, len(priced))
 
     @property
     def field(self) -> int:
-        """割安さを出した頭数（単勝オッズのある馬の数）。"""
-        return len(self.market)
+        """単勝オッズのある馬の数（消 の馬も数える）。"""
+        return self.runners or len(self.market)
 
     def ratio(self, combo: tuple[int, ...]) -> float:
         """組の割安さ（予想の組の確率 ÷ オッズから見た組の確率）。オッズから見た確率が 0 の組は 0。"""

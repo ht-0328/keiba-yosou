@@ -13,11 +13,11 @@ MATE_MARKS: tuple[str, ...] = ("○", "▲", "△", "△")
 @dataclass(frozen=True)
 class RaceMarks:
     """``top`` = ◎、``mates`` = ○▲△△ の馬（良い順）、``star`` = ☆ の買い方をする大穴（◎ と同じ馬のこともあり、そのときの印は ◎）、
-    ``dangers`` = 消 の馬、``notes`` = 注 の馬（ひもの候補。型の買い目には入れず、3連複が大荒れの見込みのレースだけ大荒れの買い目の相手に入る。
-    超荒れの見込みのレースは、超荒れの買い目の3連複の3頭目（消を除いた全頭）に入る）。
-    ``buys_top`` は ◎ の単勝を買うか（混戦・荒れるで、期待値1位の馬の期待値が線以上のレース）。
-    ``reasons`` は 馬番 → その印を付けた理由（◎・☆・注・消 の馬だけ）。``caution`` は、消 の決まりに当たる馬に ◎ か ○ を付けたときの1行（無ければ空）。
-    型を判定できないレースは ``top`` が None で、印は空。
+    ``dangers`` = 消 の馬（印にも買い目にも入れない）、``notes`` = 注 の馬（ひも。AI かロジックが疑ったが消さなかった馬と、見立ての順で
+    ○▲△△ の次の馬。◎ の3連単の3着と、大荒れの買い目の相手に入る。超荒れの見込みのレースは、超荒れの買い目の3連複の3頭目に入る）。
+    ``buys_top`` は ◎ の買い目（単勝・複勝・馬単・3連単）を買うか（期待値狙い・高配当狙いで、◎ の期待値が線以上のレース）。
+    ``reasons`` は 馬番 → その印を付けた理由（◎・☆・注・消 の馬だけ）。
+    型を判定できず見立ても無いレースは ``top`` が None で、印は空。
     """
 
     top: int | None = None
@@ -26,11 +26,10 @@ class RaceMarks:
     dangers: tuple[int, ...] = ()
     buys_top: bool = False
     reasons: dict[int, str] = field(default_factory=dict)
-    caution: str = ""
     notes: tuple[int, ...] = ()
 
     def as_dict(self) -> dict[int, str]:
-        """馬番 → 印（◎○▲△△☆注消 の順）。型を判定できなければ空。"""
+        """馬番 → 印（◎○▲△△☆注消 の順）。印が無ければ空。"""
         if self.top is None:
             return {}
         marks = {self.top: TOP_MARK, **dict(zip(self.mates, MATE_MARKS))}
@@ -40,5 +39,5 @@ class RaceMarks:
 
     @property
     def top_reason(self) -> str:
-        """◎ にした理由（型を判定できなければ空）。"""
+        """◎ にした理由（印が無ければ空）。"""
         return self.reasons.get(self.top, "") if self.top is not None else ""

@@ -32,7 +32,7 @@
 
 | 場所 | 中身 |
 |---|---|
-| `build_tables.py` | 入口①: 4つの予想の学習データを、予想のパッケージの `dataset_builder` で全期間（2017年〜）ぶん作って保存する（重賞の作り直したあとの表は入口⑨で作る。直す前の重賞の表は保存したものを読むだけ） |
+| `build_tables.py` | 入口①: 4つの予想の学習データを、予想のパッケージの `dataset_builder` で全期間（2017年〜）ぶん作って保存する（重賞の作り直したあとの表は入口⑨で作る。直す前の重賞の表は保存したものを読むだけ）。人気馬の予想の当日のモデルの材料の表（`favorites_race_day`）は、`--only` で名前を書いたときだけ作る |
 | `walk_forward.py` | 入口②: 区切りごとに学習し、検証とテストの予測を残す（作り方ごと） |
 | `upset_calc.py` | 入口③: 荒れ具合を、馬ごとの着順の確率と券種ごとの確定オッズから計算で出す |
 | `compare.py` | 入口④: 現行・オッズだけ・変更版を比べる表を出す（`--only form_experiments` で、材料の実験を変更版と比べた採否の表。重賞は既定・傾向を外す・オッズだけ） |
@@ -89,6 +89,8 @@ uv run python tools/印の成績/mark_stats.py --form form_aptitude_top3/improve
 uv run python research/既存モデルの改善/walk_forward.py --model longshots_in_top3         # ② 穴馬
 uv run python research/既存モデルの改善/walk_forward.py --model longshots_in_top3 --variants improved --timing 木曜  # ② 時点を替える（既定は当日。予測は improved-thursday.pkl）
 uv run python research/既存モデルの改善/walk_forward.py --model favorites_out_of_top3     # ② 人気馬
+uv run python research/既存モデルの改善/build_tables.py --only favorites_race_day         # ① 人気馬の当日のモデルの材料の表（馬の力の材料を足すので長い。元DB を開く）
+uv run python research/既存モデルの改善/walk_forward.py --model favorites_race_day        # ② 人気馬（今の本番の当日のモデルの作り。予測は favorites_race_day/race_day.pkl）
 uv run python research/既存モデルの改善/walk_forward.py --model upset_level               # ② 荒れ具合（現行の作り方）
 uv run python research/既存モデルの改善/upset_calc.py                                     # ③ 荒れ具合（計算）
 uv run python research/既存モデルの改善/compare.py                                        # ④ 比べ方の表

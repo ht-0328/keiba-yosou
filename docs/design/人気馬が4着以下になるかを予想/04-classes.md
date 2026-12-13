@@ -27,7 +27,7 @@
 | `ml_model/`（機械学習のモデル） | 共通 | `LightGbmModel`・`CatBoostModel`・エンコーダー・`EnsembleModel`。基準を使って学んだかを覚えておく `BaselineCheck` も共通 |
 | `setting/`（設定ファイルを読む） | 共通 | 設定ファイルを読む5クラス。初期値のファイルだけは予想ごとに持つ（[14-hyperparameter-settings.md](14-hyperparameter-settings.md)） |
 | `evaluation/`（当たり具合を測る） | 共通 | 評価指標を計算するクラス。指標は [穴馬の 16](../穴馬が3着以内に入るかを予想/16-evaluation.md#2-評価指標) で決めた（どの予想でも同じ） |
-| `workflow/`（流れを進める） | 学習は共通、予測は予想ごと | `TrainingWorkflow` は、学習する時点の並びとハイパーパラメータの初期値のファイルを受け取るだけなので共通。学習データを区分（この予想では人気帯）に分けて区分ごとに学習・予測する `ModelSegments`・`SegmentedTraining`・`SegmentedPrediction` も共通（2026-09-24）。`PredictionWorkflow` は人気の扱いが違うので予想ごと |
+| `workflow/`（流れを進める） | 学習は共通、予測は予想ごと | `TrainingWorkflow` は、学習する時点の並びとハイパーパラメータの初期値のファイルを受け取るだけなので共通。学習データを区分（この予想では人気帯）に分けて区分ごとに学習・予測する `ModelSegments`・`SegmentedTraining`・`SegmentedPrediction` も共通（2026-09-24）。`PredictionWorkflow` は人気の扱いが違うので予想ごと。時点ごとに別の学習データで学ぶ `TimedTraining` も、この予想のもの |
 | `command/` | 予想ごと | 使うクラスの組み立てと、時点の数と、コマンドの引数が違う |
 
 **共通のクラスが、予想ごとの違いを知らずに済むようにする。** そのために、`shared` にはインターフェース（`Protocol`）を置き、予想ごとのクラスがそれを守る。
@@ -72,11 +72,11 @@ src/yosou/shared/                   両方の予想から使う部品
 src/yosou/favorites_out_of_top3/    人気馬が4着以下になるかを予想する
 ├── __main__.py                     コマンドの入口（command/ を呼ぶだけ）
 ├── command/                        コマンド（train・predict）の引数と、学習のあとに危険の線を決める段（DangerThresholdStep）
-├── workflow/                       予測の流れ（ほかを順に呼ぶだけ）と、予測を出す時点と、人気帯での分け方（SEGMENTS）
+├── workflow/                       予測の流れ（ほかを順に呼ぶだけ）と、時点ごとの学習（TimedTraining）と、予測を出す時点と、人気帯での分け方（SEGMENTS）
 ├── dataset/                        人気馬の行を選ぶ・人気帯・目的変数を付ける・基準を作る（人気を決める部品は 2026-09-23 に shared へ）
 ├── danger/                         危険度の線を決める・危険を判定する（2026-09-24）
 ├── repository/                     危険度の線のファイルを読み書きする（2026-09-24。元DB を読む SQL は持たない）
-├── feature/                        この予想の特徴量の一覧（まとまり J・K・L を作る部品は shared にある）
+├── feature/                        この予想の特徴量の一覧（前日のモデルの CATALOG と当日のモデルの RACE_DAY_CATALOG。まとまりを作る部品は shared にある）
 ├── setting/                        ハイパーパラメータの初期値のファイル
 └── tests/                          テスト。合成DB だけを使う（keiba-yosou の決まり）
 ```
@@ -113,15 +113,30 @@ src/yosou/favorites_out_of_top3/    人気馬が4着以下になるかを予想�
 |---|---|---|---|
 | `PopularityHistoryFeatures`（共通） | まとまり J の4個を作る（[09-features.md](09-features.md#j-人気と人気の履歴4個)）。`FeatureGroup` を守る | `build(記録)` | `PopularityRunSummary`、共通の `AsOfLookup` |
 | `PopularityRunSummary`（共通） | 過去走を、馬ごとの「その走までの近5走の人気のまとめ」にする（`feature/history/`） | `build(過去走)` | ― |
-| `CATALOG`（`feature/__init__.py`） | この予想の特徴量の一覧。A〜I（共通の `BASE_FEATURES`）に、J（共通の `POPULARITY_FEATURES`）と K（共通の `ODDS_FEATURES`。2026-09-24）と L（共通の `PEOPLE_MARKET_FEATURES`。2026-09-30）を足したもの | ―（値） | 共通の `FeatureCatalog` |
+| `CATALOG`（`feature/__init__.py`） | 2つの時点に共通の特徴量の一覧（前日のモデルが使う）。A〜I（共通の `BASE_FEATURES`）に、J（共通の `POPULARITY_FEATURES`）と K（共通の `ODDS_FEATURES`。2026-09-24）と L（共通の `PEOPLE_MARKET_FEATURES`。2026-09-30）を足したもの | ―（値） | 共通の `FeatureCatalog` |
+| `RACE_DAY_CATALOG`・`RACE_DAY_FEATURES`（`feature/__init__.py`） | 当日のモデルの特徴量の一覧。`CATALOG` に、当日のモデルだけが使う `RACE_DAY_FEATURES`（N = 共通の `POOL_SUPPORT_FEATURES` と、M = 共通の `ABILITY_FEATURES` のうち `CATALOG` に無い名前のもの）を足したもの（[09-features.md](09-features.md#当日のモデルだけが使う-206個まとまり-n-と-m)） | ―（値） | 共通の `FeatureCatalog` |
 
-`FeatureBuilder` には、この `CATALOG` と、共通の A〜F・H・I の8つに `PopularityHistoryFeatures` と `OddsFeatures`（まとまり K）と `PeopleMarketFeatures`（まとまり L）を足したまとまりの並びを渡す（`dataset/dataset_assembly.py`。ローダーには L の材料を読む `MarketRunRepository(接続, PEOPLE_WINDOW_DAYS)` を渡す）。G（`FieldComparisonFeatures`）は `FeatureBuilder` が内部で持つ。`CATALOG` は、2026-09-24 に K を、2026-09-30 に L を足して `BASE_FEATURES + POPULARITY_FEATURES + ODDS_FEATURES + PEOPLE_MARKET_FEATURES` になり、当日は 82個である（K の3個は前日から使う。[15-decisions.md の 4](15-decisions.md#4-単勝オッズを特徴量に入れるか)）。
+`FeatureBuilder` には、この `CATALOG` と、共通の A〜F・H・I の8つに `PopularityHistoryFeatures` と `OddsFeatures`（まとまり K）と `PeopleMarketFeatures`（まとまり L）を足したまとまりの並びを渡す（`dataset/dataset_assembly.py`。ローダーには L の材料を読む `MarketRunRepository(接続, PEOPLE_WINDOW_DAYS)` を渡す）。G（`FieldComparisonFeatures`）は `FeatureBuilder` が内部で持つ。`CATALOG` は、2026-09-24 に K を、2026-09-30 に L を足して `BASE_FEATURES + POPULARITY_FEATURES + ODDS_FEATURES + PEOPLE_MARKET_FEATURES` になり、82個である（K の3個は前日から使う。[15-decisions.md の 4](15-decisions.md#4-単勝オッズを特徴量に入れるか)）。
+
+組み立ての関数は `dataset/dataset_assembly.py` に5つある。
+
+| 関数 | 仕事 |
+|---|---|
+| `dataset_builder(接続)` | 前日のモデルの `DatasetBuilder`（`CATALOG`。上のまとまりの並び）。予想「展開から着順を予想」も、この作り方を借りる |
+| `race_day_dataset_builder(接続, スピード指数の置き場所)` | 当日のモデルの `DatasetBuilder`（`RACE_DAY_CATALOG`）。上のまとまりの並びに `PoolSupportFeatures`（N）と `HorseAbilityFeatures`（M）を足し、ローダーには N の材料を読む `PoolProbabilityLoader(接続)` と、M の材料を読む `AbilitySourcesLoader(接続, スピード指数の置き場所)` も渡す |
+| `given_ability_dataset_builder(接続, M の表)` | 当日のモデルの予測用データを、M を作り直さずに作る `DatasetBuilder`。`HorseAbilityFeatures` の代わりに、受け取った表の値を付ける共通の `GivenAbilityFeatures` を渡し、M の材料は読まない。1レースの予測だけに使う |
+| `dataset_builder_at(接続, 時点, スピード指数の置き場所, M の表)` | その時点のモデルの `DatasetBuilder`（当日は `race_day_dataset_builder`、M の表を渡したときは `given_ability_dataset_builder`、ほかは `dataset_builder`）。予測が使う |
+| `dataset_builders(接続, スピード指数の置き場所)` | 学習する2つの時点 → その時点の `DatasetBuilder`。学習が使う |
+
+スピード指数の置き場所の既定は、道具「能力指数」と同じ `reports/能力指数/cache` である。とっておきは、DB のファイルが違うと作り直して上書きするので、合成DB を使うテストでは必ず一時フォルダを渡す（渡し忘れたテストは、いちばん上の `conftest.py` の見張りが、書く前に失敗させる）。
+
+**M の表を受け取る形を作った理由。** M は過去の全出走から作るので、1レースの予測でも時間がかかる。道具「今週の予想」は、同じレースを同じ時点で、全頭の当日の予想（同じ M を使う）でも予測する。M の値は同じなので、全頭の予想が作った値を受け取って（`tools/今週の予想/ability_handover.py` の `AbilityHandover`。全頭の予想が M を使わなかったレースでは渡さない）、過去の全出走を2回読まないようにした。受け取った予測と自分で作った予測が同じになることは、テストで確かめている。
 
 ### danger/ — 危険度の線を決める・危険を判定する（2026-09-24）
 
 | クラス | 仕事 | 主な public メソッド | 呼ぶクラス |
 |---|---|---|---|
-| `DangerThreshold` | 1つの時点・1つの人気帯の、危険度の線を検証データで決める（候補は 0.00〜0.20、4〜5番人気は 0.04 以上、30頭未満の線は選ばない。[16-evaluation.md の 3.](16-evaluation.md#3-危険の線引き)） | `choose(危険度の列, 実際の4着以下の列)` | ― |
+| `DangerThreshold` | 1つの時点・1つの人気帯の、危険度の線を検証データで決める。線は、その人気帯の危険度の高いほうから決めた割合（`FLAGGED_SHARES`。1番人気だけが持つ）になる値。割合の無い人気帯と、割合ぶんが 30頭に満たないときは線を置かない（[16-evaluation.md の 3.](16-evaluation.md#3-危険の線引き)）。`choose` は、差 × √頭数で線を選ぶ前の決め方で、研究の比べに残してある | `choose_for(人気帯, 危険度の列)`、`choose(危険度の列, 実際の4着以下の列)` | ― |
 | `DangerJudge` | 予測の結果に、オッズから見た4着以下の確率・危険度・危険を足す。線の無い人気帯は危険と判定しない | `judge(平均の確率, オッズから見た4着以下の確率, 人気帯)` | ― |
 
 ### repository/ — 危険度の線のファイル（この予想だけ。2026-09-24）
@@ -143,21 +158,22 @@ src/yosou/favorites_out_of_top3/    人気馬が4着以下になるかを予想�
 | 名前 | 仕事 | 主な public メソッド | 呼ぶクラス |
 |---|---|---|---|
 | `PredictionWorkflow` | 予測の流れを進める。木曜なら止め、オッズを決め、人気を決め、予測用データを作り、人気帯ごとのモデルで2つの予測確率を平均し（`SegmentedPrediction`）、危険度と危険を足す（`DangerJudge`） | `run(レースID, 時点, 渡された人気, 渡されたオッズ)` | 共通の `OddsResolver`・`PopularityApplier`・`DatasetBuilder`・`SegmentedPrediction`、`DangerJudge` |
+| `TimedTraining` | 時点ごとに別の学習データ（時点 → `DatasetBuilder`）を作り、人気帯ごとに学習して保存する。学習と保存は、時点ごとの共通の `SegmentedTraining` に任せる | `read_training_data()`、`train(時点ごとの学習データ, 設定ファイルのパス)` | 共通の `SegmentedTraining` |
 | `prediction_timings.py` の `TIMINGS` | この予想が学習し、予測を出す時点（前日・当日）の並び | ―（値） | ― |
 | `model_segments.py` の `SEGMENTS` | 学習データを人気帯で分ける決まり（共通の `ModelSegments`。区分の列は「人気帯」、フォルダは `first`・`second_third`・`fourth_fifth`。2026-09-24） | ―（値） | ― |
 
 `PredictionWorkflow` は、ほかのクラスを呼んで受け渡すだけで、計算・判断・SQL は書かない。
 
-**学習の流れ（`TrainingWorkflow`）と、学習の結果の入れ物（`TrainingReport`）は、共通の `shared/` に置く。** 手本の予想とこの予想で、`TrainingWorkflow` の中身は同じで、違うのは「学習する時点の並び」と「ハイパーパラメータの初期値のファイル」だけだからである。この2つは、作られるときに受け取る（`TrainingWorkflow(組み立て, 期間, モデルの置き場所, 時点の並び, 初期値のファイル)`）。2026-09-24 からは、共通の `SegmentedTraining` が学習データを `SEGMENTS` の人気帯ごとに分け、人気帯ごとに `TrainingWorkflow` を回す。この予想は `TIMINGS`（前日・当日の2つ）を渡すので、モデルは 3つの人気帯 × 2つの時点 × 2つで、12個になる（[05-sequence.md の図1](05-sequence.md#図1-学習)）。
+**学習の流れ（`TrainingWorkflow`）と、学習の結果の入れ物（`TrainingReport`）は、共通の `shared/` に置く。** 手本の予想とこの予想で、`TrainingWorkflow` の中身は同じで、違うのは「学習する時点の並び」と「ハイパーパラメータの初期値のファイル」だけだからである。この2つは、作られるときに受け取る（`TrainingWorkflow(組み立て, 期間, モデルの置き場所, 時点の並び, 初期値のファイル)`）。共通の `SegmentedTraining` が学習データを `SEGMENTS` の人気帯ごとに分け、人気帯ごとに `TrainingWorkflow` を回す。この予想は、前日のモデルと当日のモデルで特徴量の一覧が違うので、`TimedTraining` が時点（`TIMINGS`。前日・当日の2つ）ごとに別の学習データを作り、時点ごとの `SegmentedTraining` に学習を任せる。モデルは 3つの人気帯 × 2つの時点 × 2つで、12個になる（[05-sequence.md の図1](05-sequence.md#図1-学習)）。
 
 ### command/ — コマンド
 
 | クラス | 置き場所 | 仕事 | 主な public メソッド |
 |---|---|---|---|
 | `CommandLine` | この予想 | 入口。引数を読み、サブコマンドを実行し、結果の表を出す | `run(引数)` |
-| `TrainCommand` | この予想 | `train`: 学習する。期間の引数から `TrainingPeriod` を作り、共通の `SegmentedTraining` で人気帯ごとに学習し、最後に `DangerThresholdStep` を呼ぶ。元DB は学習データを読む段だけ開き、学習のあいだはロックを持たない | `add_parser(subparsers)`、`run(引数)` |
-| `DangerThresholdStep` | この予想 | 学習のあとに、保存したモデルで検証データを予測し、時点ごと・人気帯ごとの危険度の線を `DangerThreshold` で決めて、`DangerThresholdRepository` で保存する（2026-09-24） | `run(学習の結果, 人気帯, モデルの置き場所, 時点)` |
-| `PredictCommand` | この予想 | `predict`: 1レースの人気馬を予測する。`--pops` を `PopularityInput`、`--odds` を `OddsInput` にし、保存した危険度の線を読んで `DangerJudge` を作る | `add_parser(subparsers)`、`run(引数)` |
+| `TrainCommand` | この予想 | `train`: 学習する。期間の引数から `TrainingPeriod` を作り、`TimedTraining` で時点ごと・人気帯ごとに学習し、最後に `DangerThresholdStep` を呼ぶ。元DB は学習データを読む段だけ開き、学習のあいだはロックを持たない | `add_parser(subparsers)`、`run(引数)` |
+| `DangerThresholdStep` | この予想 | 学習のあとに、保存したモデルで検証データを予測し、時点ごと・人気帯ごとの危険度の線を `DangerThreshold` で決めて、`DangerThresholdRepository` で保存する（2026-09-24） | `run(時点ごとの学習の結果, 人気帯, モデルの置き場所)` |
+| `PredictCommand` | この予想 | `predict`: 1レースの人気馬を予測する。`--pops` を `PopularityInput`、`--odds` を `OddsInput` にし、保存した危険度の線を読んで `DangerJudge` を作る。予測用データの組み立ては、時点で選ぶ（`dataset_builder_at`） | `add_parser(subparsers)`、`run(引数)` |
 | `CommonArguments` | `shared` | 2つのサブコマンドに共通の引数（`--models` `--db` `--format` `--out`） | `add_to(parser)` |
 | `TrainingReportTables` | `shared` | 学習の結果を表にする | `tables()` |
 | `PredictionTable` | `shared` | 予測の結果を、4着以下になる確率の高い順の表にする。`extra_columns` に「人気順位」「人気帯」「オッズから見た4着以下の確率」「危険度」「危険」を渡して、その列も出す | `table()` |
@@ -171,8 +187,9 @@ src/yosou/favorites_out_of_top3/    人気馬が4着以下になるかを予想�
 | コマンド | 引数・出力 | この予想では |
 |---|---|---|
 | 共通 | `--models` の既定 | `reports/人気馬が4着以下になるかを予想/models`。中は `<人気帯>/<時点>/`（人気帯は `first`・`second_third`・`fourth_fifth`、時点は `day_before`・`race_day`）に分かれ、直下に危険の線のファイル `danger_thresholds.json` を置く |
-| `train` | 学習するモデル | 3つの人気帯 × 2つの時点（前日・当日）× 2つのモデル = 12個。学習データに行が無い人気帯は学習しない |
-| `train` | 出す表 | 人気帯ごとに、手本と同じ4つの表（学習データの期間・検証データでの当たり具合・人気の基準との比べ方・保存したモデル）。最後に「危険の判定の線（検証データで決めた値）」の表（[16-evaluation.md の 3.](16-evaluation.md#3-危険の線引き)）。複勝の見込みの倍率は出さない |
+| 共通 | `--figure-cache` | スピード指数をとっておく場所（既定は `reports/能力指数/cache`。当日のモデルが、馬の力の材料を作るのに使う。意味は [手本の 04 の「コマンドの引数」](../近走と適性から3着以内を予想/04-classes.md#4-コマンドの引数) と同じ） |
+| `train` | 学習するモデル | 3つの人気帯 × 2つの時点（前日・当日）× 2つのモデル = 12個。学習データに行が無い人気帯は学習しない。学習データは時点ごとに作る |
+| `train` | 出す表 | 人気帯ごと・時点ごとに、手本と同じ4つの表（学習データの期間・検証データでの当たり具合・人気の基準との比べ方・保存したモデル）。最後に「危険の判定の線（検証データで決めた値）」の表（[16-evaluation.md の 3.](16-evaluation.md#3-危険の線引き)）。複勝の見込みの倍率は出さない |
 | `predict` | `--timing` | `前日`・`当日` だけ。`木曜` を渡すと、馬番も人気も決まっていないので止まる（[07-prediction-timing.md](07-prediction-timing.md)） |
 | `predict` | `--pops 馬番:人気 …` | 利用者が見た単勝人気。空白かコンマで区切る。人気馬の範囲の馬だけ渡せばよい。省略したときの決め方は [07-prediction-timing.md の「予測のときの人気の与え方」](07-prediction-timing.md#予測のときの人気の与え方) |
 | `predict` | `--odds 馬番:オッズ …` | 意味は手本と同じ。この予想では、`--pops` を省くと、このオッズの小さい順を人気にする。オッズから作った基準に使うので、全頭ぶん渡す |
@@ -186,3 +203,4 @@ src/yosou/favorites_out_of_top3/    人気馬が4着以下になるかを予想�
 | 更新 | 2026-09-28: 「4. コマンドの引数」を足した |
 | 更新 | 2026-09-28: 2026-09-24 の直し（基準・人気帯ごとのモデル・危険の判定）で増えたクラスとフォルダ（`FavoriteBand`・`OutOfTop3Baseline`・`danger/`・`repository/`・`SEGMENTS`・`DangerThresholdStep`、共通の `SegmentedTraining` など）を書き足した |
 | 更新 | 2026-09-30: まとまり L（騎手・調教師・血統の市場に対する成績）の4個を足したのに合わせて、共通の `PeopleMarketFeatures`・`MarketExcessRate`・`MarketRunRepository` を書き足し、`CATALOG` の中身と特徴量の数を 82個にそろえた |
+| 更新 | 2026-12-13: 当日のモデルに N と M を足したのに合わせて、`RACE_DAY_CATALOG`・組み立ての関数・`TimedTraining`・`--figure-cache` を書き足し、`DangerThreshold` の線の決め方を今の作りに直した。M の表を受け取る組み立て（`given_ability_dataset_builder`）を足した |

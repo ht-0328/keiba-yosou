@@ -10,18 +10,17 @@ from pathlib import Path
 from 共通 import db
 from 共通.render import Table
 
-from yosou.shared.command import CommonArguments, TrainingReportTables
+from yosou.shared.command import CommonArguments, FigureCacheArgument, TrainingReportTables
 from yosou.shared.dataset import (
     DEFAULT_TEST_FIRST_DAY,
     DEFAULT_TRAIN_FIRST_DAY,
     DEFAULT_VALID_FIRST_DAY,
     TrainingPeriod,
 )
-from yosou.shared.workflow import SegmentedTraining
 
-from ..dataset import dataset_builder
+from ..dataset import dataset_builders
 from ..setting import DEFAULT_SETTINGS_PATH
-from ..workflow import SEGMENTS, TIMINGS
+from ..workflow import SEGMENTS, TimedTraining
 from .danger_threshold_step import DangerThresholdStep
 from .yosou_name import YOSOU_NAME
 
@@ -29,6 +28,7 @@ from .yosou_name import YOSOU_NAME
 class TrainCommand:
     """``train``: 人気帯ごと・2つの時点ごとに2つのモデルを学習して保存し、検証データでの当たり具合を出す。
 
+    学習データは時点ごとに作る（前日は 82個、当日は N と M を足した 288個。``dataset_builders``）。
     学習のあとに、時点ごと・人気帯ごとの危険の判定の線（検証データで決めたもの）も保存する。
     """
 
@@ -41,6 +41,7 @@ class TrainCommand:
             help="ハイパーパラメータの設定ファイル（TOML。省略すると初期値）",
         )
         self._add_period_arguments(parser)
+        FigureCacheArgument().add_to(parser)
         CommonArguments(YOSOU_NAME).add_to(parser)
         parser.set_defaults(handler=self.run)
 
@@ -50,11 +51,14 @@ class TrainCommand:
             args.train_from, args.valid_from, args.test_from, warmup_first_day=args.warmup_from,
         )
         with db.open_db(args.db) as con:
-            training = SegmentedTraining(SEGMENTS, dataset_builder(con), period, args.models, TIMINGS, DEFAULT_SETTINGS_PATH)
+            training = TimedTraining(dataset_builders(con, args.figure_cache), period, args.models, DEFAULT_SETTINGS_PATH)
             training_data = training.read_training_data()
         reports = training.train(training_data, args.config)
-        tables = list(chain.from_iterable(TrainingReportTables(report, label).tables() for label, report in reports))
-        thresholds = DangerThresholdStep().run(reports, SEGMENTS, args.models, TIMINGS)
+        tables = list(chain.from_iterable(
+            TrainingReportTables(report, f"{label}・{timing.label}").tables()
+            for timing, labeled in reports.items() for label, report in labeled
+        ))
+        thresholds = DangerThresholdStep().run(reports, SEGMENTS, args.models)
         return [*tables, thresholds]
 
     def _add_period_arguments(self, parser: argparse.ArgumentParser) -> None:

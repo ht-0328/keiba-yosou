@@ -7,6 +7,7 @@
 - 実行は `uv run python tools/<ツール>/<file>.py`。uv が PATH に無ければ `%LOCALAPPDATA%\Microsoft\WinGet\Packages\astral-sh.uv_Microsoft.Winget.Source_8wekyb3d8bbwe\uv.exe` を使う。
 - `*.bat` は UTF-8（BOM なし）・CRLF で保存し、コメントは日本語で書く。ただし日本語は、先頭の `goto :main` と `:main` の間のコメントの中にだけ書く（例 `tools/検索画面/run.bat`）。cmd.exe は bat をコンソールのコードページで読むので、実行される行に日本語があるとコメントの切れ端がコマンドとして実行される。Shift_JIS では保存しない（エディタや GitHub で文字化けする）。
 - テストは `uv run python -m pytest -q`。合成 DB（`tools/合成DB/synth.py`）だけを使い、実DBに触るテストを書かない。テストは並列に動く（`tests/` フォルダごとに別のプロセス。対象が1つの `tests/` フォルダに収まるときは並列にしない。決まりはいちばん上の `conftest.py`）。いつでも並列をやめるときは `-n 0` を付ける。テストは、同じファイルのほかのテストが先に動いたかどうかで結果が変わらないように書く（共有の乱数を持たない）。
+- スピード指数を使う部品（馬の力の材料を作る予測や学習）をテストで動かすときは、とっておく場所に一時フォルダを渡す（コマンドなら `--figure-cache`）。省くと本物の `reports/能力指数/cache/` を合成データで上書きするので、いちばん上の `conftest.py` の見張りが、書く前にそのテストを失敗させる。
 - 新しい集計を作ったら `uv run python tools/成績集計/perf.py --check` で `reports/成績集計` の値と一致することを確かめてから先へ進む。
 - コミットは Conventional Commits（`feat:` `fix:` `docs:` `refactor:` `test:` `chore:`）。main に直接積まず、作業ブランチで。push と PR は頼まれたときだけ。
 - コードの基準は `../software-engineering-guide/docs/01-good-code.md`（GC-01〜GC-17）。

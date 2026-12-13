@@ -102,7 +102,7 @@ class DaySummary:
                 f"{header.get('コース', '')} {header.get('距離', '')}m {header.get('頭数', '')}頭",
                 header.get("発走", ""),
                 forecast["timing"],
-                f"{found.race_type.kind} → {found.aim}" if judged else LATER_CELL,
+                found.type_line().removeprefix("型: ").split("（", 1)[0] if judged else LATER_CELL,
                 _horse_text(by_number.get(first.get(TOP_MARK))),
                 _horse_text(by_number.get(first.get("○"))),
                 _horse_text(by_number.get(first.get("▲"))),

@@ -9,7 +9,7 @@ import duckdb
 from 共通 import db, race
 from 共通.render import Table
 
-from yosou.shared.command import CommonArguments, PredictionTable
+from yosou.shared.command import CommonArguments, FigureCacheArgument, PredictionTable
 from yosou.shared.dataset import OddsInput, OddsResolver, PopularityApplier, PopularityInput
 from yosou.shared.feature import PredictionTiming
 from yosou.shared.feature.group import POPULARITY_RANK
@@ -17,7 +17,7 @@ from yosou.shared.repository import AnnouncedOddsRepository
 from yosou.shared.workflow import SegmentedPrediction
 
 from ..danger import BASE_OUT, DANGER, IS_DANGER, DangerJudge
-from ..dataset import FAVORITE_BAND, dataset_builder
+from ..dataset import FAVORITE_BAND, dataset_builder_at
 from ..repository import DangerThresholdRepository
 from ..workflow import PROBABILITY, SEGMENTS, TIMING_CHOICES, PredictionWorkflow
 from .yosou_name import YOSOU_NAME
@@ -48,6 +48,7 @@ class PredictCommand:
             help="利用者が見た単勝オッズを全頭ぶん（例: --odds 3:2.4 7:5.1 …）。--pops を省くと、このオッズの小さい順を人気にする。"
                  "省略すると、締め切り前のオッズか、元DB の単勝オッズ（終わったレースの確定オッズ）を使う",
         )
+        FigureCacheArgument().add_to(parser)
         CommonArguments(YOSOU_NAME).add_to(parser)
         parser.set_defaults(handler=self.run)
 
@@ -56,7 +57,7 @@ class PredictCommand:
             race_id = self._race_id(args, con)
             odds_repository = AnnouncedOddsRepository(con)
             workflow = PredictionWorkflow(
-                dataset_builder(con), SegmentedPrediction(SEGMENTS, args.models),
+                dataset_builder_at(con, args.timing, args.figure_cache), SegmentedPrediction(SEGMENTS, args.models),
                 PopularityApplier(odds_repository), OddsResolver(odds_repository), self._judges(args),
             )
             prediction = workflow.run(race_id, args.timing, self._given_popularity(args), self._given_odds(args))

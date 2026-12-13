@@ -40,13 +40,12 @@ class FavoriteDangerJudge:
         """
         rows = predictions.merge(places[["race_id", "horse_id", "finish", TOP3_RATE]], on=["race_id", "horse_id"], how="inner")
         market_out = rows[ODDS_ONLY_OUT] if ODDS_ONLY_OUT in rows.columns else 1 - rows[TOP3_RATE]
-        rows = rows.assign(market_out=market_out, lost=(~(rows["finish"] <= 3)).astype(float))
+        rows = rows.assign(market_out=market_out)
         rows["danger_score"] = rows["probability"] - rows["market_out"]
         parts, lines = [], {}
         for (fold, band), group in rows.groupby(["fold", "segment"], sort=True):
             valid = group[group["period"] == VALID]
-            line = (DangerThreshold().choose_for(band, valid["danger_score"], valid["lost"], valid["market_out"]) if len(valid)
-                    else np.nan)
+            line = DangerThreshold().choose_for(band, valid["danger_score"]) if len(valid) else np.nan
             lines.setdefault(fold, {})[band] = line
             test = group[group["period"] == TEST]
             over = (test["danger_score"] >= line) if not np.isnan(line) else False

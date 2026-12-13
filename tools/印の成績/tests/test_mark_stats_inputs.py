@@ -43,34 +43,46 @@ def test_予測のファイルを名前かパスで読む(tmp_path: Path) -> Non
         PredictionFile("form/none", folder).load()
 
 
-def test_危険の線は区切りの検証期間で決め消は1レース1頭で1番人気を優先する() -> None:
+def test_危険の線は区切りの検証期間の上位の割合で決め線を置くのは1番人気だけ() -> None:
     rows = []
     for band in ("1番人気", "2〜3番人気"):
-        for i in range(60):
-            # 検証期間: 危険度が高い（予想 0.6）馬ほど負ける。テスト期間: 2頭
-            high = i < 40
-            rows.append({"race": f"V{band}{i}", "horse": f"h{i}", "p": 0.6 if high else 0.2, "segment": band, "period": "検証"})
+        for i in range(800):
+            # 検証期間: 800頭のうち 60頭の危険度が高い（予想 0.6）
+            rows.append({"race": f"V{band}{i}", "horse": f"h{i}", "p": 0.6 if i < 60 else 0.2, "segment": band, "period": "検証"})
+        # テスト期間: 危険度の高い馬（T）と低い馬（L）
         rows.append({"race": f"T{band}", "horse": "t1", "p": 0.6, "segment": band})
+        rows.append({"race": f"L{band}", "horse": "t2", "p": 0.2, "segment": band})
     table = _prediction_rows(rows).rename(columns={"レースID": "race_id", "開催日": "race_date", "馬ID": "horse_id", "馬番": "horse_no",
                                                     "確率": "probability", "区切り": "fold", "期間": "period", "区分": "segment"})
     table = table.astype({"race_id": str, "horse_id": str})
-    finish = [5.0 if (row["p"] == 0.6 and row.get("period") == "検証") else 1.0 for row in rows]
-    places = table[["race_id", "horse_id"]].assign(finish=finish, **{TOP3_RATE: 0.7})
+    places = table[["race_id", "horse_id"]].assign(finish=1.0, **{TOP3_RATE: 0.7})
     dangers, lines = FavoriteDangerJudge().judge(table, places)
-    assert set(dangers["race_id"]) == {"T1番人気", "T2〜3番人気"}
-    # 危険度は 0.6 − (1 − 0.7) = 0.3 と −0.1。線の候補（0〜0.2）のどれでも同じ40頭を拾うので、いちばん低い 0.0 になる
-    assert lines["2025年前半"]["1番人気"] == pytest.approx(0.0)
-    # 別々のレースなので、1番人気のレースは1番人気、2〜3番人気のレースは2〜3番人気が消になる
-    assert dangers["is_danger"].all()
-    only_first, _ = FavoriteDangerJudge(("1番人気",)).judge(table, places)
-    flagged = only_first.set_index("race_id")["is_danger"]
-    assert bool(flagged["T1番人気"]) and not bool(flagged["T2〜3番人気"])  # 消にできる人気帯を1番人気だけにする
-    assert only_first["over_line"].all()  # 線以上かは、消にできない人気帯にも残す
-    # 同じレースに線以上の1番人気と2〜3番人気がいれば、消は1番人気の1頭だけ
-    same_race = table.assign(race_id=table["race_id"].replace({"T2〜3番人気": "T1番人気"}), horse_id=table["horse_id"] + table["segment"])
-    same_places = places.assign(race_id=same_race["race_id"], horse_id=same_race["horse_id"])
-    one, _ = FavoriteDangerJudge().judge(same_race, same_places)
-    assert one.set_index("favorite_band")["is_danger"].to_dict() == {"1番人気": True, "2〜3番人気": False}
+    # 危険度は 0.6 − (1 − 0.7) = 0.3 と −0.1。1番人気の線は、検証期間の危険度の上位 5%（800頭の 40頭）になる値の 0.3
+    assert lines["2025年前半"]["1番人気"] == pytest.approx(0.3)
+    # 2〜3番人気には線を置かない（危険度が高くても、消にも線以上にもしない）
+    assert np.isnan(lines["2025年前半"]["2〜3番人気"])
+    expected = {"T1番人気": True, "L1番人気": False, "T2〜3番人気": False, "L2〜3番人気": False}
+    judged = dangers.set_index("race_id")
+    assert judged["is_danger"].to_dict() == expected
+    assert judged["over_line"].to_dict() == expected
+    # 消にできる人気帯から1番人気を外すと、1番人気は線以上でも消にしない（線以上かは残す）
+    others, _ = FavoriteDangerJudge(("2〜3番人気",)).judge(table, places)
+    without_first = others.set_index("race_id")
+    assert not without_first["is_danger"].any()
+    assert bool(without_first.loc["T1番人気", "over_line"])
+
+
+def test_検証期間の馬が少ない区切りには危険の線を置かない() -> None:
+    rows = [{"race": f"V{i}", "horse": f"h{i}", "p": 0.6 if i < 40 else 0.2, "segment": "1番人気", "period": "検証"} for i in range(60)]
+    rows.append({"race": "T", "horse": "t1", "p": 0.6, "segment": "1番人気"})
+    table = _prediction_rows(rows).rename(columns={"レースID": "race_id", "開催日": "race_date", "馬ID": "horse_id", "馬番": "horse_no",
+                                                    "確率": "probability", "区切り": "fold", "期間": "period", "区分": "segment"})
+    table = table.astype({"race_id": str, "horse_id": str})
+    places = table[["race_id", "horse_id"]].assign(finish=1.0, **{TOP3_RATE: 0.7})
+    dangers, lines = FavoriteDangerJudge().judge(table, places)
+    # 上位 5% が 30頭に満たない（60頭の 5% は 3頭）ので、線を置かず、消にしない
+    assert np.isnan(lines["2025年前半"]["1番人気"])
+    assert not dangers["is_danger"].any()
 
 
 def test_予測にオッズだけのモデルの確率があれば危険度の比べる相手にする(tmp_path: Path) -> None:
