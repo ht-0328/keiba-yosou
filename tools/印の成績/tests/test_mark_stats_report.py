@@ -53,6 +53,13 @@ def test_区切りごとの危険の線と二重丸の期待値が線以上の�
     assert folds.rows == [["2024年前半", "1", "0", "—", "—", "—", "1"], ["2025年後半", "1", "1", "12ポイント", "3ポイント", "—", "0"]]
 
 
+def test_印の区切りが年で人気馬の予想の区切りが半年のときは半年ごとの線を並べる() -> None:
+    marked = _marked().assign(fold="2025年")
+    lines = {"2025年前半": {"1番人気": 0.18}, "2025年後半": {"1番人気": 0.2}, "2026年": {"1番人気": 0.3}}
+    folds = MarkReport().tables(marked, "条件。", lines)[4]
+    assert folds.rows == [["2025年", "2", "1", "18ポイント・20ポイント", "—", "—", "1"]]
+
+
 def test_二重丸の期待値の帯ごとの単勝の成績() -> None:
     table = MarkReport().tables(_marked(), "条件。")[5]
     rows = {row[0]: row for row in table.rows}

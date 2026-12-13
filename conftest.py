@@ -14,14 +14,21 @@
 
 いつでも並列をやめたいときは ``-n 0`` を付ける（``-s`` で出力を見るときなど）。``--pdb`` を付けたときは、
 pytest-xdist が自分で並列をやめる。
+
+テストは合成 DB だけを使うので、本物のスピード指数のとっておき（``reports/能力指数/cache/``。発走前の通知も読む）に書いてはいけない。
+とっておく場所を渡し忘れたテストは、書く前に失敗させる（``keep_real_figure_cache``）。
 """
 
 from __future__ import annotations
 
 import os
+from collections.abc import Iterator
 from pathlib import Path
 
+import pandas as pd
 import pytest
+
+from 共通.ability import figure_cache
 
 #: テストを置くフォルダの名前。
 _TESTS_FOLDER = "tests"
@@ -63,3 +70,26 @@ def _tests_owner(path: Path, root: Path) -> str | None:
     if _TESTS_FOLDER not in parts:
         return None
     return "/".join(parts[: parts.index(_TESTS_FOLDER)])
+
+
+@pytest.fixture(autouse=True, scope="session")
+def keep_real_figure_cache() -> Iterator[None]:
+    """テストが、本物のスピード指数のとっておき（``figure_cache.DEFAULT_FOLDER``）に書こうとしたら、書く前に失敗させる。
+
+    スピード指数を使う部品は、とっておく場所を省くと本物の場所を使う。テストが合成 DB で動かすと、DB が違うので作り直して
+    本物のファイルを合成データで上書きしてしまう（発走前の通知が次に読むときに 1〜2分かけて作り直すことになる）。
+    テストでは、とっておく場所に一時フォルダを渡す。
+    """
+    real = figure_cache.DEFAULT_FOLDER.resolve()
+    write = figure_cache.FigureCache._write
+
+    def guarded(cache: figure_cache.FigureCache, frame: pd.DataFrame, stamp: dict) -> None:
+        if Path(cache._folder).resolve() == real:
+            raise AssertionError(
+                f"テストが本物のスピード指数のとっておき（{real}）に書こうとしました。とっておく場所に一時フォルダを渡してください"
+            )
+        write(cache, frame, stamp)
+
+    figure_cache.FigureCache._write = guarded
+    yield
+    figure_cache.FigureCache._write = write

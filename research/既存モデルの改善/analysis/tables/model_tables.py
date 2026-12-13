@@ -1,11 +1,13 @@
-"""4つの予想の学習データの作り方と、作る期間（と、材料の実験の表）。重賞の予想の表は ``stakes_rebuild/``。"""
+"""4つの予想の学習データの作り方と、作る期間（と、当日のモデルの材料の表・材料の実験の表）。重賞の予想の表は ``stakes_rebuild/``。"""
 
 from __future__ import annotations
 
 from datetime import date
 
 from yosou.favorites_out_of_top3.dataset import dataset_builder as favorites_builder
+from yosou.favorites_out_of_top3.dataset import race_day_dataset_builder as favorites_race_day_builder
 from yosou.favorites_out_of_top3.feature import CATALOG as FAVORITES_CATALOG
+from yosou.favorites_out_of_top3.feature import RACE_DAY_CATALOG as FAVORITES_RACE_DAY_CATALOG
 from yosou.shared.dataset.form_aptitude_assembly import dataset_builder as form_builder
 from yosou.shared.feature.form_aptitude_catalog import CATALOG as FORM_CATALOG
 from yosou.longshots_in_top3.dataset import dataset_builder as longshots_builder
@@ -28,12 +30,23 @@ STAKES_TABLE_PERIOD = TrainingPeriod(date(2011, 1, 1), date(2012, 1, 1), date(20
 #: ウォームアップは 2011年、サンプルは 2012年1月から。
 UPSET_TABLE_PERIOD = TrainingPeriod(date(2011, 1, 1), date(2012, 1, 1), date(2027, 1, 1), date(2027, 1, 2))
 
+#: 人気馬の予想の、当日のモデルの材料の表の名前。
+FAVORITES_RACE_DAY = "favorites_race_day"
+
 MODEL_TABLES: tuple[ModelTableSpec, ...] = (
     ModelTableSpec("form_aptitude_top3", "近走と適性から3着以内を予想（全頭）", form_builder, FORM_CATALOG),
     ModelTableSpec("longshots_in_top3", "穴馬が3着以内に入るかを予想", longshots_builder, LONGSHOTS_CATALOG),
     ModelTableSpec("favorites_out_of_top3", "人気馬が4着以下になるかを予想", favorites_builder, FAVORITES_CATALOG),
     ModelTableSpec("upset_level", "レースの荒れ具合を4段階で予想", race_dataset_builder, UPSET_CATALOG,
                    UpsetLevel.class_labels(), period=UPSET_TABLE_PERIOD),
+)
+
+
+#: 当日のモデルの材料で作る表（``build_tables.py --only <名前>`` で作る。既定では作らない）。人気馬の予想の当日のモデルは、
+#: 前日のモデルの材料（``favorites_out_of_top3`` の表）に、券種ごとのオッズから見た支持と馬の力の材料を足して学ぶ。
+RACE_DAY_TABLES: tuple[ModelTableSpec, ...] = (
+    ModelTableSpec(FAVORITES_RACE_DAY, "人気馬が4着以下になるかを予想（当日のモデルの材料）", favorites_race_day_builder,
+                   FAVORITES_RACE_DAY_CATALOG),
 )
 
 
@@ -49,8 +62,9 @@ EXPERIMENT_TABLES: tuple[ModelTableSpec, ...] = (
 
 
 def spec_named(name: str) -> ModelTableSpec:
-    """名前から ``ModelTableSpec`` を引く（実験の表も）。重賞の予想の表は ``stakes_rebuild.rebuild_table_named``。知らなければ ``ValueError``。"""
-    known = (*MODEL_TABLES, *EXPERIMENT_TABLES)
+    """名前から ``ModelTableSpec`` を引く（当日のモデルの材料の表・実験の表も）。重賞の予想の表は ``stakes_rebuild.rebuild_table_named``。
+    知らなければ ``ValueError``。"""
+    known = (*MODEL_TABLES, *RACE_DAY_TABLES, *EXPERIMENT_TABLES)
     for spec in known:
         if spec.name == name:
             return spec

@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from yosou.favorites_out_of_top3.dataset import FAVORITE_BAND
+from yosou.favorites_out_of_top3.feature import RACE_DAY_CATALOG as FAVORITES_RACE_DAY_CATALOG
 from yosou.longshots_in_top3.dataset import LONGSHOT_ZONE
 from yosou.longshots_in_top3.feature import PLACE_ODDS_FEATURES
 from yosou.shared.feature import BASE_FEATURES, ODDS_FEATURES, PEOPLE_MARKET_FEATURES, POPULARITY_FEATURES
 
 from ..experiments import CONDITION_COLUMNS, EXPERIMENT_GROUPS
 from ..experiments.condition_columns import DISTANCE_BAND, FIELD_BAND, SURFACE, SURFACE_DISTANCE, VENUE_GROUP
+from ..tables.model_tables import FAVORITES_RACE_DAY
 from .model_variant import ModelVariant
 
 #: どの予想でも使う 71個。
@@ -59,9 +61,12 @@ VARIANTS: tuple[ModelVariant, ...] = (
     ModelVariant(_FAVORITES, "odds_baseline", "基準＋補正（分けない）", _BASE + _POPULARITY + _ODDS, uses_baseline=True),
     ModelVariant(_FAVORITES, "improved", "変更版（基準＋補正・人気帯で分ける）", _BASE + _POPULARITY + _ODDS,
                  uses_baseline=True, segment_column=FAVORITE_BAND),
-    # 人気馬の今の本番の作り方（変更版 ＋ L。研究「馬券の買い方の検証」の3回目が、7つの区切りの危険度を出すのに使う）
-    ModelVariant(_FAVORITES, "people_market", "変更版 ＋ 市場に対する成績（今の本番）", _BASE + _POPULARITY + _ODDS + _PEOPLE_MARKET,
+    # 人気馬の今の本番の前日のモデルの作り方（変更版 ＋ L。研究「馬券の買い方の検証」の3回目が、7つの区切りの危険度を出すのに使う）
+    ModelVariant(_FAVORITES, "people_market", "変更版 ＋ 市場に対する成績（今の本番の前日のモデル）", _BASE + _POPULARITY + _ODDS + _PEOPLE_MARKET,
                  uses_baseline=True, segment_column=FAVORITE_BAND),
+    # 人気馬の今の本番の当日のモデルの作り方（上に、券種ごとのオッズから見た支持と馬の力の材料を足す。表は favorites_race_day）
+    ModelVariant(FAVORITES_RACE_DAY, "race_day", "変更版 ＋ 市場に対する成績 ＋ 券種の支持 ＋ 馬の力の材料（今の本番の当日のモデル）",
+                 tuple(FAVORITES_RACE_DAY_CATALOG.names), uses_baseline=True, segment_column=FAVORITE_BAND),
     # 重賞の予想（設計書 docs/design/重賞の傾向と近走から3着以内を予想）の作り方は analysis/stakes_rebuild/（入口⑨）
     # 全頭の変更版に、材料を1つずつ足す実験と、条件で分ける実験（既存モデルの修正計画の 2・4）
     ModelVariant(_EXPERIMENTS, "base", "変更版（基準＋補正）", _IMPROVED_FORM, uses_baseline=True),

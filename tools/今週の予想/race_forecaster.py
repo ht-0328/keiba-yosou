@@ -28,6 +28,7 @@ from yosou.shared.workflow import PROBABILITY, WIN_PROBABILITY, ExplainedPredict
 from yosou.shared.workflow.prediction_workflow import WIN_VALUE_MEMBER
 
 from 今週の予想 import forecast_columns as columns
+from 今週の予想.ability_handover import AbilityHandover
 from 今週の予想.danger_finder import DangerFinder
 from 今週の予想.danger_reasons import DangerReasons
 from 今週の予想.forecast_tickets import ForecastTickets
@@ -78,6 +79,7 @@ class RaceForecaster:
     ``MaterialAttachers``（``yosou.form_aptitude_materials``）を渡して行う（木曜は展開の予想の結果、前日は展開スコアも使う。当日に券種のオッズが無ければ
     券種オッズなしのモデル。3着以内のモデルと1着のモデルの両方で予測する）。
     前日・当日は、危険な人気馬（1レース1頭まで）を予想「人気馬が4着以下になるかを予想」で判定して、印を付ける前に消にする（``DangerFinder``）。
+    当日は、全頭の予想が作った馬の力の材料を判定に渡して、同じ材料を作り直さない（``AbilityHandover``）。
     所属が招待で中央の過去走が無い馬（列 ``unrated``。``UnratedHorse``）は、モデルの確率の代わりに、過去の同じ種類（外国招待・地方招待）の招待馬の
     中央での初出走の成績で確率を出して印を付ける（``UnratedRater``・``InvitedRates``。印の理由に評価の文を足す）。オッズの無い木曜は評価できないので、
     印と買い目の候補から外す。
@@ -106,7 +108,8 @@ class RaceForecaster:
                  upset_models: Path = DEFAULT_UPSET_MODELS, high_payout_models: Path | None = DEFAULT_HIGH_PAYOUT_MODELS,
                  public_rule_models: Path | None = DEFAULT_PUBLIC_RULE_MODELS, own_views: OwnViewStore | None = None) -> None:
         self._models = Path(models)
-        self._dangers = DangerFinder(favorite_models)
+        self._dangers = DangerFinder(favorite_models, figure_cache)
+        self._handover = AbilityHandover()
         self._development_root = Path(development_root)
         self._prediction = FormAptitudePrediction(self._models, self._materials_of, figure_cache)
         self._chooser = TimingChooser()
@@ -135,7 +138,8 @@ class RaceForecaster:
         reason = choice.reason if timing is None else f"{chosen.label}のモデル（指定）"
         explained = self._prediction.explain(con, race_id, chosen)
         rater = UnratedRater(self._invited_rates(con))
-        horses, marked = self._horses(explained, self._dangers.find(con, race_id, chosen), self._unrated.read(con, race_id),
+        dangers = self._dangers.find(con, race_id, chosen, self._handover.table(explained))
+        horses, marked = self._horses(explained, dangers, self._unrated.read(con, race_id),
                                       lambda table: rater.rate(table, header["日付"]))
         self._stories.attach(con, horses, date.fromisoformat(header["日付"]))
         self._attach_own_view(horses, self._own.view(con, race_id, chosen, explained.table))

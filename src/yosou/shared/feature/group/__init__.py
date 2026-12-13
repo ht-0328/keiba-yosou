@@ -16,6 +16,7 @@
 | ``OddsFeatures`` | K. 単勝オッズから見た評価（3個）。人気を使う予想が、オッズも使うときに渡す |
 | ``PeopleMarketFeatures`` | L. 騎手・調教師・血統の市場に対する成績（4個）。全頭の3着以内・穴馬・人気馬の予想が渡す |
 | ``HorseAbilityFeatures`` | M. 馬の力の材料（202個。部品は ``feature/ability/``）。全頭の3着以内の予想の木曜（と前日）のモデルが渡す |
+| ``GivenAbilityFeatures`` | M. 馬の力の材料を、同じレースで先に作ってある表から付ける（作り直さない）。人気馬の予想の当日の予測が、全頭の予想の材料を受け取るときに渡す |
 | ``PoolSupportFeatures`` | N. 券種ごとのオッズから見た支持（6個）。全頭の3着以内の予想の当日のモデルが渡す |
 | ``PaceForecastFeatures`` | P. 展開の予想の結果（20個。部品は ``feature/pace_forecast/``）。研究で比べるための材料 |
 | ``HeadToHeadRatingFeatures`` | O. 対戦レーティング（7個。部品は ``feature/head_to_head/``）。全頭の3着以内の予想で、採用の基準を満たした時点のモデルが渡す |
@@ -27,6 +28,7 @@
 from .aptitude_features import AptitudeFeatures
 from .field_comparison_features import FieldComparisonFeatures
 from .finish_power_features import FinishPowerFeatures
+from .given_ability_features import GivenAbilityFeatures
 from .head_to_head_rating_features import HeadToHeadRatingFeatures
 from .horse_ability_features import HorseAbilityFeatures
 from .horse_features import HorseFeatures
@@ -49,5 +51,5 @@ __all__ = [
     "WorkoutFeatures", "PopularityHistoryFeatures", "POPULARITY_RANK",
     "MarketFeatures", "OddsFeatures", "WIN_ODDS", "MARKET_WIN_RATE",
     "PeopleMarketFeatures", "PEOPLE_MARKET_COLUMNS", "HorseAbilityFeatures", "PoolSupportFeatures",
-    "HeadToHeadRatingFeatures", "PaceForecastFeatures", "FinishPowerFeatures",
+    "HeadToHeadRatingFeatures", "PaceForecastFeatures", "FinishPowerFeatures", "GivenAbilityFeatures",
 ]

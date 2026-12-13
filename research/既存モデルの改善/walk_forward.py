@@ -4,6 +4,7 @@
     uv run python research/既存モデルの改善/walk_forward.py --model longshots_in_top3 --variants current improved
     uv run python research/既存モデルの改善/walk_forward.py --model form_aptitude_top3 --windows 2025年後半  # 1つの区切りだけ試す
     uv run python research/既存モデルの改善/walk_forward.py --model upset_level                        # 荒れ具合（現行の作り方・券種ごと）
+    uv run python research/既存モデルの改善/walk_forward.py --model favorites_race_day                 # 人気馬の予想の、当日のモデルの作り方
     uv run python research/既存モデルの改善/walk_forward.py --model longshots_in_top3 --variants improved --timing 木曜  # 時点を替える
 
 重賞の予想（stakes_tendency_top3）は、この入口では回さない（入口⑨ stakes_rebuild.py が表を作って回す）。
@@ -90,13 +91,13 @@ def _upset_window(trainer: UpsetWindowTrainer, data, window):
     return trainer.run(data, window)
 
 
-#: 材料の実験の表 → ハイパーパラメータの初期値を借りる予想（全頭）。
-_SETTINGS_OF = {"form_experiments": "form_aptitude_top3"}
+#: 予想のパッケージの名前でない表 → ハイパーパラメータの初期値を借りる予想（材料の実験の表は全頭、当日のモデルの材料の表は人気馬）。
+_SETTINGS_OF = {"form_experiments": "form_aptitude_top3", "favorites_race_day": "favorites_out_of_top3"}
 
 
 def _default_settings_path(model: str) -> Path:
     """予想のハイパーパラメータの初期値のファイル（``yosou.<予想>.setting.DEFAULT_SETTINGS_PATH``）。
-    材料の実験の表は、全頭の予想の初期値を使う。"""
+    材料の実験の表は全頭の予想の、人気馬の当日のモデルの材料の表は人気馬の予想の初期値を使う。"""
     package = _SETTINGS_OF.get(model, model)
     return importlib.import_module(f"yosou.{package}.setting").DEFAULT_SETTINGS_PATH
 

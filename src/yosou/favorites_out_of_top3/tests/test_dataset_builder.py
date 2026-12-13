@@ -22,7 +22,7 @@ from ..dataset import (
     FavoriteSelector,
     OutOfTop3TargetBuilder,
 )
-from ..feature import CATALOG
+from ..feature import CATALOG, RACE_DAY_CATALOG, RACE_DAY_FEATURES
 
 RACE = "2024060105010101"
 RACE_DAY = date(2024, 6, 1)
@@ -137,6 +137,16 @@ def test_training_data_holds_only_favorites(training_data: TrainingData):
     assert training_data.evaluation[POPULARITY].between(1, 3).all()
     assert list(training_data.features.columns) == list(CATALOG.names)
     assert training_data.features.index.equals(training_data.ids.index)
+
+
+def test_race_day_training_data_adds_the_race_day_materials(
+        training_data: TrainingData, race_day_training_data: TrainingData):
+    # 当日のモデルは、前日の材料に、券種ごとのオッズから見た支持（N）と馬の力（M）を足して学ぶ
+    assert list(race_day_training_data.features.columns) == list(RACE_DAY_CATALOG.names)
+    assert list(RACE_DAY_CATALOG.names) == [*CATALOG.names, *(feature.name for feature in RACE_DAY_FEATURES)]
+    # 行（人気馬）と、前日の材料の値は同じ
+    assert race_day_training_data.ids.equals(training_data.ids)
+    pd.testing.assert_frame_equal(race_day_training_data.features[list(CATALOG.names)], training_data.features)
 
 
 def test_training_targets_follow_the_final_finish(training_data: TrainingData):

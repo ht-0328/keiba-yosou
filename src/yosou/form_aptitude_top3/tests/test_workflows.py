@@ -245,7 +245,7 @@ def test_command_predicts_a_race_by_date_venue_and_number(season_db: Path, train
     assert lines[0] == f"順位,馬番,馬名,{WIN_PROBABILITY},{PROBABILITY},LightGBM,CatBoost"
 
 
-def test_command_shows_the_odds_it_used_on_race_day(season_db: Path, trained, capsys, tmp_path: Path,
+def test_command_shows_the_odds_it_used_on_race_day(season_db: Path, trained, figure_cache: Path, capsys, tmp_path: Path,
                                                     monkeypatch: pytest.MonkeyPatch):
     models, _ = trained
     # 当日の1着のモデルは展開スコア（S）を足して学んだが、展開のモデルは合成DB では学べないので、S の無い表を足す。
@@ -253,7 +253,7 @@ def test_command_shows_the_odds_it_used_on_race_day(season_db: Path, trained, ca
     monkeypatch.setattr(RaceScoreAttacher, "attach", lambda self, data, race_id, timing, given: _no_score(data, race_id, timing, given))
     code = _run_command([
         "predict", season.CARD_RACE_ID, "--timing", "当日", "--odds", *CARD_ODDS_TEXTS, "--development-root", str(tmp_path / "development"),
-        "--db", str(season_db), "--models", str(models), "--format", "csv",
+        "--figure-cache", str(figure_cache), "--db", str(season_db), "--models", str(models), "--format", "csv",
     ])
     lines = capsys.readouterr().out.strip().splitlines()
     assert code == 0 and len(lines) == 1 + 7
@@ -262,11 +262,11 @@ def test_command_shows_the_odds_it_used_on_race_day(season_db: Path, trained, ca
                         f"{PROBABILITY},LightGBM,CatBoost")
 
 
-def test_command_asks_for_odds_when_the_database_has_none(season_db: Path, trained, capsys, tmp_path: Path):
+def test_command_asks_for_odds_when_the_database_has_none(season_db: Path, trained, figure_cache: Path, capsys, tmp_path: Path):
     models, _ = trained
     code = _run_command([
         "predict", season.CARD_RACE_ID, "--timing", "当日", "--db", str(season_db), "--models", str(models),
-        "--development-root", str(tmp_path / "development"),
+        "--development-root", str(tmp_path / "development"), "--figure-cache", str(figure_cache),
     ])
     assert code == 1 and "--odds" in capsys.readouterr().err
 
@@ -284,11 +284,11 @@ def test_command_rejects_periods_out_of_order(season_db: Path, capsys):
     assert code == 1 and "学習データの始まり" in capsys.readouterr().err
 
 
-def test_command_reports_errors_in_one_line(season_db: Path, trained, capsys):
+def test_command_reports_errors_in_one_line(season_db: Path, trained, figure_cache: Path, capsys):
     models, _ = trained
     code = _run_command([
         "predict", season.JUMP_CARD_RACE_ID, "--timing", "当日",
-        "--db", str(season_db), "--models", str(models),
+        "--db", str(season_db), "--models", str(models), "--figure-cache", str(figure_cache),
     ])
     assert code == 1 and "障害レース" in capsys.readouterr().err
-    assert _run_command(["predict", "--timing", "当日", "--db", str(season_db)]) == 1
+    assert _run_command(["predict", "--timing", "当日", "--db", str(season_db), "--figure-cache", str(figure_cache)]) == 1

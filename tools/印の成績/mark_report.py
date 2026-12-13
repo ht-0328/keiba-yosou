@@ -41,6 +41,13 @@ def _line_text(line: float | None) -> str:
     return "—" if line is None or pd.isna(line) else f"{line * 100:.0f}ポイント"
 
 
+def _fold_lines_text(lines: dict[str, dict[str, float]], fold: str, band: str) -> str:
+    """印の区切り（例 2023年）に入る、人気馬の予想の区切り（同じ名前か、2023年前半・2023年後半）の線を順に並べる。"""
+    texts = [_line_text(lines[name].get(band)) for name in sorted(lines) if name.startswith(fold)]
+    shown = [text for text in texts if text != "—"]
+    return "・".join(texts) if shown else "—"
+
+
 def _top_at(band: str) -> Callable[[pd.DataFrame], pd.Series]:
     return lambda m: (m[MARK] == TOP_MARK) & (m[WIN_VALUE_BAND] == band)
 
@@ -142,13 +149,13 @@ class MarkReport:
     def _folds(self, marked: pd.DataFrame, lines: dict[str, dict[str, float]]) -> Table:
         rows = []
         for fold, group in marked.groupby("fold", sort=True):
-            bands = lines.get(fold, {})
             rows.append([fold, f"{group['race_id'].nunique():,}", f"{int(group['is_danger'].sum()):,}",
-                         *(_line_text(bands.get(band.label)) for band in FavoriteBand),
+                         *(_fold_lines_text(lines, fold, band.label) for band in FavoriteBand),
                          f"{(group[_top_at(HIGH)(group)])['race_id'].nunique():,}"])
         return Table(["区切り", "レース数", "危険な人気馬（消）", *(f"{band.label}の線" for band in FavoriteBand), f"◎の期待値 {HIGH}のレース"], rows,
                      title="5. 区切りごとのレース数と危険の線",
-                     note="危険の線は、区切りごとに、その区切りの検証期間で決め直した値（テスト期間の結果は使っていない）。"
+                     note="危険の線は、人気馬の予想の区切りごとに、その区切りの検証期間で決め直した値（テスト期間の結果は使っていない）。"
+                          "人気馬の予想の区切りが半年ごとのときは、前半・後半の順に並べる。"
                           f"◎の期待値 {HIGH}のレースは、◎の単勝の期待値が線以上のレース。")
 
     def _bands(self, marked: pd.DataFrame) -> Table:
