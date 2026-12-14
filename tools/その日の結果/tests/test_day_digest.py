@@ -5,13 +5,13 @@ from __future__ import annotations
 from datetime import date
 
 from 今週の予想.tests.test_race_type import EIGHT, EIGHT_ODDS, FLAGGED, HUGE_TOP3, VIEW
-from 今週の予想.tests.typed_sample import big_upset, huge_upset, typed_forecast
+from 今週の予想.tests.typed_sample import big_upset, huge_upset, stakes_tickets, typed_forecast
 from 今週の予想.typed_forecast import TypedForecast
 
 from その日の結果.day_digest import DayDigest
 from その日の結果.race_result import RaceResult
 from その日の結果.tests.test_race_result import FINISHES, _forecast, _Payouts
-from その日の結果.type_tables import HUGE_TOTAL, TYPE_TOTAL, UPSET_TOTAL, WAITING, TypeTables
+from その日の結果.type_tables import HUGE_TOTAL, STAKES_TOTAL, TYPE_TOTAL, UPSET_TOTAL, WAITING, TypeTables
 
 DAY = date(2026, 11, 28)
 #: 直した1着の確率。
@@ -44,7 +44,7 @@ def test_通知の買い目の表は_レースごとの型と印と買った額�
     assert races.rows[2][2:] == ["◎5 ○7 ▲3", "1着 5◎・2着 7○・3着 9△", "1着", "1,700円 → 0円"]   # ◎ は買わないが、着順は出す
     # 型を判定できない予想は、印も ◎ の着順も空で、1〜3着には前からの印
     assert races.rows[3][3] == WAITING and races.rows[4][2:5] == ["", "1着 5◎・2着 7○・3着 9－", ""]
-    # 的中狙いは買い目を出さないので、行が無い
+    # 的中狙いのレースで何も買っていない日は、的中狙いの行が無い
     assert totals.rows == [["高配当狙い", 1, 0, "1,700円", "0円", "0.0%", "-1,700円"],
                            ["高配当狙いのうち 単勝", 1, 0, "300円", "0円", "0.0%", "-300円"],
                            ["高配当狙いのうち 複勝", 1, 0, "500円", "0円", "0.0%", "-500円"],
@@ -161,6 +161,35 @@ def test_超荒れの買い目を買った日は_合計の下にそれだけを�
     assert [row[0] for row in totals.rows][-2:] == [TYPE_TOTAL, HUGE_TOTAL] and UPSET_TOTAL not in [row[0] for row in totals.rows]
     assert totals.rows[-1] == [HUGE_TOTAL, 1, 1, f"{spent:,}円", "5,000円", f"{5000 / spent:.1%}", f"{5000 - spent:+,}円"]
     assert f"「{HUGE_TOTAL}」の行は" in totals.note
+
+
+def test_重賞の買い目を買った日は_的中狙いの行と_それだけを抜き出した行を出す() -> None:
+    # 的中狙いの重賞: 印の買い目は出さず、重賞の買い目（3連複 2点 各 200円・3連単 1点 100円）だけを買う。3連複 5-7-9 が 700円
+    forecast = typed_forecast(FLAT, ODDS, top3=STRONG, klass="G3", tickets=stakes_tickets({(5, 7, 9): 1.30, (1, 2, 3): 1.10}, {(5, 7, 9): 1.40}))
+    result = RaceResult(forecast, FINISHES, _StarPayouts(), {})
+    assert result.race_type() == "的中狙い" and result.typed_stakes().text() == "500円 → 1,400円" and result.typed().text() == "500円 → 1,400円"
+    results = [(forecast, result)]
+    totals = TypeTables().build(DAY, results)[1]
+    assert totals.rows == [["的中狙い", 1, 1, "500円", "1,400円", "280.0%", "+900円"],
+                           ["的中狙いのうち 3連複", 1, 1, "400円", "1,400円", "350.0%", "+1,000円"],
+                           ["的中狙いのうち 3連単", 1, 0, "100円", "0円", "0.0%", "-100円"],
+                           ["高配当狙い", 0, 0, "0円", "0円", "-", "+0円"],
+                           ["期待値狙い", 0, 0, "0円", "0円", "-", "+0円"],
+                           [TYPE_TOTAL, 1, 1, "500円", "1,400円", "280.0%", "+900円"],
+                           [STAKES_TOTAL, 1, 1, "500円", "1,400円", "280.0%", "+900円"]]
+    assert f"「{STAKES_TOTAL}」の行は" in totals.note
+    lines = DayDigest().text(DAY, results, totals).splitlines()
+    assert lines[2] == "的中狙い: 1レース中 1レース的中　500円 → 1,400円（回収率 280.0%・収支 +900円）"
+    assert lines[-2] == f"{STAKES_TOTAL}: 1レース中 1レース的中　500円 → 1,400円（回収率 280.0%・収支 +900円）" and lines[-1] == "買ったレースなし: 高配当狙い・期待値狙い"
+    # 期待値狙いの重賞は、◎ と ☆ の買い目は見送り（オープン以上のレース）で、重賞の買い目だけを期待値狙いの行に数える
+    value = typed_forecast(FLAT, ODDS, klass="G3", tickets=stakes_tickets({(5, 7, 9): 1.30}, {}))
+    graded = RaceResult(value, FINISHES, _StarPayouts(), {})
+    assert graded.race_type() == "期待値狙い" and graded.typed_stakes().text() == "200円 → 1,400円" and graded.typed().text() == "200円 → 1,400円"
+    assert [row[0] for row in TypeTables().build(DAY, [(value, graded)])[1].rows] == ["高配当狙い", "期待値狙い", TYPE_TOTAL, STAKES_TOTAL]
+    # 重賞の買い目を買わなかった日は、どちらの行も出さない
+    plain = typed_forecast(FLAT, ODDS, top3=STRONG)
+    names = [row[0] for row in TypeTables().build(DAY, [(plain, RaceResult(plain, FINISHES, _Payouts(), {}))])[1].rows]
+    assert names == ["高配当狙い", "期待値狙い", TYPE_TOTAL]
 
 
 def test_全部の結果が届いていれば_結果待ちは書かない() -> None:

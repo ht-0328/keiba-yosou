@@ -42,8 +42,8 @@ class Settled:
 class RaceResult:
     """予想の JSON（印・買う計画・印の買い目）と、その日の着順・払戻から、1レースの結果を作る。
 
-    - ``race_type``・``typed``・``typed_of``・``typed_upset``・``typed_huge``・``typed_marks_line``・``typed_top_finish``: レースの型（``RaceType``）と、
-      型ごとの買い目（``TypeBets``。発走前の通知に出す買い目）の精算（全部と、券種ごとと、大荒れの買い目だけと、超荒れの買い目だけ）と、
+    - ``race_type``・``typed``・``typed_of``・``typed_upset``・``typed_huge``・``typed_stakes``・``typed_marks_line``・``typed_top_finish``: レースの型（``RaceType``）と、
+      型ごとの買い目（``TypeBets``。発走前の通知に出す買い目）の精算（全部と、券種ごとと、大荒れの買い目だけと、超荒れの買い目だけと、重賞の買い目だけ）と、
       型ごとの印（``TypeMarks``）の1行と ◎ の着順。
     - ``typed_top3``・``typed_marks_missed``・``typed_danger_counts``: 1〜3着の馬番と型ごとの印、買って外れたのに1〜3着が全部印の馬だったか、
       消 の頭数とそのうち3着以内に来た頭数（消 が効いているかを見続けるため）。
@@ -106,6 +106,10 @@ class RaceResult:
         """型ごとの買い目のうち、超荒れの買い目（3連複が超荒れの見込みのレースの馬連 穴−強い人気馬 と3連複 穴−◎○▲−全頭）の精算。
         買わないレースは投資 0。"""
         return self._settle(self._typed.bets.huge_stakes())
+
+    def typed_stakes(self) -> Settled:
+        """型ごとの買い目のうち、重賞の買い目（平地の重賞で、組の期待値で選ぶ3連複と3連単）の精算。買わないレースは投資 0。"""
+        return self._settle(self._typed.bets.graded_stakes())
 
     def typed_marks_line(self) -> str:
         """型ごとの印の1行（例 ``◎5 ○7 ▲3``）。型を判定できないレースは空。"""

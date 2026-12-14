@@ -128,8 +128,13 @@ def test_組の確率の下限のあるルールは下限より低い組を落�
     assert rule.condition == "全レース・期待値 0.0 以上・1,000倍以下・組の確率 1.0% 以上"
 
 
-def test_重賞の3連単の決まりは_期待値の線なしで確率と上限と10点で選ぶ() -> None:
-    from 今週の予想.ticket_rules import STAKES_TRIFECTA_LABEL, STAKES_TRIFECTA_RULE
-    assert STAKES_TRIFECTA_RULE.label == STAKES_TRIFECTA_LABEL == "3連単（重賞）"
-    assert (STAKES_TRIFECTA_RULE.value_line, STAKES_TRIFECTA_RULE.odds_cap, STAKES_TRIFECTA_RULE.min_probability,
-            STAKES_TRIFECTA_RULE.max_points) == (0.0, 1000.0, 0.002, 10)
+def test_重賞の買い目の決まりは_期待値の線と確率の下限と上限で_候補を多めに残す() -> None:
+    from 今週の予想.ticket_rules import NO_TORIGAMI_LABELS, STAKES_POINTS, STAKES_RULES
+    trio, trifecta = STAKES_RULES
+    assert (trio.label, trifecta.label) == ("3連複（重賞）", "3連単（重賞）")
+    # 期待値 1.0 以上・1,000倍以下。予想に残すのは候補（30点まで）で、買う点数（3連複 5点・3連単 10点）は StakesComboPick が決める
+    assert (trio.value_line, trio.odds_cap, trio.min_probability, trio.max_points) == (1.0, 1000.0, 0.005, 30)
+    assert (trifecta.value_line, trifecta.odds_cap, trifecta.min_probability, trifecta.max_points) == (1.0, 1000.0, 0.002, 30)
+    assert STAKES_POINTS == {"3連複（重賞）": 5, "3連単（重賞）": 10}
+    # 候補の数でトリガミを確かめると買う組が変わるので、確かめない
+    assert set(STAKES_POINTS) <= NO_TORIGAMI_LABELS

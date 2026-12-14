@@ -14,8 +14,10 @@ from yosou.shared.repository.place_pool_repository import PlacePoolRepository
 from yosou.shared.win_value import HIGH
 
 from 今週の予想 import forecast_columns as columns
+from 今週の予想.danger_first import DangerFirst
 from 今週の予想.mark_rule import OUT_MARK
 from 今週の予想.race_plan import NO_BET, PlacePick, RacePlan
+from 今週の予想.stakes_combo_pick import StakesComboPick
 from 今週の予想.ticket_pick import TicketPick
 from 今週の予想.ticket_rules import (
     ALL_COMBO_VALUE_RULES,
@@ -24,8 +26,8 @@ from 今週の予想.ticket_rules import (
     LONGSHOT_PLACE_LABEL,
     PLACE_LABEL,
     GRADED_CLASSES,
-    STAKES_TRIFECTA_LABEL,
-    STAKES_TRIFECTA_POINTS,
+    STAKES_POINTS,
+    STAKES_VALUE_LINE,
     WIN_VALUE_LABEL,
 )
 from 今週の予想.wallet import COMBO_WALLET, LONGSHOT_WALLET, WIN_WALLET, Wallet
@@ -36,7 +38,7 @@ RACES_PER_DAY = 3
 MIN_FIELD_SIZE = 8
 #: 期待値がこれ以上の複勝は 2単位（ただしケリー基準の4分の1と、レースの予算を超えない）。
 DOUBLE_VALUE_LINE = 1.40
-#: ノルマ参加（日）の点数。重賞はノルマ参加にしない（重賞の3連単で勝負する。利用者の決定 2026-11-14）。
+#: ノルマ参加（日）の点数。重賞はノルマ参加にしない（重賞の買い目で勝負する。利用者の決定 2026-11-14）。
 POLICY_DAY_POINTS = 1
 #: 複勝1点の上限: その複勝プールの売上の見込み（100円 = 1票）の 0.5%。
 POOL_SHARE_LIMIT = 0.005
@@ -50,7 +52,7 @@ class DayPlanner:
 
     1. 平地の重賞は、見込みの利益 E（複勝の買い目（``MarkTickets`` の複勝。◎の期待値 1.00 以上・16頭以上のレースの、期待値 1.1 以上・
        複勝 5倍以下の馬を3点まで）の Σ（期待値 − 1））が 0 より大きければ複勝でも勝負（3つの枠の外）。複勝の買い方に合う馬がいなくても、
-       ノルマ参加にはせず、7. の重賞の3連単で勝負する。
+       ノルマ参加にはせず、7. の重賞の買い目で勝負する。
     2. 重賞以外で、新馬戦・7頭以下を除いた E > 0 のレースを、E の大きい順に1日 3つまで勝負レースにする。
     3. 勝負も重賞も無い日は、最大の期待値 M がいちばん高いレースをノルマ参加（日）の予備にする。
     4. 複勝とは別に、当日の予想では、単勝（期待値）（1番人気が 2.3倍以上のレースで、単勝の期待値 1.0 以上・5倍以下の馬を1点）を買い、
@@ -61,8 +63,9 @@ class DayPlanner:
        （勝負（組の期待値）。08 の 2）。1点の額は組の期待値用の財布から（``Wallet.point_yen``）。前日の予想では買わない。
     6. さらに別に、当日の予想では、6番人気以下で3着以内の確率が複勝オッズから見た3着以内率より 0.05 以上高い馬の複勝
        （買い目の ``LONGSHOT_PLACE_LABEL``）を全部買う（勝負（穴馬の複勝）。08 の 2）。1点の額は穴馬の複勝用の財布から。前日の予想では買わない。
-    7. さらに別に、当日の予想では、平地の重賞なら必ず、重賞の3連単（組の確率 0.2% 以上・1,000倍以下の組を、組の期待値の高い順に10点）を、
-       勝負レースの予算 ÷ 10 ずつ買う（勝負（重賞）。08 の 2）。前日の予想では買わない。
+    7. さらに別に、当日の予想では、平地の重賞なら、重賞の買い目（``StakesComboPick``。組の期待値 1.0 以上・1,000倍以下で、消 の馬を含まない
+       3連複（組の確率 0.5% 以上）を期待値の高い順に5点と、3連単（組の確率 0.2% 以上）を同じく10点）を買う（勝負（重賞）。08 の 2）。
+       勝負レースの予算を3連複と3連単に半分ずつ配り、1点はそれを点数で割った額（3連複は予算 ÷ 10、3連単は予算 ÷ 20）。前日の予想では買わない。
     金額は財布（``Wallet``）の予算から。勝負は1点 = 予算 ÷ 3（期待値 1.40 以上は 2単位、ただしケリー基準の4分の1とレースの予算の中）、
     ノルマ参加（日）は1点。複勝1点はその複勝プールの売上の見込みの 0.5% まで。
     1日の勝負の合計が勝負用の残高の 20% を超えれば、E の小さい勝負レースから外す。勝負用の財布が初めの 70% を下回っていれば勝負レースは買わない。
@@ -90,7 +93,7 @@ class DayPlanner:
         if graded:
             if profit > 0:
                 return replace(base, kind=names.MATCH, reason=f"平地の重賞で、見込みの利益 E = {profit:.2f}単位 > 0")
-            return replace(base, reason="平地の重賞で、複勝の買い方に合う馬がいない（重賞の3連単で勝負する）")
+            return replace(base, reason="平地の重賞で、複勝の買い方に合う馬がいない（重賞の買い目で勝負する）")
         if str(header.get("クラス", "")) == NEWCOMER_CLASS:
             return replace(base, reason="新馬戦は勝負レースにしない（過去の走が無く、補正が効かない）")
         if (header.get("頭数") or 0) < MIN_FIELD_SIZE:
@@ -198,7 +201,7 @@ class DayPlanner:
 
     def _with_tickets(self, plans: list[RacePlan], forecasts: list[dict[str, Any]], day: date) -> list[RacePlan]:
         """当日の予想の単勝（期待値）と、◎の期待値 1.00 以上のレースの馬単を足し（4.）、当日の予想の組の期待値の買い目（5.）と
-        6番人気以下の複勝（6.）と、重賞の3連単（7.）を足す。"""
+        6番人気以下の複勝（6.）と、重賞の買い目（7.）を足す。"""
         by_rid = {forecast["rid"]: forecast for forecast in forecasts}
         stopped = self._wallet.stopped(day, WIN_WALLET)
         yen = {label: self._wallet.point_yen(ticket_type, day) for label, ticket_type in _WIN_WALLET_RULES.items()}
@@ -264,21 +267,24 @@ class DayPlanner:
 
 
     def _stakes_ticketed(self, plan: RacePlan, forecast: dict[str, Any], day: date, stopped: bool) -> RacePlan:
-        """平地の重賞の当日の予想なら、重賞の3連単（買い目の ``STAKES_TRIFECTA_LABEL``。組の期待値の高い順に10点。トリガミとオッズの無い組を除く）を、
-        勝負レースの予算を10点で割った額ずつ足す（勝負用の財布）。"""
+        """平地の重賞の当日の予想なら、重賞の買い目（``StakesComboPick``。組の期待値が線以上の3連複と3連単を、消 の馬を含む組を除いて、
+        期待値の高い順に点数まで）を足す。勝負レースの予算を券種に同じ額ずつ配り、1点はそれを点数で割った額（勝負用の財布）。"""
         if not plan.graded:
             return plan
         if forecast.get("timing") != PredictionTiming.RACE_DAY.label:
-            return replace(plan, ticket_reason=_joined(plan.ticket_reason, "重賞の3連単は当日の予想で買う（当日のオッズで組を選ぶ）"))
-        chosen = [ticket for ticket in forecast.get("tickets", []) if ticket.get("rule") == STAKES_TRIFECTA_LABEL and not ticket.get("dropped")]
-        if not chosen:
-            return replace(plan, ticket_reason=_joined(plan.ticket_reason, "重賞の3連単の組が無い（3連単のオッズか組の確率の重みが無い）"))
+            return replace(plan, ticket_reason=_joined(plan.ticket_reason, "重賞の買い目は当日の予想で買う（当日のオッズで組を選ぶ）"))
+        chosen = StakesComboPick.of(forecast, DangerFirst.of(forecast).dangers)
+        if not chosen.tickets:
+            return replace(plan, ticket_reason=_joined(plan.ticket_reason, chosen.reason))
         if stopped:
-            return replace(plan, ticket_reason=_joined(plan.ticket_reason, "勝負用の財布が初めの 70% を下回ったので、重賞の3連単を止めて見直す"))
-        yen = max(100, int(self._wallet.budget(names.MATCH, day) / STAKES_TRIFECTA_POINTS // 100) * 100)
-        picks = tuple(TicketPick(ticket["ticket_type"], str(ticket["combo"]), str(ticket["label"]), ticket.get("value"), ticket.get("odds"), yen, names.MATCH_STAKES)
-                      for ticket in chosen)
-        reason = f"平地の重賞なので、3連単を組の期待値の高い順に {len(picks)}点、勝負レースの予算を{STAKES_TRIFECTA_POINTS}点で割った {yen:,}円ずつ買う"
+            return replace(plan, ticket_reason=_joined(plan.ticket_reason, "勝負用の財布が初めの 70% を下回ったので、重賞の買い目を止めて見直す"))
+        budget = self._wallet.budget(names.MATCH, day) / len(STAKES_POINTS)
+        yen = {label: max(100, int(budget / points // 100) * 100) for label, points in STAKES_POINTS.items()}
+        picks = tuple(TicketPick(ticket["ticket_type"], str(ticket["combo"]), str(ticket["label"]), ticket.get("value"), ticket.get("odds"),
+                                 yen[ticket["rule"]], names.MATCH_STAKES) for ticket in chosen.tickets)
+        bought = "・".join(f"{label} {count}点（{yen[label]:,}円ずつ）" for label in STAKES_POINTS
+                          if (count := sum(1 for ticket in chosen.tickets if ticket["rule"] == label)))
+        reason = f"平地の重賞なので、組の期待値 {STAKES_VALUE_LINE:.2f} 以上の組を期待値の高い順に買う（{bought}。勝負レースの予算を券種に同じ額ずつ）"
         return replace(plan, tickets=plan.tickets + picks, ticket_reason=_joined(plan.ticket_reason, reason))
 
 

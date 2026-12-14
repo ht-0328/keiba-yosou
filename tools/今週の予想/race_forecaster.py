@@ -34,6 +34,8 @@ from 今週の予想.danger_reasons import DangerReasons
 from 今週の予想.forecast_tickets import ForecastTickets
 from 今週の予想.high_payout_picker import HighPayoutPicker
 from 今週の予想.ticket_rules import GRADED_CLASSES
+from 今週の予想.danger_first import DangerFirst
+from 今週の予想.stakes_combo_pick import StakesComboPick
 from 今週の予想.estimated_styles import EstimatedStyles
 from 今週の予想.forecast_version import FORECAST_VERSION
 from 今週の予想.horse_evaluator import HorseEvaluator
@@ -150,7 +152,7 @@ class RaceForecaster:
         race_day = chosen is PredictionTiming.RACE_DAY
         reverse = self._reverse.probability(marked) if race_day else None
         table = marked.assign(**{columns.TRIO_UPSET: grades.trio_upset, columns.REVERSE_EXACTA: self._reverse.buys(reverse)})
-        return {
+        forecast = {
             "version": FORECAST_VERSION, "rid": race_id, "title": card.header_title(header), "header": header, "model": MODEL_NAME,
             "timing": chosen.label, "timing_reason": reason, "pool_free": explained.pool_free,
             columns.WIN_VALUE_BAND: band, **grades.as_dict(), "odds_known": odds_known,
@@ -161,6 +163,13 @@ class RaceForecaster:
             columns.PUBLIC_RULE: self._public.judge(con, race_id, marked) if race_day else None,
             "pace": self._pace(race_id),
         }
+        return self._with_stakes_chosen(forecast)
+
+    @staticmethod
+    def _with_stakes_chosen(forecast: dict[str, Any]) -> dict[str, Any]:
+        """平地の重賞の重賞の買い目を、候補から選んだ組（と、消 の馬を含むので飛ばした組）だけにする（``StakesComboPick``）。重賞でなければそのまま。"""
+        chosen = StakesComboPick.of(forecast, DangerFirst.of(forecast).dangers)
+        return {**forecast, "tickets": chosen.kept(forecast["tickets"])} if chosen.graded else forecast
 
     def _pace(self, race_id: str) -> dict[str, float] | None:
         """予想のペースの確率（展開スコアを足した時点だけ。回顧の表2「予想のペース」に残す）。無ければ None。"""

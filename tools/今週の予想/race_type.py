@@ -22,6 +22,9 @@ HIT_TOTAL_LINE = 1.30
 HIT_SOLO_LINE = 0.75
 #: 高配当狙いにする3連複の荒れ具合（予想の JSON の ``trio_upset``。``TrioUpsetJudge`` が決めたもの）。
 UPSET_LEVELS: tuple[str, ...] = ("大荒れ", "超荒れ")
+#: 的中狙いの型の文の終わり（買い目の出ないレースと、重賞の買い目だけが出るレース）。
+_HIT_SKIPPED = "人気上位で決まる見込みで、配当が見合わないので買い目は出さない"
+_HIT_BOUGHT = "人気上位で決まる見込みで、配当が見合わないので印の買い目は出さない"
 #: 3連複の荒れ具合のいちばん下の区分（「固いの見込み」とは言わないので、言い方を分ける）。
 _SOLID = "固い"
 
@@ -32,7 +35,7 @@ class RaceType:
 
     - 的中狙い: 人気上位の馬が強く、その馬たちで決まると見えるレース。1・2番人気の3着以内の確率の合計が ``HIT_TOTAL_LINE`` 以上か、
       1番人気の3着以内の確率が ``HIT_SOLO_LINE`` 以上。その馬が 消 か 注 止まり（AI かロジックが疑った馬）なら、的中狙いにしない。
-      的中狙いのレースは買い目を出さない（印の形で買うと、過去のどの期間でも回収率が 100% を割った）。
+      的中狙いのレースは印の買い目を出さない（印の形で買うと、過去のどの期間でも回収率が 100% を割った）。平地の重賞だけは、重賞の買い目を出す。
     - 高配当狙い: 的中狙いでなく、3連複の荒れ具合が ``UPSET_LEVELS``（大荒れ・超荒れ）の見込み。
     - 期待値狙い: どちらでもない。
     直した1着の確率（``public_rule`` の ``corrected``）が無い予想は判定できない（``kind`` が None。木曜・前日の予想など）。
@@ -82,21 +85,21 @@ class RaceType:
     def text(self, bought: bool = True) -> str:
         """通知の1行。買い目の出るレースは型（例 ``型: 期待値狙い（1・2番人気の3着以内の確率の合計 1.05・3連複は中荒れの見込み）``）、
         出ないレース（``bought`` が偽）は型のあとに見送り（例 ``型: 的中狙い → 見送り（…）``）。言うことと買うものを食い違わせないため。
-        かっこの中は、型を決めるのに使った数。"""
+        かっこの中は、型を決めるのに使った数。的中狙いで買い目の出るレース（平地の重賞）は、印の買い目を出さないことだけを言う。"""
         if not self.judged:
             return f"型: 判定できない（{self.reason}）"
         doing = self.kind if bought else f"{self.kind} → {SKIP}"
-        return f"型: {doing}（{self._materials()}）"
+        return f"型: {doing}（{self._materials(bought)}）"
 
-    def _materials(self) -> str:
+    def _materials(self, bought: bool = False) -> str:
         """型を決めるのに使った数の言い方。"""
         level = _level_words(self.level)
+        ending = _HIT_BOUGHT if bought else _HIT_SKIPPED
         if self.kind == HIT and len(self.strong) == 1:
-            return (f"1番人気の {self.strong[0]} の3着以内の確率 {self.solo_rate:.0%}（{HIT_SOLO_LINE:.0%} 以上）。"
-                    "人気上位で決まる見込みで、配当が見合わないので買い目は出さない")
+            return f"1番人気の {self.strong[0]} の3着以内の確率 {self.solo_rate:.0%}（{HIT_SOLO_LINE:.0%} 以上）。{ending}"
         if self.kind == HIT:
             return (f"1・2番人気の {'・'.join(str(number) for number in self.strong)} の3着以内の確率の合計 {self.heads_rate:.2f}"
-                    f"（{HIT_TOTAL_LINE:.2f} 以上）。人気上位で決まる見込みで、配当が見合わないので買い目は出さない")
+                    f"（{HIT_TOTAL_LINE:.2f} 以上）。{ending}")
         heads = (f"1・2番人気の3着以内の確率の合計 {self.heads_rate:.2f}" if self.heads_rate is not None
                  else "1・2番人気に 消 か 注 の馬がいる")
         return f"{heads}・{level}"
