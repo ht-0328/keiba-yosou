@@ -528,7 +528,7 @@ function ticketSection(forecast) {
   const tickets = forecast.tickets || [];
   const box = el("div", {}, el("h3", {}, "買い目（印のルール。設計書「買うレースと買い目を決める」08 の 2）"));
   box.append(el("div", {class: "note"}, (forecast.odds_known ? "締め切り前のオッズ（取り込んだ時点のもの）で、期待値・組の確率・トリガミを付けた。" : "オッズが無いので、期待値とトリガミは出ない（複勝と、期待値で絞る3連単・3連複は0点）。")
-    + " 3連複・3連単の期待値は、市場が見た組の確率 × 3頭の「モデル ÷ 市場」の比。線を引いた買い目は外したもの（トリガミ・オッズ無し）。今の決まりで実際に買うのは、複勝と、当日の予想の単勝（期待値）と ◎の単勝の期待値が 1.00 以上のレースの馬単と、当日の予想の組の期待値の枠連・馬連・馬単・ワイド・3連複・3連単（「（組の期待値）」の買い目）で、ほかの券種は参考。"));
+    + " 3連複・3連単の期待値は、市場が見た組の確率 × 3頭の「モデル ÷ 市場」の比。線を引いた買い目は外したもの（トリガミ・オッズ無し・消 の馬を含む）。今の決まりで実際に買うのは、複勝と、当日の予想の単勝（期待値）と ◎の単勝の期待値が 1.00 以上のレースの馬単と、当日の予想の組の期待値の枠連・馬連・馬単・ワイド・3連複・3連単（「（組の期待値）」の買い目）と、平地の重賞の重賞の買い目（「（重賞）」の買い目）で、ほかの券種は参考。"));
   if (!tickets.length) { box.append(el("div", {class: "note"}, "買い目は無い（◎ が無い、または複勝の期待値が線に届かない）。")); return box; }
   const groups = new Map();
   tickets.forEach((t) => { if (!groups.has(t.rule)) groups.set(t.rule, []); groups.get(t.rule).push(t); });
@@ -564,7 +564,7 @@ function showForecast(main, data) {
       head.append(el("div", {class: "note"}, el("b", {}, "買うレース: " + p.kind), "。" + p.reason + "。"
         + (picks ? " 複勝 " + picks + "（合計 " + (p.place_yen ?? p.stake_yen).toLocaleString() + "円）。" : "")
         + (p.ticket_reason ? " " + p.ticket_reason + "。" : "")
-        + (tickets ? " " + tickets + "（合計 " + p.ticket_yen.toLocaleString() + "円。◎ の単勝・馬単は単勝・馬単用、組の期待値の買い目は組の期待値用の財布から）。" : "")
+        + (tickets ? " " + tickets + "（合計 " + p.ticket_yen.toLocaleString() + "円。◎ の単勝・馬単は単勝・馬単用、組の期待値の買い目は組の期待値用、重賞の買い目は勝負用の財布から）。" : "")
         + " 見込みの利益 E = " + Number(p.profit_units).toFixed(2) + "単位。計画は設計書「買うレースと買い目を決める」03・08 の 1 の決まりで、財布（reports/回顧/財布.json）の予算から決める。"));
     }
   }
