@@ -11,13 +11,11 @@ from .late_bets import LateBets
 PROJECT = Path(__file__).resolve().parents[2]
 DEFAULT_FOLDER = PROJECT / "reports" / "発走前の通知" / "地方"
 _SUFFIX = ".直前.json"
-#: 通知が、過去に確かめた買い方（check.py）と同じ決まりで買い目を出した最初の開催日。これより前の買い目は、当日の予想を N を使うモデルで
-#: 出していたり、馬単と 3連単を買う馬の全部で買っていたりして、選び方が違うので、実際の成績には既定では入れない。
-FIRST_COMPARABLE_DAY = "2026-12-01"
 
 
 class SavedLateBets:
-    """開催日のフォルダ名は YYYY-MM-DD。``read`` は（レースID, 直前の買い目）を開催日・レースID の順に返す。"""
+    """開催日のフォルダ名は YYYY-MM-DD。``read`` は（レースID, 直前の買い目）を開催日・レースID の順に返す。
+    集めるのは、今の決まり（消 → 軸 → 型 → 印 → 買い目）で書いたファイル（型のあるもの）だけ。前の決まりで書いたファイルは、買う馬の選び方が違うので入れない。"""
 
     def __init__(self, folder: Path = DEFAULT_FOLDER, file: LateBetFile | None = None) -> None:
         self._folder = folder
@@ -30,6 +28,6 @@ class SavedLateBets:
         for day in days:
             for path in sorted(day.glob(f"*{_SUFFIX}")):
                 bets = self._file.read(path)
-                if bets is not None:
+                if bets is not None and bets.kind:
                     found.append((path.name.removesuffix(_SUFFIX), bets))
         return found

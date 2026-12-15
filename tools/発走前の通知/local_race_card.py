@@ -7,17 +7,20 @@ from dataclasses import dataclass, field
 
 import pandas as pd
 
-from 地方の直前の買い目.late_bets import LateBets
+from 今週の予想.forecast_columns import HORSE_NO, MARK
+from 今週の予想.mark_rule import NO_MARK
 
-from 地方の推奨買目.mark_bets import MarkBets
+from 地方の直前の買い目.late_bets import SKIP, STAKE, LateBets
 
 from 高知ファイナルの買い目.final_bets import FinalBets
 
 from 発走前の通知.bet_footer import BetFooter
 from 発走前の通知.local_expectation import LocalExpectation
 
-#: 画像の買い目の欄の札（印の買い目。中央の通知と同じ言葉）。
-MARK_LABEL = "印の買い目"
+#: 買い目の欄の名前（通知の文の見出しと、画像の買い目の欄の札）。
+BETS_LABEL = "買い目"
+#: 前日の時点の買い目の欄に書く理由。
+NOT_RACE_DAY_NOTE = "馬体重が届く前の前日の時点では出さない"
 
 
 @dataclass(frozen=True)
@@ -31,7 +34,7 @@ class LocalRaceCard:
     #: 時点（``当日の時点`` か ``前日の時点（馬体重が届く前なのでオッズだけ）``）。
     timing: str
     race_day: bool
-    #: 印の順（◎○▲△☆注、最後に無印）に並べた全頭。列名は ``今週の予想.forecast_columns``。
+    #: 印の順（◎○▲△☆注消、最後に無印）に並べた全頭。列名は ``今週の予想.forecast_columns``。
     table: pd.DataFrame
     #: 馬番 → 枠番（馬番の色づけに使う。無い馬は色を付けない）。
     frames: Mapping[int, int]
@@ -41,11 +44,9 @@ class LocalRaceCard:
     styles: Mapping[int, str] = field(default_factory=dict)
     #: 馬番 → 騎手名（略称。``RaceJockeys``）。無い馬は入らない。
     jockeys: Mapping[int, str] = field(default_factory=dict)
-    #: レースの期待度（直前の買い目の線への近さの点数と S・A・B・C。``LocalExpectation.of``）。買い目はこれで変えない。
+    #: レースの期待度（勝負のレースの線への近さの点数と S・A・B・C。``LocalExpectation.of``）。買い目はこれで変えない。
     expectation: LocalExpectation = field(default_factory=lambda: LocalExpectation(None, None))
-    #: 印の買い目（``MarkRecommender``。当日の時点だけ。無ければ空）。
-    marks: MarkBets = field(default_factory=MarkBets)
-    #: 直前の買い目（道具「地方の直前の買い目」。当日の時点だけ。ファイルが無ければ None で、文に出さない）。確かめ中。
+    #: 直前の買い目（道具「地方の直前の買い目」。型・印・勝負のレースの買い目。当日の時点だけ。ファイルが無ければ None で、文に出さない）。
     late: LateBets | None = None
     #: 高知ファイナルの買い目（道具「高知ファイナルの買い目」。高知のその日の最終レース「ファイナルレース」だけ。ファイルが無ければ None で、文に出さない）。
     kochi_final: FinalBets | None = None
@@ -64,10 +65,24 @@ class LocalRaceCard:
 
     @property
     def footer(self) -> BetFooter:
-        """画像の買い目の欄（印の買い目の見出し（買うか見送りか・合計・戻る額）と、買い方ごとの行）。
-        買い方の行が無い（前日の時点・出せなかった）ときは「なし」と、あれば理由。"""
-        if self.marks.empty:
-            return BetFooter(MARK_LABEL, notes=() if self.race_day else ("馬体重が届く前の前日の時点では出さない",))
-        if not self.marks.lines:
-            return BetFooter(MARK_LABEL, notes=(self.marks.heading,))
-        return BetFooter(MARK_LABEL, (self.marks.heading, *self.marks.lines))
+        """画像の買い目の欄。勝負のレースは買い目の行と合計、それ以外は「なし」と理由（見送りの理由・出せなかった理由・前日の時点）。"""
+        if self.late is None:
+            return BetFooter(BETS_LABEL, notes=() if self.race_day else (NOT_RACE_DAY_NOTE,))
+        if self.late.empty:
+            return BetFooter(BETS_LABEL, notes=(self.bet_reason,))
+        return BetFooter(BETS_LABEL, tuple(self.bet_lines), f"合計 {self.late.points}点 {self.late.points * STAKE:,}円（1点 {STAKE}円）")
+
+    @property
+    def bet_lines(self) -> list[str]:
+        """勝負のレースの買い目の行（馬番のあとに、その馬の印を添える。例 ``3◎``）。買い目が無ければ空。"""
+        if self.late is None:
+            return []
+        marks = {int(no): mark for no, mark in zip(self.table[HORSE_NO], self.table[MARK]) if pd.notna(no) and mark != NO_MARK}
+        return self.late.lines(lambda no: f"{no}{marks.get(no, '')}")
+
+    @property
+    def bet_reason(self) -> str:
+        """買い目が無い理由。見送りのレースは ``型: 見送り。<線に届かなかったもの>``、型を決められなかったレースはその理由。"""
+        if self.late is None:
+            return ""
+        return f"型: {SKIP}。{self.late.reason}" if self.late.kind == SKIP else self.late.reason

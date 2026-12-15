@@ -28,7 +28,6 @@ from 発走前の通知.local_day_results import LocalDayResults
 from 発走前の通知.local_forecast_runner import LocalForecastRunner
 from 発走前の通知.local_forecast_store import LocalForecastStore
 from 発走前の通知.local_race_message import LocalRaceMessage
-from 発走前の通知.local_mark_bets import LocalMarkBets
 from 発走前の通知.local_race_schedule import LocalRaceSchedule
 from 発走前の通知.race_message import RaceMessage
 from 発走前の通知.race_schedule import RaceSchedule
@@ -80,14 +79,14 @@ class NotifierParts:
 
     @classmethod
     def local(cls) -> NotifierParts:
-        """地方: 地方の元DB のレース一覧、nvstore、地方の予想（predict と荒れ具合。朝に事実表の写しを作り、予想はそれを使う）、馬場の傾向と印と印の買い目の文と表の画像、予想の JSON の保存。
-        印の買い目の係数（reports/地方の推奨買目/係数.json）が無ければここで止まる。発走前に、そのレースの時系列オッズ（直前の買い目の材料）も取る。
+        """地方: 地方の元DB のレース一覧、nvstore、地方の予想（predict と荒れ具合と直前の買い目。朝に事実表の写しを作り、予想はそれを使う）、
+        馬場の傾向と印と買い目の文と表の画像、予想の JSON の保存。発走前に、そのレースの時系列オッズ（直前の買い目の材料）も取る。
         ばんえい（帯広）のレースも同じ一覧に入れ、予想・文・保存先だけを道具「ばんえいの予想」のものに振り分ける（取り込みは地方と同じ nvstore）。
-        その日の成績は、直前の買い目の成績（``LocalDayResults``。その日と通算）。"""
+        その日の成績は、勝負のレースの買い目（直前の買い目）の成績（``LocalDayResults``。その日と通算）。"""
         store = LocalForecastStore()
         schedule = LocalRaceSchedule(banei=True)
         banei_store = BaneiForecastStore()
-        message = LocalRaceMessage(store, schedule, mark_bets=LocalMarkBets(),
+        message = LocalRaceMessage(store, schedule,
                                    tendencies=TrackTendencies(default=db.LOCAL), styles=RaceStyles.local())
         return cls(schedule=schedule, fetcher=StoreFetcher.local(history=store.odds_history_path),
                    runner=VenueRoutedRunner(LocalForecastRunner(store=store, facts_cache=FACTS_CACHE_FOLDER), BaneiForecastRunner(store=banei_store)),

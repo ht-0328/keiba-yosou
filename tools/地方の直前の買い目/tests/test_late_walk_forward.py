@@ -34,6 +34,7 @@ def test_区切りごとに_それより前のレースだけで学ぶ(tmp_path:
     assert seen == [pd.Timestamp("2024-03-31"), pd.Timestamp("2024-06-30")]
     assert scored[c.RACE_DATE].min() == pd.Timestamp("2024-04-01") and scored[c.RACE_DATE].max() == rows[c.RACE_DATE].max()
     assert scored.loc[scored[c.HORSE_NO] == 1, c.LIKENESS].eq(0.9).all()
+    assert scored[c.MARKET_TOP3].between(0, 1).all()                       # 物差しも、その区切りより前のレースだけで作って付ける
 
 
 def test_当てられるレースが無ければ_ValueError(tmp_path: Path) -> None:
@@ -54,4 +55,7 @@ def test_学習用の表が無い_列が足りない(tmp_path: Path) -> None:
     path = tmp_path / "足りない.pkl"
     material().drop(columns=[c.WIN_TEACHER]).to_pickle(path)
     with pytest.raises(ValueError, match="win_teacher"):
+        LateTrainingTable(path).load()
+    material().drop(columns=[c.PLACED]).to_pickle(path)                    # 3着以内かの列が無い（前の形の表）
+    with pytest.raises(ValueError, match="placed.*training_table.py"):
         LateTrainingTable(path).load()
