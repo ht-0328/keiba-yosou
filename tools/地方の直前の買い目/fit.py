@@ -1,4 +1,4 @@
-"""地方の直前の買い目: 2つのモデル（買う馬らしさ・単勝の戻りの見込み）を、学習用の表の全部で学んで保存する。
+"""地方の直前の買い目: 2つのモデル（買う馬らしさ・単勝の戻りの見込み）と、同じオッズの馬が来た率の物差しを、学習用の表の全部で作って保存する。
 
     uv run python tools/地方の直前の買い目/fit.py           # reports/地方の直前の買い目/models/ に書く（2〜3分）
 
@@ -23,6 +23,7 @@ from 地方の直前の買い目.late_columns import FEATURES, RACE_DATE, RACE_I
 from 地方の直前の買い目.late_model_store import DEFAULT_FOLDER, LateModelStore  # noqa: E402
 from 地方の直前の買い目.late_models import SEEDS, LateModels  # noqa: E402
 from 地方の直前の買い目.late_training_table import DEFAULT_PATH, LateTrainingTable  # noqa: E402
+from 地方の直前の買い目.market_scale import MarketScale  # noqa: E402
 
 
 def main(args: argparse.Namespace) -> None:
@@ -31,7 +32,9 @@ def main(args: argparse.Namespace) -> None:
     meta = {"学んだ日": date.today().isoformat(), "レース数": int(rows[RACE_ID].nunique()), "頭数": int(len(rows)),
             "最初の開催日": f"{rows[RACE_DATE].min():%Y-%m-%d}", "最後の開催日": f"{rows[RACE_DATE].max():%Y-%m-%d}",
             "特徴量": list(FEATURES), "種": list(SEEDS)}
-    folder = LateModelStore(args.out).save(models, meta)
+    store = LateModelStore(args.out)
+    folder = store.save(models, meta)
+    store.save_scale(MarketScale.fit(rows))
     print(f"書きました: {folder}（{meta['レース数']:,} レース・{meta['最初の開催日']}〜{meta['最後の開催日']}）")
 
 

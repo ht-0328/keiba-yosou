@@ -12,13 +12,13 @@
     uv run python tools/発走前の通知/notify.py --no-prepare          # 朝の準備を飛ばす（週末の予想を済ませてあるとき）
     uv run python tools/発走前の通知/notify.py --no-sync             # 出馬表の取り込み（jvstore sync）だけ飛ばす
     uv run python tools/発走前の通知/notify.py --minutes 10          # 発走の何分前に始めるか（既定は設定ファイルか 10）
-    uv run python tools/発走前の通知/notify.py --local               # 地方競馬（nvdata-store の速報と地方の予想モデル。印と、当日の印の買い目・直前の買い目）
+    uv run python tools/発走前の通知/notify.py --local               # 地方競馬（nvdata-store の速報と地方の予想モデル。型・印と、勝負のレースの買い目）
 
 ウェブフック URL は reports/発走前の通知/設定.json（{"webhook_url": "https://discord.com/api/webhooks/…"}）か、
 環境変数 KEIBA_DISCORD_WEBHOOK に置く（Git には入れない）。
 速報の取り込みは隣の jvdata-store（jvstore）、予想は tools/今週の予想/forecast.py を別プロセスで動かす。
-地方（--local）は nvdata-store（nvstore）と地方の予想モデル（yosou.local_form_aptitude_top3 の predict）。印の買い目は道具「地方の推奨買目」
-（係数 reports/地方の推奨買目/係数.json が要る。無ければ tools/地方の推奨買目/fit.py で当てはめる）。朝の全レースの予想は無く、
+地方（--local）は nvdata-store（nvstore）と地方の予想モデル（yosou.local_form_aptitude_top3 の predict）。型・印・買い目は道具「地方の直前の買い目」
+（2つのモデルと物差し reports/地方の直前の買い目/models/ が要る。無ければ tools/地方の直前の買い目/fit.py で作る）。朝の全レースの予想は無く、
 馬体重が届く前のレースは前日の時点（オッズだけ）で予想する。
 中央の朝の全レースの予想（見立てを作って保存し、発走前の予想は読むだけで済ませる）は、最初に通知するレースの取り込みの4分前で打ち切る
 （その時刻を過ぎて起動したら始めない）。打ち切ったレースは、通知と通知の間の空いた時間（次の通知の取り込みまで4分以上あるとき）に、
@@ -32,7 +32,7 @@ WIN5 の予想（予想「近走と適性からWIN5の買い目を決める」�
 予想が終わったら、買う／見送り・買い目・当たる確率・日の期待値を投稿する（1レース目の発走の 15〜20分前に届く。発走時刻までに終わらなければ投稿せずに知らせる）。
 WIN5 の予算と線は、予想のパッケージの formation/buying_defaults.py の既定（ここでは変えない）。WIN5 が失敗しても、ほかのレースの通知は続ける。
 最後のレースの通知のあと、発走の 30 分後まで待って結果の速報（0B15）を取り込み、その日の成績を投稿する（結果待ちのレースがあれば 10 分おきに取り直し、
-発走の 70 分後には届いた分だけで投稿する）。中央は道具「その日の結果」と同じ表（reports/その日の結果/<開催日>.md を添付）の合計、地方は直前の買い目の
+発走の 70 分後には届いた分だけで投稿する）。中央は道具「その日の結果」と同じ表（reports/その日の結果/<開催日>.md を添付）の合計、地方は勝負のレースの買い目の
 その日と通算の成績（reports/地方の直前の買い目/results.md を添付）。朝には、予想はあるのに成績を投稿していない前の日（7 日前まで。パソコンを切るなどで
 最後のレースまで動かなかった日）を先に投稿する。投稿した日は reports/発走前の通知/成績の投稿/ に残す。成績を出せなくても、レースの通知は続ける。
 ダブルクリックなら同じフォルダの run.bat。毎日自動で動かすなら register_task.bat（中央は 8:30、地方は 8:35 の2つのタスク。解除は unregister_task.bat）。

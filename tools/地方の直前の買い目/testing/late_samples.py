@@ -9,7 +9,8 @@ from 地方の直前の買い目 import late_columns as c
 
 
 def material(races: int = 1, heads: int = 6, seed: int = 0, start: str = "2024-01-01") -> pd.DataFrame:
-    """``races`` レース × ``heads`` 頭。レースは1日に1つずつ。オッズと確率は乱数（種で決まる）。結果の列も付ける。"""
+    """``races`` レース × ``heads`` 頭。レースは1日に1つずつ。オッズと確率は乱数（種で決まる）。結果の列も付ける
+    （3着以内は、勝った馬と、馬番がその次・次の次の馬）。"""
     rng = np.random.default_rng(seed)
     rows = []
     for index in range(races):
@@ -26,5 +27,6 @@ def material(races: int = 1, heads: int = 6, seed: int = 0, start: str = "2024-0
                          c.PLACE_LOW_A: max(1.0, odds[horse] / 4) * 1.1,
                          c.WIN_MODEL: share[horse], c.TOP3_MODEL: min(0.95, share[horse] * 2.5), c.WIN_FREE: share[horse] * 0.9,
                          c.TOP3_FREE: min(0.95, share[horse] * 2.2), c.FINAL_ODDS: odds[horse] * 0.8, c.WON: int(horse == winner),
+                         c.PLACED: int((horse - winner) % heads < 3),
                          c.WIN_TEACHER: share[horse] * (1.5 if horse % 2 else 0.7)})
     return pd.DataFrame(rows)

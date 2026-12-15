@@ -12,6 +12,8 @@ from yosou.shared.feature import PredictionTiming
 
 from 地方の直前の買い目 import late_columns as c
 from 地方の直前の買い目.late_bet_file import LateBetFile
+from 地方の直前の買い目.late_bets import SKIP
+from 地方の直前の買い目.market_scale import MarketScale
 from 地方の直前の買い目.testing.fake_models import FakeModels
 
 from 発走前の通知.late_bet_writer import LateBetWriter
@@ -30,6 +32,10 @@ class _Store:
         if self._models is None:
             raise FileNotFoundError("直前の買い目のモデルがありません")
         return self._models
+
+    def load_scale(self) -> MarketScale:
+        """折れ線の無い物差し（単勝オッズからの計算値をそのまま使う）。"""
+        return MarketScale({})
 
 
 class _Probabilities:
@@ -60,10 +66,10 @@ def _writer(models: FakeModels | None, probabilities: _Probabilities | None = No
     return LateBetWriter(store=_Store(models), probabilities=probabilities or _Probabilities())
 
 
-def test_当日の時点は_時系列オッズと予想の確率から買う馬を決めて書く(tmp_path: Path) -> None:
+def test_当日の時点は_時系列オッズと予想の確率から型と印を決めて書く(tmp_path: Path) -> None:
     out = tmp_path / "日" / f"{RID}.直前.json"
-    bets = _writer(FakeModels({6: 0.5}, {6: 1.2})).write(None, RID, out, _odds_db(tmp_path / "ts.duckdb"), None, PredictionTiming.RACE_DAY)
-    assert [pick.horse_no for pick in bets.picks] == [6] and bets.picks[0].odds == 12.0
+    bets = _writer(FakeModels({6: 0.7}, {6: 1.2})).write(None, RID, out, _odds_db(tmp_path / "ts.duckdb"), None, PredictionTiming.RACE_DAY)
+    assert bets.kind == SKIP and bets.reason == "7頭（11頭以上で買う）" and bets.marks.horses("◎") == [1]   # 7頭なので見送り。印は付く
     assert LateBetFile().read(out) == replace(bets, closeness=round(bets.closeness, 4)) and bets.announced == "11181530"   # 線への近さは小数4桁で書く
 
 

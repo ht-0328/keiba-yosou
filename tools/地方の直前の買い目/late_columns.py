@@ -29,9 +29,10 @@ MATERIAL_COLUMNS: tuple[str, ...] = (RACE_ID, HORSE_NO, RACE_DATE, FIELD_SIZE, O
                                      ODDS_BACK_2, ODDS_BACK_5, ODDS_BACK_35, PLACE_LOW, PLACE_HIGH, PLACE_LOW_A,
                                      WIN_MODEL, TOP3_MODEL, WIN_FREE, TOP3_FREE)
 
-#: 学習用の表だけにある結果の列: 確定の単勝オッズ・1着か・確定オッズを材料にした当日の予想の 1着の確率（先生）。
+#: 学習用の表だけにある結果の列: 確定の単勝オッズ・1着か・3着以内か・確定オッズを材料にした当日の予想の 1着の確率（先生）。
 FINAL_ODDS = "final_odds"
 WON = "won"
+PLACED = "placed"
 WIN_TEACHER = "win_teacher"
 
 #: オッズの今の値・前の断面からの大きな動き・予想と市場の差（市場の見立て・人気順・予想の確率など）。
@@ -50,3 +51,9 @@ FEATURES: tuple[str, ...] = BASE_FEATURES + MOVEMENT_FEATURES
 #: モデルの出力の列: 買う馬らしさ（確定オッズを知っている予想が買う馬である確率）と、単勝を買ったときの戻りの見込み（1 が元）。
 LIKENESS = "likeness"
 PAYBACK = "payback"
+
+#: 印と買い目を決める流れ（``LateFlow``）が足す列: 人気順（今の単勝オッズの低い順。同じオッズは同じ順位）・
+#: 見立ての順位（オッズを使わない出馬表の時点の予想の 3着以内の確率の高い順）・同じオッズの馬が実際に 3着以内に来た率（``MarketScale``）。
+POPULARITY = "popularity"
+FREE_RANK = "free_rank"
+MARKET_TOP3 = "market_top3"

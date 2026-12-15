@@ -80,7 +80,7 @@ def _write_upsets(con: duckdb.DuckDBPyConnection, rid: str, path: Path, upset_fi
         upset_file.write(path, UpsetProbabilities().of(con, rid, list(UPSET_BETS)))
     except (FileNotFoundError, LookupError, ValueError) as error:
         upset_file.write_reason(path, str(error))
-    except Exception as error:  # noqa: BLE001 — 荒れ具合が出せなくても、予想（印と印の買い目）は通知する
+    except Exception as error:  # noqa: BLE001 — 荒れ具合が出せなくても、予想（印と買い目）は通知する
         upset_file.write_reason(path, f"{type(error).__name__}: {error}")
 
 

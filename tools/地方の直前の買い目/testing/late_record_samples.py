@@ -7,14 +7,15 @@ from pathlib import Path
 import duckdb
 
 from 地方の直前の買い目.late_bet_file import LateBetFile
-from 地方の直前の買い目.late_bets import LateBets
+from 地方の直前の買い目.late_bets import BATTLE, SKIP, LateBets
 from 地方の直前の買い目.late_pick import LatePick
 
-#: 12/02 の2レース（A は買う馬あり・B は買う馬なし）と、12/03 の2レース（C は結果あり・D は結果待ち）。
+#: 12/02 の2レース（A は勝負・B は見送り）と、12/03 の2レース（C は結果あり・D は結果待ち。どちらも勝負）。12/01 の Z は前の決まりで書いたファイル。
+Z = "2026120144120101"
 A, B, C, D = "2026120244120105", "2026120244120106", "2026120344120107", "2026120344120108"
-#: 6 → 2 → 1・3・4 の 3連単 3点と、馬単 6 → 2 の 1点も買う馬。
+#: 単勝 6・馬単 6 → 2・3連単 6 → 2 → 1・3・4（3点）を買う馬。
 FULL = LatePick(6, 12.0, 0.65, 1.2, (2, 1, 3, 4), (2,), (2,))
-#: 単勝だけを買う馬。
+#: 前の決まりで書いた、単勝だけを買う馬。
 SINGLE = LatePick(6, 12.0, 0.5, 1.2, ())
 _KEY = ("開催年", "開催月日", "競馬場コード", '"開催回[第N回]"', '"開催日目[N日目]"', "レース番号")
 #: 払戻の表の名前と、組を入れる列。
@@ -36,10 +37,11 @@ def local_db(path: Path) -> Path:
 
 
 def saved_bets(folder: Path) -> Path:
-    """通知が書いた直前の買い目のファイル（A・B・C・D）。A は馬単と 3連単も買う馬、C・D は単勝だけの馬。"""
+    """通知が書いた直前の買い目のファイル（Z・A・B・C・D）。Z は前の決まりで書いたもの（型が無い）で、成績には入らない。"""
     file = LateBetFile()
-    file.write(folder / "2026-12-02" / f"{A}.直前.json", LateBets((FULL,)))
-    file.write(folder / "2026-12-02" / f"{B}.直前.json", LateBets.none("線以上の馬がいない"))
-    file.write(folder / "2026-12-03" / f"{C}.直前.json", LateBets((SINGLE,)))
-    file.write(folder / "2026-12-03" / f"{D}.直前.json", LateBets((SINGLE,)))
+    file.write(folder / "2026-12-01" / f"{Z}.直前.json", LateBets((SINGLE,)))
+    file.write(folder / "2026-12-02" / f"{A}.直前.json", LateBets((FULL,), kind=BATTLE))
+    file.write(folder / "2026-12-02" / f"{B}.直前.json", LateBets((), "買う馬らしさ 0.40（0.60 以上で買う）", kind=SKIP))
+    file.write(folder / "2026-12-03" / f"{C}.直前.json", LateBets((FULL,), kind=BATTLE))
+    file.write(folder / "2026-12-03" / f"{D}.直前.json", LateBets((FULL,), kind=BATTLE))
     return folder

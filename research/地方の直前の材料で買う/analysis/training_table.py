@@ -13,7 +13,7 @@
 
 表の行は、通知が買い目を決めるときに見えていたものにそろえる（README の「分かったこと」の 12・13・15）:
 - --minutes は、当日の予想に渡したオッズの時刻（pred-stale12 の 12分前）と同じにする。通知では、予想に渡すオッズと今の断面は同じ時刻のものである。
-- 着順の無い馬（競走中止など）は、負けた馬として残す。落とすと、残りの馬のオッズの合計から「このレースは走り切らない馬がいる」と読めてしまう。
+- 着順の無い馬（競走中止など）は、負けた馬（1着でも 3着以内でもない馬）として残す。落とすと、残りの馬のオッズの合計から「このレースは走り切らない馬がいる」と読めてしまう。
 - 今の断面にオッズのあった馬が表にそろわないレース（断面のあとに取消・除外になった馬がいる、予想の無い馬がいる）は、レースごと外す。
 - 同じ分に断面が2つあるときは、あとに届いたほうを使う（通知の時系列オッズの DB に残るのも、あとの断面である）。
 1着の馬がちょうど1頭のレースだけを残す。
@@ -105,7 +105,8 @@ def main(args: argparse.Namespace) -> None:
     table = table[(table[c.FINAL_ODDS] > 0) & (table[c.ODDS_NOW] > 0)]
     table = table[table.groupby(c.RACE_ID)[c.WON].transform("sum") == 1]
     table = same_field(table, now)
-    out = table[[*c.MATERIAL_COLUMNS, c.FINAL_ODDS, c.WON, c.WIN_TEACHER]].reset_index(drop=True)
+    table = table.assign(**{c.PLACED: table["finish"].between(1, 3).astype(int)})
+    out = table[[*c.MATERIAL_COLUMNS, c.FINAL_ODDS, c.WON, c.PLACED, c.WIN_TEACHER]].reset_index(drop=True)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     out.to_pickle(args.out)
     print(f"書きました: {args.out}（{out[c.RACE_ID].nunique():,} レース・{len(out):,} 頭・{out[c.RACE_DATE].min()}〜{out[c.RACE_DATE].max()}）")

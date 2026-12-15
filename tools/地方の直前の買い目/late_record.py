@@ -9,7 +9,7 @@ import pandas as pd
 
 from 共通 import db
 
-from .late_bets import LateBets
+from .late_bets import BATTLE, UNDECIDED, LateBets
 from .late_pick import LatePick
 from .late_settlement import COLUMNS, LateSettlement
 from .repository import ExactaPayoutRepository, TrifectaPayoutRepository, WinPayoutRepository
@@ -61,7 +61,8 @@ class LateRecord:
         return LateRecord([(rid, bets) for rid, bets in self.saved if rid[:8] == key], settled)
 
     def note(self) -> str:
-        """何レースのうち何頭を買ったかの1行。"""
-        unavailable = sum(1 for _, bets in self.saved if bets.empty and "いない" not in bets.reason)
-        return (f"通知が買い目を決めた {len(self.saved):,} レースのうち、買う馬がいたのは {len({rid for rid, _ in self.picks}):,} レース"
-                f"（{len(self.picks):,} 頭）、材料がそろわず出せなかったのは {unavailable:,} レース。結果のあるのは {len(self.settled):,} 頭。1点 100円。")
+        """何レースのうち何レースを買ったかの1行。"""
+        battles = sum(1 for _, bets in self.saved if bets.kind == BATTLE)
+        unavailable = sum(1 for _, bets in self.saved if bets.kind == UNDECIDED)
+        return (f"通知が型を決めようとした {len(self.saved):,} レースのうち、勝負のレースは {battles:,} レース、"
+                f"材料がそろわず決められなかったのは {unavailable:,} レース。結果のあるのは {len(self.settled):,} レース。1点 100円。")

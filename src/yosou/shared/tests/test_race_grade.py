@@ -72,7 +72,7 @@ def test_local_expectation_grades_the_closeness_to_the_late_bet_lines() -> None:
     assert EXPECTATION_LINES["S"] == 1.0 and EXPECTATION_LINES["A"] == 0.85 and EXPECTATION_LINES["B"] == 0.5
     assert scale.of(1.0) == "S" and scale.of(0.999) == "A" and scale.of(0.85) == "A" and scale.of(0.849) == "B"
     assert scale.of(0.5) == "B" and scale.of(0.49) == "C" and scale.of(-0.2) == "C" and scale.of(None) is None and scale.of(float("nan")) is None
-    assert LocalExpectationScale.legend() == "期待度の点数は直前の買い目の線への近さ。S 1 以上・A 0.85 以上・B 0.5 以上・C 0.5 未満"
+    assert LocalExpectationScale.legend() == "期待度の点数は勝負のレースの線への近さ。S 1 以上・A 0.85 以上・B 0.5 以上・C 0.5 未満"
 
 
 def test_local_bet_profit_sums_the_value_edges_of_the_recommended_tickets() -> None:

@@ -7,12 +7,12 @@ from pathlib import Path
 import pandas as pd
 
 from 地方の直前の買い目.late_bet_file import LateBetFile
-from 地方の直前の買い目.late_bets import LateBets
+from 地方の直前の買い目.late_bets import BATTLE, SKIP, LateBets
 from 地方の直前の買い目.late_pick import LatePick
 from 地方の直前の買い目.late_settlement import LateSettlement
 from 地方の直前の買い目.late_summary import LateSummary
 from 地方の直前の買い目 import results
-from 地方の直前の買い目.saved_late_bets import FIRST_COMPARABLE_DAY, SavedLateBets
+from 地方の直前の買い目.saved_late_bets import SavedLateBets
 
 A, B, C = "2026111844120105", "2026111844120106", "2026122044120107"
 PICK = LatePick(6, 12.0, 0.5, 1.2, (1, 2, 3, 4, 5), (2, 7))
@@ -70,26 +70,16 @@ def test_まとめの馬単と3連単は_その券種を買った馬だけで数
     assert {(row[0], row[1]): row for row in only_singles.rows}[("全体", "3連単（1着固定）")][2:6] == [0, 0, 0, "—"]   # 買っていなければ「—」
 
 
-def test_通知が書いたファイルを_期間で集める(tmp_path: Path) -> None:
+def test_通知が書いたファイルを_期間で集める_前の決まりで書いたファイルは入れない(tmp_path: Path) -> None:
     file = LateBetFile()
-    file.write(tmp_path / "2026-11-18" / f"{A}.直前.json", LateBets((PICK,), "", "11181530"))
-    file.write(tmp_path / "2026-11-18" / f"{B}.直前.json", LateBets.none("線以上の馬がいない"))
-    file.write(tmp_path / "2026-12-20" / f"{C}.直前.json", LateBets((PICK,)))
-    (tmp_path / "2026-11-18" / f"{A}.json").write_text("{}", encoding="utf-8")   # 予想の JSON は読まない
+    file.write(tmp_path / "2026-11-18" / f"{A}.直前.json", LateBets((PICK,), "", "11181530"))              # 型が無い（前の決まり）
+    file.write(tmp_path / "2026-12-20" / f"{B}.直前.json", LateBets((), "買う馬らしさ 0.40（0.60 以上で買う）", kind=SKIP))
+    file.write(tmp_path / "2026-12-20" / f"{C}.直前.json", LateBets((PICK,), kind=BATTLE))
+    file.write(tmp_path / "2026-12-21" / f"{A}.直前.json", LateBets.none("時系列オッズの断面がまだ無い"))
+    (tmp_path / "2026-12-20" / f"{C}.json").write_text("{}", encoding="utf-8")   # 予想の JSON は読まない
     saved = SavedLateBets(tmp_path)
-    assert [rid for rid, _ in saved.read("2026-11-01", "2026-11-30")] == [A, B]
-    assert [rid for rid, _ in saved.read("0000-00-00", "9999-99-99")] == [A, B, C]
-    assert saved.read("2026-11-01", "2026-11-30")[0][1].picks == (PICK,)
-
-
-def test_実際の成績は_確かめた買い方と同じ作りになった開催日から数える(tmp_path: Path) -> None:
-    file = LateBetFile()
-    file.write(tmp_path / "2026-11-18" / f"{A}.直前.json", LateBets((PICK,), "", "11181530"))
-    file.write(tmp_path / "2026-12-20" / f"{C}.直前.json", LateBets((PICK,)))
+    assert [rid for rid, _ in saved.read("2026-11-01", "2026-11-30")] == []
+    assert [rid for rid, _ in saved.read("0000-00-00", "9999-99-99")] == [B, C, A]
+    assert saved.read("2026-12-01", "2026-12-20")[1][1].picks == (PICK,)
     default = results.build_parser().parse_args([])
-    # --from を省くと、今の決まりになる前の開催日（確かめた買い方と選び方が違う）は数えない
-    assert default.date_from == FIRST_COMPARABLE_DAY
-    assert [rid for rid, _ in SavedLateBets(tmp_path).read(default.date_from, default.date_to)] == [C]
-    # 前の期間も、--from で指定すれば見られる
-    earlier = results.build_parser().parse_args(["--from", "2026-11-18"])
-    assert [rid for rid, _ in SavedLateBets(tmp_path).read(earlier.date_from, earlier.date_to)] == [A, C]
+    assert [rid for rid, _ in saved.read(default.date_from, default.date_to)] == [B, C, A]   # --from を省くと最初から

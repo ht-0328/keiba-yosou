@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from .late_columns import FINAL_ODDS, MATERIAL_COLUMNS, RACE_DATE, WIN_TEACHER, WON
+from .late_columns import FINAL_ODDS, MATERIAL_COLUMNS, PLACED, RACE_DATE, WIN_TEACHER, WON
 from .late_features import LateFeatures
 from .late_targets import LateTargets
 
@@ -25,9 +25,9 @@ class LateTrainingTable:
         if not self._path.is_file():
             raise FileNotFoundError(f"学習用の表がありません: {self._path}。先に research/地方の直前の材料で買う/analysis/training_table.py で作ってください")
         table = pd.read_pickle(self._path)
-        missing = [column for column in (*MATERIAL_COLUMNS, FINAL_ODDS, WON, WIN_TEACHER) if column not in table.columns]
+        missing = [column for column in (*MATERIAL_COLUMNS, FINAL_ODDS, WON, PLACED, WIN_TEACHER) if column not in table.columns]
         if missing:
-            raise ValueError(f"学習用の表に列が足りません: {'・'.join(missing)}")
+            raise ValueError(f"学習用の表に列が足りません: {'・'.join(missing)}。research/地方の直前の材料で買う/analysis/training_table.py で作り直してください")
         rows = LateTargets().attach(LateFeatures().build(table))
         rows[RACE_DATE] = pd.to_datetime(rows[RACE_DATE])
         return rows.sort_values(RACE_DATE, kind="stable").reset_index(drop=True)

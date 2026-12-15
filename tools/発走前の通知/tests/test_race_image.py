@@ -9,7 +9,8 @@ import pandas as pd
 
 from 今週の予想.forecast_columns import HORSE_NAME, HORSE_NO, MARK, PLACE_VALUE, PROBABILITY, WIN_ODDS, WIN_VALUE
 
-from 地方の推奨買目.mark_bets import MarkBets
+from 地方の直前の買い目.late_bets import BATTLE, SKIP, LateBets
+from 地方の直前の買い目.late_pick import LatePick
 
 from 発走前の通知 import image_style as style
 from 発走前の通知.jra_race_card import JraRaceCard
@@ -27,36 +28,33 @@ def _table() -> pd.DataFrame:
     ])
 
 
-HEADING = "買う（見込みの回収率 112%）。合計 5,000円"
+#: 勝負のレースの買い目（単勝・馬単・3連単の 3行と、合計の 1行）。
+BETS = LateBets((LatePick(6, 23.0, 0.70, 1.10, (10, 3), (10,), (10,)),), kind=BATTLE)
 
 
-def _card(marks: MarkBets, race_day: bool = True, expectation: LocalExpectation | None = None) -> LocalRaceCard:
+def _card(late: LateBets | None, race_day: bool = True, expectation: LocalExpectation | None = None) -> LocalRaceCard:
     return LocalRaceCard(heading="園田 5R", name="テスト特別", post="12:40 発走", timing="当日の時点", race_day=race_day,
-                         table=_table(), frames={6: 5, 10: 7}, marks=marks, expectation=expectation or LocalExpectation(0.21, "A"))
+                         table=_table(), frames={6: 5, 10: 7}, late=late, expectation=expectation or LocalExpectation(0.21, "A"))
 
 
 def _height(footer_lines: int) -> int:
     return style.PAD * 2 + style.HEADER_H + style.COLUMN_H + style.ROW_H * 3 + 22 + style.FOOTER_LINE_H * footer_lines
 
 
-def test_見出し_列の見出し_行_印の買い目の行と見出しのぶんの高さで描く(tmp_path: Path) -> None:
-    marks = MarkBets(HEADING, ("単勝（1点 計 2,000円）: 6 2,000円", "馬単（1点 計 1,500円）: 6→10 1,500円", "3連単（1点 計 1,500円）: 6→10→3 1,500円"))
-    image = RaceImage().draw(_card(marks))
+def test_見出し_列の見出し_行_買い目の行と合計のぶんの高さで描く(tmp_path: Path) -> None:
+    image = RaceImage().draw(_card(BETS))
     assert image.size == (style.WIDTH, _height(3 + 1))
     image.save(tmp_path / "表.png")
     assert (tmp_path / "表.png").stat().st_size > 0
 
 
-def test_長い券種の行は折り返す() -> None:
-    line = "3連単（27点 計 2,700円）: " + "・".join(f"{a}→{b}→{c} 100円" for a in (1, 2, 3) for b in (4, 5, 6) for c in (7, 8, 9))
-    image = RaceImage().draw(_card(MarkBets(HEADING, (line,))))
-    assert image.height > _height(1 + 1)   # 27点は1行に収まらないので、3連単の行が何行かに分かれる
-    note = "☆ 4 は複勝の期待値 0.61 で線の 1.25 に届かないので、買い目の相手に入れていない（買い方の名前からも ☆ を除いた）" * 2
-    assert RaceImage().draw(_card(MarkBets(HEADING, (note,)))).height > _height(1 + 1)   # 区切りの無い長い行は字で折り返す
+def test_長い理由は折り返す() -> None:
+    reason = "買う馬らしさ 0.40（0.60 以上で買う）・戻りの見込み 0.90（1.00 以上で買う）・9頭（11頭以上で買う）" * 2
+    assert RaceImage().draw(_card(LateBets((), reason, kind=SKIP))).height > _height(1 + 1)   # 「なし」と、何行かに分かれた理由
 
 
 def test_期待度の札は見出しの発走時刻の左に描き_無ければ描かない() -> None:
-    bets = MarkBets(HEADING, ("単勝（1点 計 2,000円）: 6 2,000円",))
+    bets = BETS
     with_badge = RaceImage().draw(_card(bets, expectation=LocalExpectation(0.50, "S")))
     without = RaceImage().draw(_card(bets, expectation=LocalExpectation(None, None)))
     assert with_badge.size == without.size
@@ -92,7 +90,7 @@ def test_馬名の右に推定脚質を脚質の色で描き_無い馬は横線(
 
 def test_馬番の左に枠番を枠の色の札で描き_枠番の無い馬は横線() -> None:
     from 発走前の通知.race_image import COLUMNS
-    image = RaceImage().draw(_card(MarkBets())).convert("RGB")
+    image = RaceImage().draw(_card(None)).convert("RGB")
     keys = [key for key, *_ in COLUMNS]
     left = style.PAD + sum(width for _, _, width, _ in COLUMNS[:keys.index("frame")])
     width = COLUMNS[keys.index("frame")][2]
@@ -107,9 +105,10 @@ def test_馬番の左に枠番を枠の色の札で描き_枠番の無い馬は�
 
 
 def test_買い目が無いときは_なし_と理由の行のぶん() -> None:
-    assert RaceImage().draw(_card(MarkBets(), race_day=False)).height == _height(2)   # 「なし」と、前日の時点の理由
-    assert RaceImage().draw(_card(MarkBets())).height == _height(1)
-    assert RaceImage().draw(_card(MarkBets.none("印の買い目を出せない: オッズがまだ無い"))).height == _height(2)
+    assert RaceImage().draw(_card(None, race_day=False)).height == _height(2)   # 「なし」と、前日の時点の理由
+    assert RaceImage().draw(_card(None)).height == _height(1)
+    assert RaceImage().draw(_card(LateBets.none("時系列オッズの断面がまだ無い"))).height == _height(2)
+    assert RaceImage().draw(_card(LateBets((), "10頭（11頭以上で買う）", kind=SKIP))).height == _height(2)   # 見送りの理由
 
 
 def test_枠番の無い馬や無印でも描ける() -> None:
