@@ -69,8 +69,9 @@ def _writer(models: FakeModels | None, probabilities: _Probabilities | None = No
 def test_当日の時点は_時系列オッズと予想の確率から型と印を決めて書く(tmp_path: Path) -> None:
     out = tmp_path / "日" / f"{RID}.直前.json"
     bets = _writer(FakeModels({6: 0.7}, {6: 1.2})).write(None, RID, out, _odds_db(tmp_path / "ts.duckdb"), None, PredictionTiming.RACE_DAY)
-    assert bets.kind == SKIP and bets.reason == "7頭（11頭以上で買う）" and bets.marks.horses("◎") == [1]   # 7頭なので見送り。印は付く
-    assert LateBetFile().read(out) == replace(bets, closeness=round(bets.closeness, 4)) and bets.announced == "11181530"   # 線への近さは小数4桁で書く
+    assert bets.kind == SKIP and bets.reason.startswith("7頭（11頭以上で買う）") and bets.marks.horses("◎") == [6]   # 7頭なので見送り。印は付く
+    assert LateBetFile().read(out) == replace(bets, closeness=round(bets.closeness, 4), share=round(bets.share, 4))   # 線への近さと支持は小数4桁で書く
+    assert bets.announced == "11181530"
 
 
 def test_前日の時点は出さず_予想の確率も出さない(tmp_path: Path) -> None:

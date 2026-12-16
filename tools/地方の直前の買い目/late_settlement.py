@@ -1,4 +1,4 @@
-"""買った馬（軸と相手）に、単勝・馬単・3連単の払戻を当てて、1頭1行の成績の表にする。"""
+"""買った馬（軸と相手）に、単勝・馬単・3連単・ワイド・馬連・3連複の払戻を当てて、1頭1行の成績の表にする。"""
 
 from __future__ import annotations
 
@@ -6,23 +6,28 @@ from collections.abc import Iterable
 
 import pandas as pd
 
+from .late_payouts import LatePayouts
 from .late_pick import LatePick
 
 #: 成績の表の列。金額は 1点 100円で買ったときの円。
-COLUMNS: tuple[str, ...] = ("race_id", "day", "horse_no", "win_cost", "win_back", "exacta_cost", "exacta_back", "trifecta_cost", "trifecta_back")
+COLUMNS: tuple[str, ...] = ("race_id", "day", "horse_no", "win_cost", "win_back", "exacta_cost", "exacta_back", "trifecta_cost", "trifecta_back",
+                            "wide_cost", "wide_back", "quinella_cost", "quinella_back", "trio_cost", "trio_back")
 STAKE = 100
 
 
 class LateSettlement:
-    """``wins`` は単勝の払戻（``race_id``・``horse_no``・``payout``）、``exactas`` は馬単の払戻（``race_id``・``first``・``second``・``payout``）、
-    ``trifectas`` は 3連単の払戻（``race_id``・``first``・``second``・``third``・``payout``）。
-    払戻は 100円あたりの円。払戻の表に無いレース（まだ結果が無い・中止）の馬は、``settle`` の表に入れない。"""
+    """``payouts`` は券種ごとの払戻（``LatePayouts``）。単勝の払戻の表に無いレース（まだ結果が無い・中止）の馬は、``settle`` の表に入れない。"""
 
-    def __init__(self, wins: pd.DataFrame, exactas: pd.DataFrame, trifectas: pd.DataFrame) -> None:
-        self._wins = {(str(row.race_id), int(row.horse_no)): float(row.payout) for row in wins.itertuples()}
-        self._exactas = {(str(row.race_id), int(row.first), int(row.second)): float(row.payout) for row in exactas.itertuples()}
-        self._trifectas = {(str(row.race_id), int(row.first), int(row.second), int(row.third)): float(row.payout) for row in trifectas.itertuples()}
-        self._settled = {str(race_id) for race_id in wins["race_id"]}
+    def __init__(self, payouts: LatePayouts) -> None:
+        self._wins = {(str(row.race_id), int(row.horse_no)): float(row.payout) for row in payouts.wins.itertuples()}
+        self._exactas = {(str(row.race_id), int(row.first), int(row.second)): float(row.payout) for row in payouts.exactas.itertuples()}
+        self._trifectas = {(str(row.race_id), int(row.first), int(row.second), int(row.third)): float(row.payout)
+                           for row in payouts.trifectas.itertuples()}
+        self._quinellas = {(str(row.race_id), *sorted((int(row.first), int(row.second)))): float(row.payout) for row in payouts.quinellas.itertuples()}
+        self._wides = {(str(row.race_id), *sorted((int(row.first), int(row.second)))): float(row.payout) for row in payouts.wides.itertuples()}
+        self._trios = {(str(row.race_id), *sorted((int(row.first), int(row.second), int(row.third)))): float(row.payout)
+                       for row in payouts.trios.itertuples()}
+        self._settled = {str(race_id) for race_id in payouts.wins["race_id"]}
 
     def settle(self, picks: Iterable[tuple[str, LatePick]]) -> pd.DataFrame:
         """``picks`` は（レースID, 買った馬）の並び。開催日はレースID の頭 8 桁から。"""
@@ -30,10 +35,14 @@ class LateSettlement:
         return pd.DataFrame(rows, columns=list(COLUMNS))
 
     def _row(self, rid: str, pick: LatePick) -> tuple:
-        exactas = pick.exactas()
-        exacta_back = sum(self._exactas.get((rid, *combo), 0.0) for combo in exactas)
-        combos = pick.trifectas()
-        back = sum(self._trifectas.get((rid, *combo), 0.0) for combo in combos)
         day = pd.Timestamp(f"{rid[:4]}-{rid[4:6]}-{rid[6:8]}")
-        return (rid, day, pick.horse_no, STAKE, self._wins.get((rid, pick.horse_no), 0.0), STAKE * len(exactas), exacta_back,
-                STAKE * len(combos), back)
+        exactas, trifectas, duos, trios = pick.exactas(), pick.trifectas(), pick.duos(), pick.trios()
+        return (rid, day, pick.horse_no, STAKE, self._wins.get((rid, pick.horse_no), 0.0),
+                STAKE * len(exactas), self._back(self._exactas, rid, exactas), STAKE * len(trifectas), self._back(self._trifectas, rid, trifectas),
+                STAKE * len(duos), self._back(self._wides, rid, duos), STAKE * len(duos), self._back(self._quinellas, rid, duos),
+                STAKE * len(trios), self._back(self._trios, rid, trios))
+
+    @staticmethod
+    def _back(payouts: dict[tuple, float], rid: str, combos: list[tuple]) -> float:
+        """買った組の払戻の合計（外れの組は 0）。"""
+        return sum(payouts.get((rid, *combo), 0.0) for combo in combos)

@@ -38,30 +38,31 @@ def _predictor(likeness: dict[int, float], payback: dict[int, float]) -> LatePre
     return LatePredictor(FakeModels(likeness, payback), MarketScale({}))
 
 
-def test_勝負のレースは_軸の単勝と_その馬を1着に固定した馬単と3連単() -> None:
+def test_勝負のレースは_軸の単勝と_その馬から組む5つの券種() -> None:
     bets = _predictor({6: 0.65}, {6: 1.2}).bets(RID, _snapshot(12), _probabilities(12))
     assert bets.kind == BATTLE and [pick.horse_no for pick in bets.picks] == [6]
     assert bets.picks[0].opponents == (1, 2, 3, 4)                     # 3着以内の確率が同じなので馬番の若い順
     assert bets.picks[0].seconds == (1,) and bets.announced == "11181530" and not bets.empty
-    assert bets.lines() == ["単勝 6（決めたときの単勝 12.0倍）100円", "馬単 6 → 1（1点 100円）", "3連単 6 → 1 → 2,3,4（3点 300円）"]
-    # 見立ては全部の馬が同じ順位。人気が無く、予想が単勝オッズからの計算値より高い馬のうち、差がいちばん大きい 12番が ☆
+    assert bets.lines() == ["単勝 6（決めたときの単勝 12.0倍）100円", "馬単 6 → 1（1点 100円）", "3連単 6 → 1 → 2,3,4（3点 300円）",
+                            "ワイド 6 − 1（1点 100円）", "馬連 6 − 1（1点 100円）", "3連複 6 − 1 − 2,3,4（3点 300円）"]
+    # 人気が無く、予想が単勝オッズからの計算値より高い馬のうち、差がいちばん大きい 12番が ☆
     assert bets.marks.marks == {6: "◎", 1: "○", 2: "▲", 3: "△", 4: "△", 12: "☆", 5: "注"}
 
 
 def test_線に届かないレースは見送りで_印と理由だけ() -> None:
     bets = _predictor({6: 0.5}, {6: 1.2}).bets(RID, _snapshot(12), _probabilities(12))
     assert bets.kind == SKIP and bets.empty and "買う馬らしさ 0.50" in bets.reason and bets.announced == "11181530"
-    assert bets.marks.horses("◎") == [1]                                 # 勝つ確率が同じなので馬番の若い馬
+    assert bets.marks.horses("◎") == [6]                                 # 見送りのレースでも、◎ は軸の馬
     small = _predictor({6: 0.65}, {6: 1.2}).bets(RID, _snapshot(), _probabilities())
-    assert small.kind == SKIP and small.reason == "7頭（11頭以上で買う）"
+    assert small.kind == SKIP and small.reason == "7頭（11頭以上で買う）・1〜3番人気の支持 70.7%（70% 未満で買う）"
 
 
 def test_線への近さは_勝負でも見送りでも付く_出せなかったレースは_None() -> None:
     bought = _predictor({6: 0.66}, {6: 1.2}).bets(RID, _snapshot(12), _probabilities(12))
-    assert round(bought.closeness, 3) == 1.091                        # min(0.66 / 0.6, 1.2 / 1.0, 12 / 11)
-    near = _predictor({6: 0.48}, {6: 1.2}).bets(RID, _snapshot(12), _probabilities(12))
-    assert near.empty and round(near.closeness, 3) == 0.8             # 0.48 / 0.6
-    assert LateBets.from_dict(near.to_dict()) == replace(near, closeness=0.8)
+    assert round(bought.closeness, 3) == 1.091                        # min(0.66 / 0.55, 1.2 / 1.0, 12 / 11, 0.70 / 支持)
+    near = _predictor({6: 0.44}, {6: 1.2}).bets(RID, _snapshot(12), _probabilities(12))
+    assert near.empty and round(near.closeness, 3) == 0.8             # 0.44 / 0.55
+    assert LateBets.from_dict(near.to_dict()) == replace(near, closeness=0.8, share=round(near.share, 4))
     assert _predictor({}, {}).bets(RID, pd.DataFrame(), _probabilities()).closeness is None
 
 
@@ -86,7 +87,7 @@ def test_ファイルに書いて読み直せる_無ければ_None_消せる(tmp
     file = LateBetFile()
     assert file.read(path) is None
     file.write(path, bets)
-    assert file.read(path) == replace(bets, closeness=round(bets.closeness, 4))   # 線への近さは小数4桁で書く。型と印も戻る
+    assert file.read(path) == replace(bets, closeness=round(bets.closeness, 4), share=round(bets.share, 4))   # 線への近さと支持は小数4桁で書く。型と印も戻る
     file.write(path, LateBets.none("理由"))
     assert file.read(path).reason == "理由" and file.read(path).kind == UNDECIDED
     file.clear(path)

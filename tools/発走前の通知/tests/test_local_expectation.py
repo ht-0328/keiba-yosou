@@ -14,7 +14,7 @@ def test_勝負のレースの線への近さから_点数と等級() -> None:
     bought = LocalExpectation.of(LateBets((LatePick(3, 14.2, 0.5, 1.1, (1, 2)),), "", "11191841", 1.158))
     assert bought.score == pytest.approx(1.158) and bought.grade == "S"
     assert bought.text() == "期待度 S（勝負のレース。線への近さ 1.16）" and bought.badge() == "期待度 S"
-    near = LocalExpectation.of(LateBets((), "買う馬らしさ 0.55（0.60 以上で買う）", "11191841", 0.91))
+    near = LocalExpectation.of(LateBets((), "買う馬らしさ 0.50（0.55 以上で買う）", "11191841", 0.91))
     assert near.grade == "A" and near.text() == "期待度 A（見送り。線への近さ 0.91。1.00 以上で勝負のレース）"
     assert LocalExpectation.of(LateBets((), "", "", 0.6)).grade == "B" and LocalExpectation.of(LateBets((), "", "", 0.3)).grade == "C"
 

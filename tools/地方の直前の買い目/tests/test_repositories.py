@@ -1,10 +1,11 @@
-"""OddsSnapshotRepository・WinPayoutRepository・ExactaPayoutRepository・TrifectaPayoutRepository のテスト。メモリ上の DuckDB に架空の行を入れる。"""
+"""OddsSnapshotRepository と、券種ごとの払戻のリポジトリ（LatePayouts がまとめて読む）のテスト。メモリ上の DuckDB に架空の行を入れる。"""
 
 from __future__ import annotations
 
 import duckdb
 import pytest
 
+from 地方の直前の買い目.late_payouts import LatePayouts
 from 地方の直前の買い目.repository import ExactaPayoutRepository, OddsSnapshotRepository, TrifectaPayoutRepository, WinPayoutRepository
 
 RID = "2026111844120105"
@@ -77,3 +78,23 @@ def test_単勝と馬単と3連単の払戻を_開催日の範囲で読む() -> 
     assert exactas.to_dict("records") == [{"race_id": RID, "first": 6, "second": 2, "payout": 4000}]
     with pytest.raises(duckdb.Error):
         WinPayoutRepository(duckdb.connect()).load("20261118", "20261118")
+
+
+def test_6つの券種の払戻を_まとめて読む() -> None:
+    con = duckdb.connect()
+    _create(con, "hr__単勝払戻", ("馬番", "払戻金"))
+    for table in ("hr__馬単払戻", "hr__3連単払戻", "hr__馬連払戻", "hr__ワイド払戻", "hr__3連複払戻"):
+        _create(con, table, ("組番", "払戻金"))
+    _insert(con, "hr__単勝払戻", [("06", "000001200")])
+    _insert(con, "hr__馬単払戻", [("0602", "000004000")])
+    _insert(con, "hr__3連単払戻", [("060201", "000050000")])
+    _insert(con, "hr__馬連払戻", [("0206", "000001500"), ("    ", "")])
+    _insert(con, "hr__ワイド払戻", [("0206", "000000500"), ("0106", "000000300"), ("0102", "000000200"), ("    ", "")])
+    _insert(con, "hr__3連複払戻", [("010206", "000008000"), ("      ", "")])
+    _insert(con, "hr__馬連払戻", [("0102", "000000400")], key=_OTHER_DAY)
+    payouts = LatePayouts.load(con, "20261118", "20261118")
+    assert payouts.quinellas.to_dict("records") == [{"race_id": RID, "first": 2, "second": 6, "payout": 1500}]
+    assert payouts.wides[["first", "second", "payout"]].values.tolist() == [[2, 6, 500], [1, 6, 300], [1, 2, 200]]
+    assert payouts.trios.to_dict("records") == [{"race_id": RID, "first": 1, "second": 2, "third": 6, "payout": 8000}]
+    assert len(payouts.wins) == 1 and len(payouts.exactas) == 1 and len(payouts.trifectas) == 1
+    assert len(LatePayouts.load(con, "20261101", "20261231").quinellas) == 2
