@@ -10,9 +10,9 @@ import pandas as pd
 from 共通 import db
 
 from .late_bets import BATTLE, UNDECIDED, LateBets
+from .late_payouts import LatePayouts
 from .late_pick import LatePick
 from .late_settlement import COLUMNS, LateSettlement
-from .repository import ExactaPayoutRepository, TrifectaPayoutRepository, WinPayoutRepository
 from .saved_late_bets import DEFAULT_FOLDER, PROJECT, SavedLateBets
 
 #: 通算の成績の表を書く場所（Git 対象外）。
@@ -35,8 +35,7 @@ class LateRecord:
             return cls([], pd.DataFrame(columns=list(COLUMNS)))
         first, last = saved[0][0][:8], saved[-1][0][:8]
         with db.open_db(db_path, default=db.LOCAL) as con:
-            settlement = LateSettlement(WinPayoutRepository(con).load(first, last), ExactaPayoutRepository(con).load(first, last),
-                                        TrifectaPayoutRepository(con).load(first, last))
+            settlement = LateSettlement(LatePayouts.load(con, first, last))
         picks = [(rid, pick) for rid, bets in saved for pick in bets.picks]
         return cls(saved, settlement.settle(picks))
 

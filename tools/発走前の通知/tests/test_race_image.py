@@ -28,8 +28,8 @@ def _table() -> pd.DataFrame:
     ])
 
 
-#: 勝負のレースの買い目（単勝・馬単・3連単の 3行と、合計の 1行）。
-BETS = LateBets((LatePick(6, 23.0, 0.70, 1.10, (10, 3), (10,), (10,)),), kind=BATTLE)
+#: 勝負のレースの買い目（単勝・馬単・3連単・ワイド・馬連・3連複の 6行と、合計の 1行）。
+BETS = LateBets((LatePick(6, 23.0, 0.70, 1.10, (10, 3), (10,), (10,), (10,)),), kind=BATTLE)
 
 
 def _card(late: LateBets | None, race_day: bool = True, expectation: LocalExpectation | None = None) -> LocalRaceCard:
@@ -43,13 +43,13 @@ def _height(footer_lines: int) -> int:
 
 def test_見出し_列の見出し_行_買い目の行と合計のぶんの高さで描く(tmp_path: Path) -> None:
     image = RaceImage().draw(_card(BETS))
-    assert image.size == (style.WIDTH, _height(3 + 1))
+    assert image.size == (style.WIDTH, _height(6 + 1))
     image.save(tmp_path / "表.png")
     assert (tmp_path / "表.png").stat().st_size > 0
 
 
 def test_長い理由は折り返す() -> None:
-    reason = "買う馬らしさ 0.40（0.60 以上で買う）・戻りの見込み 0.90（1.00 以上で買う）・9頭（11頭以上で買う）" * 2
+    reason = "9頭（11頭以上で買う）・1〜3番人気の支持 75.2%（70% 未満で買う）・買う馬らしさ 0.40（0.55 以上で買う）・戻りの見込み 0.90（1.00 以上で買う）" * 2
     assert RaceImage().draw(_card(LateBets((), reason, kind=SKIP))).height > _height(1 + 1)   # 「なし」と、何行かに分かれた理由
 
 

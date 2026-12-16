@@ -22,7 +22,7 @@ _FIRST_DAY = "0000-00-00"
 
 class LocalDayResults:
     """1日の終わりの段（``DayClosing``）に差し込む、地方の成績。読むのは通知が書いた直前の買い目（``<開催日>/<rid>.直前.json``）と、
-    地方の元DB の払戻。数えるのは、今の決まり（消 → 軸 → 型 → 印 → 買い目）で書いた買い目だけ（``SavedLateBets``。前の決まりで書いた日は選び方が違うので出さない）。
+    地方の元DB の払戻。数えるのは、今の決まり（荒れそうなレースで、1番人気以外の軸から 6つの券種を買う）で書いた買い目だけ（``SavedLateBets``。前の決まりで書いた日は選び方が違うので出さない）。
     ``build`` は通算の表を ``reports/地方の直前の買い目/results.md`` に書き、文（その日と通算。``LateDigest``）にそのファイルを添付する。"""
 
     def __init__(self, folder: Path = DEFAULT_FOLDER, db_path: Path | None = None, out: Path = DEFAULT_OUT) -> None:

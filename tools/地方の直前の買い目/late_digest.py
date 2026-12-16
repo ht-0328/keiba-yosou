@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import pandas as pd
 
-from .late_summary import TICKETS
+from .late_summary import TICKETS, TOTAL, LateSummary
 
 
 class LateDigest:
-    """``lines`` は 見出し（勝負のレースの数）と、券種ごとの1行（買ったレースの数・的中・買った額 → 戻った額・回収率）。
+    """``lines`` は 見出し（勝負のレースの数）と、券種ごとの1行（買ったレースの数・的中・買った額 → 戻った額・回収率）と、合計の1行。
     買っていない券種の行は出さない。結果のある勝負のレースが1つも無ければ、見出しに「勝負のレースなし」とだけ書く。"""
 
     def lines(self, label: str, settled: pd.DataFrame) -> list[str]:
@@ -16,6 +16,7 @@ class LateDigest:
         if settled.empty:
             return [f"{label}: 勝負のレースなし"]
         rows = [self._line(ticket, settled[cost], settled[back]) for ticket, (cost, back) in TICKETS.items()]
+        rows.append(self._line(TOTAL, *LateSummary.total(settled)))
         return [f"{label}（勝負のレース {len(settled):,}）", *(row for row in rows if row)]
 
     @staticmethod

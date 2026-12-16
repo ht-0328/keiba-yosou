@@ -62,8 +62,9 @@ class LocalRaceMessage:
     """流れは中央と同じ順（消 → 型 → 印 → 買い目 → 見送り）で、決めるのは道具「地方の直前の買い目」（``LateFlow``。発走前の予想が
     ``<rid>.直前.json`` に書いたものを読むだけ）。印は ``LocalMarks``（流れの印。無ければ予想の確率だけで付ける）。
     文は 見出し・期待度（``LocalExpectation``。勝負のレースの線への近さの点数の S・A・B・C。当日の時点だけ）・
-    その日の馬場の傾向（``tendencies``。先に終わった同じ芝ダのレースがあれば）・印の付いた馬（``MarkLines``）・
-    買い目（勝負のレースは 単勝 ◎・馬単 ◎→○・3連単 ◎→○→▲△△。見送りのレースは「なし」と理由。当日の時点だけ）にし、
+    その日の馬場の傾向（``tendencies``。先に終わった同じ芝ダのレースがあれば）・印の付いた馬（``MarkLines``。馬ごとに人気を添える）・
+    買い目（勝負のレースは 単勝 ◎・馬単 ◎→○・3連単 ◎→○→▲△△・ワイド ◎−○・馬連 ◎−○・3連複 ◎−○−▲△△。
+    見送りのレースは「なし」と理由。当日の時点だけ）にし、
     高知のその日の最終レース「ファイナルレース」には、高知ファイナルの買い目（道具「高知ファイナルの買い目」。荒れる前提の専用の予想の印と全券種の買い目。
     ``<rid>.高知ファイナル.json`` を読むだけ。時点を問わず出す）を最後に足す。
     全頭の表は画像（``RaceImage``。推定脚質の列は ``styles``。見出しに期待度の札）にして添付する。画像は ``reports/発走前の通知/地方/<開催日>/<rid>.png`` に置く。"""
@@ -118,13 +119,13 @@ class LocalRaceMessage:
                              late=late, kochi_final=kochi_final)
 
     def describe(self, card: LocalRaceCard) -> str:
-        """通知の文: 見出し・期待度・馬場の傾向（あれば）・印の付いた馬（1つの印につき1行）・買い目（当日の時点）。"""
+        """通知の文: 見出し・期待度・馬場の傾向（あれば）・印の付いた馬（1つの印につき1行。馬ごとに人気）・買い目（当日の時点）。"""
         return "\n".join([f"**{card.title}** 地方の予想・{card.timing}", card.expectation.text(), *([card.tendency] if card.tendency else []),
-                          *MarkLines().lines(card.table), *self.bet_lines(card), *self.kochi_final_lines(card.kochi_final)])
+                          *MarkLines(popularity=True).lines(card.table), *self.bet_lines(card), *self.kochi_final_lines(card.kochi_final)])
 
     @staticmethod
     def bet_lines(card: LocalRaceCard) -> list[str]:
-        """買い目の行: 勝負のレースは見出し（型・1点の金額・合計）と 単勝・馬単・3連単の行、それ以外は「なし（理由）」。
+        """買い目の行: 勝負のレースは見出し（型・1点の金額・合計）と 券種ごとの行（6行）、それ以外は「なし（理由）」。
         直前の買い目のファイルが無ければ何も出さない。"""
         late = card.late
         if late is None:

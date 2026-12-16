@@ -19,7 +19,7 @@ _RATIO, _PAYOUT, _GRADE = "ratio", "payout", "grade"
 
 class LateGradeTable:
     """``scored`` は2つのモデルの値と、同じオッズの馬が来た率の付いた表（1頭1行。``LateWalkForward.run``）、``wins`` は単勝の払戻（``race_id``・``horse_no``・``payout``）。
-    レースごとに、軸の馬（消 を除いた、買う馬らしさ1位。``LateFlow.closest``）の線への近さを期待度にして、その馬の単勝を 100円買ったときの
+    レースごとに、軸の馬（1番人気と 消 を除いた、買う馬らしさ1位。``LateFlow.closest``）の線への近さを期待度にして、その馬の単勝を 100円買ったときの
     成績を 全体・年 ごとに並べる。払戻の表に無いレース（結果がまだ無い・中止）は数えない。"""
 
     def __init__(self, flow: LateFlow | None = None, scale: LocalExpectationScale | None = None) -> None:

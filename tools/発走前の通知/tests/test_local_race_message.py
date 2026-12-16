@@ -32,14 +32,15 @@ ROWS = [
     [8, 5, "ハチバン", 150.0, 0.02, 0.02, 0.30, 0.002, 0.30, 0.02, 0.02, 0.02],
 ]
 RID = "2026110547150401"
+TOP_REASON = "1番人気と 消 を除いた馬で、締め切りまでにいちばん買われると見た馬（買う馬らしさ 0.70・戻りの見込み 1.10）"
 RACE = ScheduledRace(rid=RID, venue="笠松", number=1, name="", post=datetime(2026, 11, 5, 10, 25))
-#: 流れが決めた印（◎ は 3番。勝つ確率1位の 7番ではない）と、勝負のレースの買い目・見送りのレース。
+#: 流れが決めた印（◎ は 4番人気の 3番。1番人気は 4番、勝つ確率1位は 7番）と、勝負のレースの買い目・見送りのレース。
 MARKS = LateMarks({3: "◎", 7: "○", 4: "▲", 8: "△", 2: "△", 5: "☆", 1: "注", 6: "消"},
-                  {3: "締め切りまでに買われると見た馬（買う馬らしさ 0.70・戻りの見込み 1.10）", 5: "穴の理由", 1: "3着以内の確率が ○▲△△ の次", 6: "消の理由"},
+                  {3: "1番人気と 消 を除いた馬で、締め切りまでにいちばん買われると見た馬（買う馬らしさ 0.70・戻りの見込み 1.10）", 5: "穴の理由", 1: "3着以内の確率が ○▲△△ の次", 6: "消の理由"},
                   {3: 0.40, 7: 0.75, 4: 0.70, 8: 0.50, 2: 0.55, 5: 0.12, 1: 0.11, 6: 0.30},
                   {3: 0.08, 7: 0.30, 4: 0.25, 8: 0.12, 2: 0.10, 5: 0.01, 1: 0.02, 6: 0.05})
-BATTLE_BETS = LateBets((LatePick(3, 14.2, 0.70, 1.10, (7, 4, 8, 2), (7,), (7,)),), "", "11051015", 1.10, BATTLE, MARKS)
-SKIP_BETS = LateBets((), "買う馬らしさ 0.55（0.60 以上で買う）", "11051015", 0.91, SKIP, MARKS)
+BATTLE_BETS = LateBets((LatePick(3, 14.2, 0.70, 1.10, (7, 4, 8, 2), (7,), (7,), (7,)),), "", "11051015", 1.10, BATTLE, MARKS, 0.62)
+SKIP_BETS = LateBets((), "買う馬らしさ 0.50（0.55 以上で買う）", "11051015", 0.91, SKIP, MARKS, 0.62)
 
 
 def _forecast(timing: str) -> dict:
@@ -82,7 +83,7 @@ def test_表の期待値も_流れが印を決めた確率から出す() -> None
 
 def test_流れに確率の無い馬は_predict_の値のまま() -> None:
     marks = LateMarks({3: "◎"}, {}, {3: 0.40}, {3: 0.08})
-    late = LateBets((), "買う馬らしさ 0.55（0.60 以上で買う）", "11051015", 0.91, SKIP, marks)
+    late = LateBets((), "買う馬らしさ 0.50（0.55 以上で買う）", "11051015", 0.91, SKIP, marks)
     table = LocalRaceMessage().card(_forecast("当日"), RACE, {}, late=late).table.set_index("horse_no")
     assert table.loc[7, "probability"] == 0.78 and table.loc[7, "win_probability"] == 0.35
     assert table.loc[7, "place_value"] == 1.10 and table.loc[7, "win_value"] == 1.05
@@ -94,21 +95,25 @@ def test_勝負のレースの文は_見出し_期待度_印の行_買い目() -
     assert message.describe(card).splitlines() == [
         "**笠松 1R（10:25 発走）** 地方の予想・当日の時点",
         "期待度 S（勝負のレース。線への近さ 1.10）",
-        "◎ 3 ヨンバン：締め切りまでに買われると見た馬（買う馬らしさ 0.70・戻りの見込み 1.10）",
-        "○ 7 イチバン",
-        "▲ 4 ニバン",
-        "△ 2 ゴバン・8 サンバン",
-        "☆ 5 ハチバン：穴の理由",
-        "注 1 ロクバン：3着以内の確率が ○▲△△ の次",
-        "消 6 ナナバン：消の理由",
-        "買い目（型: 勝負・1点 100円・合計 5点 500円）:",
+        "◎ 3 ヨンバン（4番人気）：" + TOP_REASON,
+        "○ 7 イチバン（2番人気）",
+        "▲ 4 ニバン（1番人気）",
+        "△ 2 ゴバン（5番人気）・8 サンバン（3番人気）",
+        "☆ 5 ハチバン（8番人気）：穴の理由",
+        "注 1 ロクバン（6番人気）：3着以内の確率が ○▲△△ の次",
+        "消 6 ナナバン（7番人気）：消の理由",
+        "買い目（型: 勝負・1点 100円・合計 10点 1,000円）:",
         "- 単勝 3◎（決めたときの単勝 14.2倍）100円",
         "- 馬単 3◎ → 7○（1点 100円）",
         "- 3連単 3◎ → 7○ → 4▲,8△,2△（3点 300円）",
+        "- ワイド 3◎ − 7○（1点 100円）",
+        "- 馬連 3◎ − 7○（1点 100円）",
+        "- 3連複 3◎ − 7○ − 4▲,8△,2△（3点 300円）",
     ]
     assert card.badge == "期待度 S" and card.footer.label == "買い目" and card.footer.notes == ()
-    assert card.footer.lines == ("単勝 3◎（決めたときの単勝 14.2倍）100円", "馬単 3◎ → 7○（1点 100円）", "3連単 3◎ → 7○ → 4▲,8△,2△（3点 300円）")
-    assert card.footer.total == "合計 5点 500円（1点 100円）"
+    assert card.footer.lines == ("単勝 3◎（決めたときの単勝 14.2倍）100円", "馬単 3◎ → 7○（1点 100円）", "3連単 3◎ → 7○ → 4▲,8△,2△（3点 300円）",
+                                 "ワイド 3◎ − 7○（1点 100円）", "馬連 3◎ − 7○（1点 100円）", "3連複 3◎ − 7○ − 4▲,8△,2△（3点 300円）")
+    assert card.footer.total == "合計 10点 1,000円（1点 100円）"
 
 
 def test_見送りのレースは_印は出して_買い目は_なしと理由() -> None:
@@ -116,23 +121,23 @@ def test_見送りのレースは_印は出して_買い目は_なしと理由()
     card = message.card(_forecast("当日"), RACE, {7: 5}, late=SKIP_BETS)
     lines = message.describe(card).splitlines()
     assert lines[1] == "期待度 A（見送り。線への近さ 0.91。1.00 以上で勝負のレース）" and card.badge == "期待度 A"
-    assert lines[2].startswith("◎ 3 ヨンバン：") and lines[-2] == "消 6 ナナバン：消の理由"
-    assert lines[-1] == "買い目: なし（型: 見送り。買う馬らしさ 0.55（0.60 以上で買う））"
-    assert card.footer.none and card.footer.notes == ("型: 見送り。買う馬らしさ 0.55（0.60 以上で買う）",)
+    assert lines[2].startswith("◎ 3 ヨンバン（4番人気）：") and lines[-2] == "消 6 ナナバン（7番人気）：消の理由"
+    assert lines[-1] == "買い目: なし（型: 見送り。買う馬らしさ 0.50（0.55 以上で買う））"
+    assert card.footer.none and card.footer.notes == ("型: 見送り。買う馬らしさ 0.50（0.55 以上で買う）",)
 
 
-def test_流れの印が無ければ_予想の確率だけで印を付ける_消と星は付けない() -> None:
+def test_流れの印が無ければ_予想の確率だけで印を付ける_1番人気は本命にせず_消と星は付けない() -> None:
     message = LocalRaceMessage()
     none = LateBets.none("時系列オッズの断面がまだ無い")
     card = message.card(_forecast("当日"), RACE, {}, late=none)
     assert message.describe(card).splitlines() == [
         "**笠松 1R（10:25 発走）** 地方の予想・当日の時点",
         "期待度 なし（見込みを出せない: 時系列オッズの断面がまだ無い）",
-        "◎ 7 イチバン：勝つ確率がいちばん高い馬",
-        "○ 4 ニバン",
-        "▲ 8 サンバン",
-        "△ 3 ヨンバン・2 ゴバン",
-        "注 1 ロクバン：3着以内の確率が ○▲△△ の次",
+        "◎ 7 イチバン（2番人気）：1番人気を除いて、勝つ確率がいちばん高い馬",
+        "○ 4 ニバン（1番人気）",
+        "▲ 8 サンバン（3番人気）",
+        "△ 3 ヨンバン（4番人気）・2 ゴバン（5番人気）",
+        "注 1 ロクバン（6番人気）：3着以内の確率が ○▲△△ の次",
         "買い目: なし（時系列オッズの断面がまだ無い）",
     ]
     assert card.badge == "" and list(card.table["mark"]) == ["◎", "○", "▲", "△", "△", "注", "－", "－"]
@@ -142,13 +147,22 @@ def test_流れの印が無ければ_予想の確率だけで印を付ける_消
     assert plain.footer.none and plain.footer.notes == ()
 
 
+def test_予想の確率だけで付けるときも_1番人気は本命にしない() -> None:
+    forecast = _forecast("当日")
+    forecast["rows"][1][7] = 0.50                                             # 1番人気の 4番（ニバン）の勝つ確率を、全頭でいちばん高くする
+    card = LocalRaceMessage().card(forecast, RACE, {}, late=LateBets.none("時系列オッズの断面がまだ無い"))
+    table = card.table.set_index("horse_no")
+    assert table.loc[7, "mark"] == "◎" and table.loc[4, "mark"] == "○"         # ◎ は 1番人気を除いた勝つ確率1位。1番人気は相手に入る
+    assert table.loc[4, "popularity"] == 1 and table.loc[7, "popularity"] == 2
+
+
 def test_前日の時点は_流れの印も買い目も期待度も使わず_その旨を書く() -> None:
     message = LocalRaceMessage()
     card = message.card(_forecast("前日"), RACE, {}, late=BATTLE_BETS)
     text = message.describe(card)
     assert "前日の時点（馬体重が届く前なのでオッズだけ）" in text.splitlines()[0]
     assert text.splitlines()[1] == "期待度 なし（馬体重が届く前の前日の時点では出さない。当日の時点で出す）" and card.badge == ""
-    assert text.splitlines()[2] == "◎ 7 イチバン：勝つ確率がいちばん高い馬" and "買い目" not in text
+    assert text.splitlines()[2] == "◎ 7 イチバン（2番人気）：1番人気を除いて、勝つ確率がいちばん高い馬" and "買い目" not in text
     assert card.footer.none and card.footer.notes == ("馬体重が届く前の前日の時点では出さない",)
 
 
@@ -168,7 +182,7 @@ def test_組み立てると_保存してある直前の買い目を読んで_文
     assert before.attachments == (store.image_path(RID),) and store.image_path(RID).stat().st_size > 0
     LateBetFile().write(store.late_path(RID), BATTLE_BETS)
     after = message.build(RID).text
-    assert after.splitlines()[2].startswith("◎ 3 ヨンバン：") and after.splitlines()[-4] == "買い目（型: 勝負・1点 100円・合計 5点 500円）:"
+    assert after.splitlines()[2].startswith("◎ 3 ヨンバン（4番人気）：") and after.splitlines()[-7] == "買い目（型: 勝負・1点 100円・合計 10点 1,000円）:"
 
 
 class _Styles:
@@ -211,7 +225,7 @@ def test_先に終わったレースがあれば_見出しの下に馬場の傾�
     lines = notice.text.splitlines()
     assert lines[1] == "期待度 なし（見込みを出せない）"   # 直前の買い目のファイルが無い組み立て
     assert lines[2] == "馬場 笠松・ダート（ここまで2R）: 後ろから差せる。3着以内6頭の4角は 前 1・中 2・後ろ 3（過去3年の笠松・ダートは 前 50%・中 33%・後ろ 17%）"
-    assert lines[3].startswith("◎ 7 イチバン：")
+    assert lines[3].startswith("◎ 7 イチバン（2番人気）：")
 
 
 def test_印の字は_通知の印の並びと同じ() -> None:
