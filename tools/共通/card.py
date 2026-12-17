@@ -161,6 +161,12 @@ def race_card(con: duckdb.DuckDBPyConnection, rid: str, *, runs: int = DEFAULT_R
     )
 
 
+def entry_identities(con: duckdb.DuckDBPyConnection, rid: str) -> list[dict[str, Any]]:
+    """出馬表と別の予測を照合するための馬ID・馬番・馬名。近走や通算は集計しない。"""
+    cond, params = keys.rid_condition(rid)
+    return [{key: row[key] for key in ("hid", "馬番", "馬名")} for row in _entry_records(con, cond, params)]
+
+
 def race_header(con: duckdb.DuckDBPyConnection, rid: str) -> dict[str, Any]:
     """1レースの見出しの項目（日付・競馬場・レース名・コース・距離 …）。無ければ ``LookupError``。"""
     cond, params = keys.rid_condition(rid)

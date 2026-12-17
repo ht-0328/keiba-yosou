@@ -1,0 +1,89 @@
+* {box-sizing:border-box}
+:root {color-scheme:light; --ink:#162f31; --quiet:#566e6c; --rule:#d7e2da; --green:#07584b; --lime:#d4f284}
+body {margin:0; background:#f3f5ef; color:var(--ink); font:14px/1.55 "Yu Gothic UI","Meiryo",sans-serif; font-variant-numeric:tabular-nums}
+main {max-width:1360px; margin:auto; padding:24px clamp(12px,3vw,42px) 30px}
+header,.row,.settings {display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap}
+header {margin:0 0 20px; padding:0 2px}
+.eyebrow {font-weight:700; font-size:13px; color:var(--green); letter-spacing:.12em}
+.flag {border-radius:50%; background:var(--green); color:var(--lime); display:inline-block; width:24px; text-align:center; margin-right:6px; font-size:16px}
+h1 {font-size:clamp(23px,2.5vw,34px); letter-spacing:.035em; line-height:1.3; margin:7px 0}
+h2 {font-size:17px; margin:0}
+p,#meta,footer {margin:5px 0 0; color:var(--quiet); font-size:13px}
+footer {margin:14px 2px; line-height:1.85}
+.grid {display:grid; grid-template-columns:minmax(0,1fr) 338px; align-items:start; gap:18px}
+.player,aside,details {border:1px solid var(--rule); background:white; border-radius:18px; overflow:hidden; box-shadow:0 3px 14px #173c3006}
+.controls,.settings,.compare,aside,details {padding:16px 20px}
+button,select {font:inherit; font-size:14px; font-weight:600; color:inherit; background:white; border:1px solid #cddbd2; padding:8px 12px; border-radius:9px; cursor:pointer; min-height:39px}
+button:hover,select:hover {background:#eff7ec; border-color:#639687}
+button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible {outline:3px solid #d29125; outline-offset:2px}
+button[aria-pressed=true],.primary {background:var(--green); border-color:var(--green); color:#fff}
+.primary {min-width:112px; height:44px; font-size:16px}
+.primary:hover {background:#034137}
+#again {color:var(--green); border-color:var(--green)}
+.label {display:block; font-size:12px; color:var(--quiet); font-weight:700; margin-bottom:5px}
+#paces {gap:5px; justify-content:start}
+#paces button {padding:6px 10px}
+#paces small {opacity:.88; margin-left:6px; font-size:12px; font-weight:400}
+#leader,#focus {max-width:220px}
+.screen {background:#0f3433; position:relative}
+canvas {display:block; width:100%; height:auto}
+.ticker {display:flex; align-items:center; gap:12px; color:white; background:#102e2e; min-height:51px; padding:10px 20px}
+.ticker b {color:var(--lime); flex-shrink:0; font-size:13px}
+#meters {margin-left:auto; font-size:15px}
+#seek {width:100%; cursor:pointer; accent-color:var(--green); margin:12px 0 0}
+.jumps {gap:0}
+.jumps button,.minor {font-size:13px; padding:2px 5px; color:var(--quiet); border-color:transparent; min-height:30px}
+.compare {border-top:1px solid var(--rule); background:#fcfdf9}
+.cards {display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin:12px 0}
+.cards button {text-align:left; display:grid; gap:5px; padding:10px 13px}
+.cards b {font-weight:500; font-size:12px}
+.cards strong {font-size:17px}
+.cards button[aria-pressed=true] {background:#e1f2ea; color:#084f41}
+aside {padding:15px 14px}
+aside > .row,aside p {padding:0 4px}
+.boardLine {display:grid; align-items:center; grid-template-columns:24px 34px minmax(0,1fr) 57px; text-align:center; border-top:1px solid #edf1eb; height:40px; font-size:13px; color:var(--quiet)}
+.boardLine.caption {font-size:12px; margin-top:12px; height:32px}
+.caption span:nth-child(3) {text-align:left; padding-left:7px}
+.mark,.horse {padding:0; border:0; min-height:32px; border-radius:5px; font-size:15px; color:var(--green)}
+.mark {font-size:17px}
+.horse {display:flex; align-items:center; gap:6px; padding:0 3px; text-align:left; font-size:13px; color:var(--ink)}
+.horse span {border-radius:50%; font-weight:bold; width:24px; height:24px; display:grid; place-items:center; flex-shrink:0}
+.horse b {overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.picked,.picked button {background:#eff7da}
+.picked {border-radius:7px}
+.picked .horse b {color:var(--green)}
+details {margin-top:18px}
+summary {font-weight:bold; cursor:pointer; color:var(--green)}
+details p {margin:12px 0}
+.scroll {overflow:auto}
+table {width:100%; border-collapse:collapse; white-space:nowrap; font-size:13px}
+th,td {text-align:right; padding:6px 10px; border-bottom:1px solid var(--rule)}
+th {background:#eef5f0}
+th:first-child,td:first-child {text-align:left}
+@media(max-width:1030px) {
+  .grid {grid-template-columns:1fr}
+  .boardLine {height:44px; grid-template-columns:36px 46px 1fr 75px}
+  aside p br {display:none}
+  main {max-width:900px}
+}
+@media(max-width:650px) {
+  main {padding:15px 9px}
+  .player,aside,details {border-radius:13px}
+  .controls,.settings,.compare,aside,details {padding:12px}
+  #paces button {padding:4px 7px; font-size:13px}
+  #paces small {display:block; margin:1px 0 0}
+  .settings label {display:flex; align-items:center; gap:12px}
+  .settings .label {margin:0 0 3px}
+  #focus,#leader {max-width:170px}
+  .ticker {font-size:12px; padding:9px 12px; min-height:58px}
+  .row {gap:5px}
+  .primary {min-width:84px; font-size:14px}
+  button,select {padding:5px 8px; font-size:13px}
+  .cards {gap:4px}
+  .cards button {padding:7px; font-size:12px}
+  .cards strong {font-size:15px}
+  .cards b {font-size:11px}
+  #meters {font-size:12px}
+  .jumps button {padding:2px 3px}
+  h2 {font-size:15px}
+}
