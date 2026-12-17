@@ -27,6 +27,8 @@ class NoticeRecord:
     - ``rule_version``: 判定したコードの版（``FORECAST_VERSION``。予想を作った版と違うことがある）。
     - ``delivery``・``delivered_at``・``failure``: 投稿の結果と、その時刻と、失敗の理由。
     - ``candidates``: 通知には出さずに並べて記録する候補案（名前 → 中身。採るかどうかを、あとで同じレースで比べるためのもの）。
+    - ``inputs``: 判断に使った入力（そのときの全頭の値・出走できる馬番・入力の時刻。``DecisionInputs``）。予想の JSON は予想し直すと
+      上書きされるので、通知のときの値をここに残す。
 
     例: 15:20:12 に作った 2026121906050411 の通知は ``2026121906050411-20261219T152012``。
     """
@@ -45,6 +47,7 @@ class NoticeRecord:
     delivered_at: datetime | None = None
     failure: str = ""
     candidates: dict[str, Any] | None = None
+    inputs: dict[str, Any] | None = None
 
     @staticmethod
     def id_of(rid: str, made_at: datetime) -> str:
@@ -67,7 +70,7 @@ class NoticeRecord:
                 "判定の版": self.rule_version, "予想モデル": self.model, "判断": self.decision.to_dict(),
                 "投稿": {"結果": self.delivery, "時刻": self.delivered_at.isoformat(timespec=_SECONDS) if self.delivered_at else None,
                        "失敗の理由": self.failure},
-                "候補案": self.candidates or {}}
+                "候補案": self.candidates or {}, "入力": self.inputs or {}}
 
     @classmethod
     def from_dict(cls, body: dict[str, Any]) -> NoticeRecord:
@@ -77,7 +80,7 @@ class NoticeRecord:
                    str(body.get("予想を作った時刻") or ""), str(body.get("予想の時点") or ""), int(version) if version is not None else None,
                    int(body["判定の版"]), str(body.get("予想モデル") or ""), TypedDecision.from_dict(body["判断"]),
                    str(delivery.get("結果") or PENDING), _time(delivery.get("時刻")), str(delivery.get("失敗の理由") or ""),
-                   dict(body.get("候補案") or {}) or None)
+                   dict(body.get("候補案") or {}) or None, dict(body.get("入力") or {}) or None)
 
 
 def _time(text: str | None) -> datetime | None:

@@ -288,6 +288,10 @@ def test_通知の記録を渡すと_通知した判断を版と時刻と一組�
     assert decision.kind == "期待値狙い" and decision.marks == {9: "◎", 3: "○", 7: "▲", 1: "△", 5: "△", 2: "注"}
     assert len(decision.stakes()) == 22 and sum(yen for *_, yen in decision.stakes()) == 5600
     assert ("単勝", "09", 1000) in decision.stakes() and decision.reason == ""
+    # 通知には出さない候補案と、判断に使った入力（全頭の値）も、同じ記録に残す
+    assert {"候補案の版", "型に全頭の確率を使う", "複勝だけ別に決める"} == set(record.candidates)
+    assert record.inputs["出走できる馬番"] == [1, 2, 3, 5, 7, 9] and record.inputs["馬"][0]["win_odds"] == ODDS[1]
+    assert records.load(record.notice_id) == record
     # 投稿できたと書くまでは、精算する記録にならない
     day = date(2026, 12, 5)
     assert records.settled(day) == {}

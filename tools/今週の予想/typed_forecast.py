@@ -35,10 +35,11 @@ class TypedForecast:
     reasons: dict[int, str] = field(default_factory=dict)
 
     @classmethod
-    def of(cls, forecast: dict[str, Any], styles: Mapping[int, str] | None = None) -> TypedForecast:
-        """``styles`` は 馬番 → 推定脚質。予想の JSON に推定脚質が残っていない予想（前の版）で、展開の見送りを判定するときだけ使う。"""
+    def of(cls, forecast: dict[str, Any], styles: Mapping[int, str] | None = None, redistribute: bool = True) -> TypedForecast:
+        """``styles`` は 馬番 → 推定脚質。予想の JSON に推定脚質が残っていない予想（前の版）で、展開の見送りを判定するときだけ使う。
+        ``redistribute`` を偽にすると、型を決めるときに 消 の馬の確率を残りの馬に配らない（候補案の記録用。通知はいつも真）。"""
         danger = DangerFirst.of(forecast)
-        race_type = RaceType.of(forecast, danger)
+        race_type = RaceType.of(forecast, danger, redistribute)
         marks = TypeMarks().of(forecast, race_type, danger, styles)
         bets = TypeBets.of(forecast, race_type, marks, styles, danger)
         UnratedGuard().check(forecast, marks.as_dict(), bets.tickets)

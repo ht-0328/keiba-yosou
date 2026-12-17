@@ -45,6 +45,9 @@ class RaceType:
     ``solo_rate`` は1番人気の3着以内の確率（同じく None）、``level`` は3連複の荒れ具合、``unrated_heads`` は1・2番人気のうち評価できない馬。
     線の決め方と過去の成績は、設計書「買うレースと買い目を決める」08 の 2 の「レースの型と買い目」。
 
+    ``of`` の ``redistribute`` を偽にすると、消 の馬の確率を残りの馬に配らず、全頭で出したままの確率で線と比べる（消 の馬を疑う扱いと、
+    残りの頭数の数え方は同じ）。通知には使わず、候補案として並べて記録するためのもの（``FullFieldTypeCandidate``）。
+
     例: 1・2番人気の3着以内の確率が 0.72・0.61 なら合計 1.33 で的中狙い。合計 1.05 で3連複が大荒れの見込みなら高配当狙い。中荒れなら期待値狙い。
     """
 
@@ -57,13 +60,13 @@ class RaceType:
     unrated_heads: tuple[int, ...] = ()
 
     @classmethod
-    def of(cls, forecast: dict[str, Any], danger: DangerFirst | None = None) -> RaceType:
+    def of(cls, forecast: dict[str, Any], danger: DangerFirst | None = None, redistribute: bool = True) -> RaceType:
         danger = danger if danger is not None else DangerFirst.of(forecast)
         level = forecast.get(TRIO_UPSET)
         level = str(level) if isinstance(level, str) else None
         if len(corrected_shares(forecast, danger.dangers)) < 2:
             return cls(None, level=level, reason=_missing_reason(forecast))
-        rates = top3_without(forecast, danger.dangers)
+        rates = top3_without(forecast, danger.dangers) if redistribute else _raw_rates(forecast, danger.dangers)
         unrated = unrated_numbers(forecast)
         doubted = {*danger.dangers, *danger.held, *unrated}
         favorites = _by_popularity(forecast)
@@ -110,6 +113,11 @@ class RaceType:
         if self.unrated_heads:
             return f"1・2番人気に評価できない馬（{'・'.join(str(number) for number in self.unrated_heads)}）がいる・{level}"
         return f"1・2番人気に 消 か 注 の馬がいる・{level}"
+
+
+def _raw_rates(forecast: dict[str, Any], excluded: tuple[int, ...]) -> dict[int, float]:
+    """馬番 → 予想の3着以内の確率（全頭で出したままの値）。``excluded``（消 の馬）は入れないが、その馬の確率を残りの馬に配らない。"""
+    return {number: rate for number, rate in top3_without(forecast).items() if number not in excluded}
 
 
 def _level_words(level: str | None) -> str:

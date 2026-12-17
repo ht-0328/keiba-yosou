@@ -11,7 +11,9 @@ import pandas as pd
 
 from 共通 import db
 
+from 今週の予想.candidate_plans import CandidatePlans
 from 今週の予想.corrected_win import corrected_win
+from 今週の予想.decision_inputs import DecisionInputs
 from 今週の予想.forecast_columns import HORSE_NAME, HORSE_NO, MARK, MARK_REASON, PLACE_VALUE, POPULARITY, PROBABILITY, WIN_ODDS, WIN_VALUE
 from 今週の予想.forecast_store import ForecastStore
 from 今週の予想.forecast_version import FORECAST_VERSION
@@ -88,10 +90,12 @@ class RaceMessage:
         path.parent.mkdir(parents=True, exist_ok=True)
         self._image.draw(card).save(path)
         reasons = self._store.reasons_path(rid)
-        return RaceNotice(self.describe(card), (path, reasons) if reasons.is_file() else (path,), receipt=self._record(forecast, race, typed))
+        return RaceNotice(self.describe(card), (path, reasons) if reasons.is_file() else (path,), receipt=self._record(forecast, race, typed, styles))
 
-    def _record(self, forecast: dict[str, Any], race: ScheduledRace | None, typed: TypedForecast) -> NoticeReceipt | None:
-        """このとき決めた判断を通知の記録に書いて、その控えを返す（``records`` を渡していなければ書かずに None）。"""
+    def _record(self, forecast: dict[str, Any], race: ScheduledRace | None, typed: TypedForecast,
+                styles: Mapping[int, str]) -> NoticeReceipt | None:
+        """このとき決めた判断を、判断に使った入力と、通知には出さない候補案（``CandidatePlans``）と一緒に通知の記録に書いて、その控えを返す
+        （``records`` を渡していなければ書かずに None）。"""
         if self._records is None:
             return None
         made_at = self._now()
@@ -99,7 +103,8 @@ class RaceMessage:
         version = forecast.get("version")
         record = NoticeRecord(NoticeRecord.id_of(rid, made_at), rid, made_at, race.post if race else None, str(forecast.get("made_at") or ""),
                               str(forecast.get("timing") or ""), int(version) if version is not None else None, FORECAST_VERSION,
-                              str(forecast.get("model") or ""), TypedDecision.of(forecast, typed))
+                              str(forecast.get("model") or ""), TypedDecision.of(forecast, typed),
+                              candidates=CandidatePlans().of(forecast, typed, styles), inputs=DecisionInputs().of(forecast))
         self._records.save(record)
         return NoticeReceipt(self._records, record.notice_id)
 

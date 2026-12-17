@@ -66,8 +66,9 @@ _RENAMES: dict[str, str] = {
 #: 1頭の結果に入れる、表の列。
 _HORSE_COLUMNS: tuple[str, ...] = (
     columns.RANK, columns.MARK, columns.MARK_REASON, columns.HORSE_NO, columns.HORSE_NAME, columns.HORSE_ID,
-    columns.PROBABILITY, columns.WIN_ODDS, columns.PLACE_ODDS_LOW, columns.POPULARITY, columns.MARKET_TOP3, columns.PLACE_VALUE, columns.UPDOWN,
-    columns.WIN_PROBABILITY, columns.WIN_VALUE, columns.MARKET_WIN, columns.AXIS, columns.UNRATED, *columns.DANGER_COLUMNS,
+    columns.PROBABILITY, columns.WIN_ODDS, columns.PLACE_ODDS_LOW, columns.PLACE_ODDS_HIGH, columns.POPULARITY, columns.MARKET_TOP3,
+    columns.PLACE_VALUE, columns.UPDOWN, columns.WIN_PROBABILITY, columns.WIN_VALUE, columns.MARKET_WIN, columns.AXIS, columns.UNRATED,
+    *columns.DANGER_COLUMNS,
 )
 #: 予想の名前（画面に出す）。
 MODEL_NAME = "近走と適性から3着以内を予想（3着以内と1着のモデル。危険な人気馬は 人気馬が4着以下になるかを予想）"
