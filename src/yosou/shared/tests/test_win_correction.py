@@ -61,3 +61,44 @@ def test_モデルは学んで日本語の置き場所に保存して読み直�
     assert np.allclose(probabilities, model.probabilities(frame, horses["race_id"]))
     assert np.allclose(probabilities.groupby(horses["race_id"]).sum(), 1.0)
     assert WinCorrectionModel.load(tmp_path / "無い") is None
+
+
+def _tied_horses() -> pd.DataFrame:
+    """2・3番が同じ単勝オッズ、4・5番が同じ1着の確率と3着以内の確率の、架空の6頭。"""
+    horses = _horses()
+    horses.loc[horses["horse_no"].isin([2, 3]), "win_odds"] = 5.0
+    horses.loc[horses["horse_no"].isin([4, 5]), ["win_probability", "probability"]] = [0.2, 0.4]
+    return horses
+
+
+@pytest.mark.parametrize("order", [[5, 4, 3, 2, 1, 0], [3, 0, 5, 1, 4, 2], [2, 1, 0, 5, 4, 3]])
+def test_材料は行の並びに依らない_同じ値の順位は馬番の小さい馬が上(order: list[int]) -> None:
+    horses = _tied_horses()
+    expected = WinCorrectionFeatures().frame(horses).assign(horse_no=horses["horse_no"]).set_index("horse_no")
+    shuffled = horses.iloc[order]
+    frame = WinCorrectionFeatures().frame(shuffled)
+    # 並びと index は入力のまま返る
+    assert list(frame.index) == list(shuffled.index)
+    pd.testing.assert_frame_equal(frame.assign(horse_no=shuffled["horse_no"]).set_index("horse_no").sort_index(), expected, check_exact=False, rtol=0, atol=1e-12)
+    # 同じオッズの 2・3番は 2番が上の人気、同じ確率の 4・5番は 4番が上の順位
+    assert expected.loc[2, "popularity"] + 1 == expected.loc[3, "popularity"]
+    assert expected.loc[4, "win_rank"] + 1 == expected.loc[5, "win_rank"]
+    assert expected.loc[4, "top3_rank"] + 1 == expected.loc[5, "top3_rank"]
+
+
+def test_材料は2レースを混ぜた並びでもレースごとに同じ値() -> None:
+    horses = pd.concat([_tied_horses().assign(race_id="a"), _tied_horses().assign(race_id="b")], ignore_index=True)
+    expected = WinCorrectionFeatures().frame(horses)
+    mixed = horses.sample(frac=1.0, random_state=7)
+    pd.testing.assert_frame_equal(WinCorrectionFeatures().frame(mixed).sort_index(), expected, check_exact=False, rtol=0, atol=1e-12)
+
+
+def test_直した確率は行の並びに依らない(tmp_path: Path) -> None:
+    train = _horses(n_races=40)
+    won = (train.groupby("race_id")["win_probability"].transform("max") == train["win_probability"]).astype(int)
+    model = WinCorrectionModel.fit(WinCorrectionFeatures().frame(train), won, seeds=(0, 1), rounds=5)
+    horses = _tied_horses()
+    expected = model.probabilities(WinCorrectionFeatures().frame(horses), horses["race_id"])
+    shuffled = horses.iloc[[4, 2, 0, 5, 3, 1]]
+    got = model.probabilities(WinCorrectionFeatures().frame(shuffled), shuffled["race_id"])
+    assert np.allclose(got.sort_index(), expected.sort_index(), rtol=0, atol=1e-12)
