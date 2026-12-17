@@ -14,6 +14,9 @@ from 地方の推奨買目.repository import FactsRowsRepository
 from 地方の万馬券.analysis.repository import LocalTicketPayoutRepository
 S = Path(__file__).resolve().parents[3] / "reports" / "地方の12分前の材料で買う"
 OFFSETS = (3, 5, 8, 10, 12, 15, 20, 30, 45)
+# 同じ分に2つの断面があるときの選び方（分割ファイルには届いた順が無いので、値で決める。通知の読み方 OddsSnapshotRepository と同じく、いまの値は単勝の高いほう、初めの値は低いほう）。
+# 決めておかないと、作り直すたびに選ばれる行が変わる。
+TIE = "win DESC, plo DESC, phi DESC"
 mem = duckdb.connect()
 g = (S / "chunks").as_posix()
 mem.execute(f"""CREATE VIEW s AS SELECT * FROM read_parquet('{g}/snaps-*.parquet') UNION ALL
@@ -25,13 +28,13 @@ mem.execute("""CREATE TABLE close AS SELECT key, coalesce(min(m) FILTER (WHERE k
 parts = []
 for k in OFFSETS:
     parts.append(mem.execute(f"""SELECT t.key, t.horse_no, {k} AS k, t.win, t.plo, t.phi, c.close_m - t.m AS age FROM t JOIN close c USING (key)
-        WHERE t.kubun='1' AND t.m <= c.close_m - {k} QUALIFY row_number() OVER (PARTITION BY t.key, t.horse_no ORDER BY t.m DESC) = 1""").df())
+        WHERE t.kubun='1' AND t.m <= c.close_m - {k} QUALIFY row_number() OVER (PARTITION BY t.key, t.horse_no ORDER BY t.m DESC, {TIE}) = 1""").df())
 long = pd.concat(parts)
 wide = long.pivot_table(index=["key", "horse_no"], columns="k", values=["win", "plo", "phi", "age"])
 wide.columns = [f"{a}_{b}" for a, b in wide.columns]
 wide = wide.reset_index()
-first = mem.execute("""SELECT key, horse_no, win AS win_first FROM t WHERE kubun='1' QUALIFY row_number() OVER (PARTITION BY key, horse_no ORDER BY m) = 1""").df()
-last = mem.execute("""SELECT key, horse_no, win AS win_last, plo AS plo_last, phi AS phi_last FROM t WHERE kubun IN ('1','3') QUALIFY row_number() OVER (PARTITION BY key, horse_no ORDER BY m DESC) = 1""").df()
+first = mem.execute("""SELECT key, horse_no, win AS win_first FROM t WHERE kubun='1' QUALIFY row_number() OVER (PARTITION BY key, horse_no ORDER BY m, win, plo, phi) = 1""").df()
+last = mem.execute(f"""SELECT key, horse_no, win AS win_last, plo AS plo_last, phi AS phi_last FROM t WHERE kubun IN ('1','3') QUALIFY row_number() OVER (PARTITION BY key, horse_no ORDER BY m DESC, kubun DESC, {TIE}) = 1""").df()
 wide = wide.merge(first, on=["key", "horse_no"], how="left").merge(last, on=["key", "horse_no"], how="left").merge(mem.execute("SELECT key, n_mid FROM close").df(), on="key")
 con = duckdb.connect(sys.argv[1], read_only=True)
 f = FactsRowsRepository(con).load(date(2024, 1, 1), 5)

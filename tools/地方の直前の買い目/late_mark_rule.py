@@ -13,7 +13,9 @@ ORDER_MARKS: tuple[str, ...] = (SECOND_MARK, THIRD_MARK, FOURTH_MARK, FOURTH_MAR
 
 class LateMarkRule:
     """- 消: 危険な人気馬（``LateDanger``）。印にも買い目にも入れない。
-    - ◎: 軸の馬（1番人気と 消 を除いた、買う馬らしさ1位。締め切りまでに買われると見た馬）。勝負のレースでも見送りのレースでも同じ決め方。
+    - ◎: 軸の馬（1番人気と 消 を除いた、買う馬らしさ1位。確定のときのモデルが、単勝に妙味ありと見そうな馬）。勝負のレースでも見送りのレースでも
+      同じ決め方。買う馬らしさは「確定オッズを知っている予想が、単勝を買う馬（勝つ確率 × 確定オッズ が 1 以上）と見るか」を学んだ値で、
+      締め切りまでの票の伸びそのものや、着順そのものを当てる値ではない。
     - ○▲△△: ◎ と 消 を除いた馬の、当日の予想の 3着以内の確率の高い順（同じ確率なら馬番の若い順。確率の無い馬は入れない）。1番人気はここに入る。
     - ☆: 穴の候補（``LateHole``）のうち、◎○▲△△ でない馬で、予想と市場の差がいちばん大きい1頭（いるときだけ）。
     - 注: ○▲△△ の次の1頭（☆ の馬は飛ばす）。"""
@@ -26,7 +28,7 @@ class LateMarkRule:
         order = rest[HORSE_NO].astype(int).tolist()
         opponents = order[:len(ORDER_MARKS)]
         marks = {top_no: TOP_MARK, **dict(zip(opponents, ORDER_MARKS))}
-        reasons = {top_no: (f"1番人気と 消 を除いた馬で、締め切りまでにいちばん買われると見た馬"
+        reasons = {top_no: (f"1番人気と 消 を除いた馬で、確定のときのモデルが単勝に妙味ありと見そうな馬"
                             f"（買う馬らしさ {float(head[LIKENESS]):.2f}・戻りの見込み {float(head[PAYBACK]):.2f}）")}
         star = self._star(race[holes & ~race[HORSE_NO].isin(marks)])
         if star is not None:

@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
 from 地方の直前の買い目.late_bet_file import LateBetFile
 from 地方の直前の買い目.late_bets import BATTLE, SKIP, LateBets
 from 地方の直前の買い目.late_marks import LateMarks
+from 地方の直前の買い目.late_notes import LateNotes
 from 地方の直前の買い目.late_pick import LatePick
 
 from 発走前の通知.local_forecast_store import LocalForecastStore
@@ -32,11 +35,11 @@ ROWS = [
     [8, 5, "ハチバン", 150.0, 0.02, 0.02, 0.30, 0.002, 0.30, 0.02, 0.02, 0.02],
 ]
 RID = "2026110547150401"
-TOP_REASON = "1番人気と 消 を除いた馬で、締め切りまでにいちばん買われると見た馬（買う馬らしさ 0.70・戻りの見込み 1.10）"
+TOP_REASON = "1番人気と 消 を除いた馬で、確定のときのモデルが単勝に妙味ありと見そうな馬（買う馬らしさ 0.70・戻りの見込み 1.10）"
 RACE = ScheduledRace(rid=RID, venue="笠松", number=1, name="", post=datetime(2026, 11, 5, 10, 25))
 #: 流れが決めた印（◎ は 4番人気の 3番。1番人気は 4番、勝つ確率1位は 7番）と、勝負のレースの買い目・見送りのレース。
 MARKS = LateMarks({3: "◎", 7: "○", 4: "▲", 8: "△", 2: "△", 5: "☆", 1: "注", 6: "消"},
-                  {3: "1番人気と 消 を除いた馬で、締め切りまでにいちばん買われると見た馬（買う馬らしさ 0.70・戻りの見込み 1.10）", 5: "穴の理由", 1: "3着以内の確率が ○▲△△ の次", 6: "消の理由"},
+                  {3: "1番人気と 消 を除いた馬で、確定のときのモデルが単勝に妙味ありと見そうな馬（買う馬らしさ 0.70・戻りの見込み 1.10）", 5: "穴の理由", 1: "3着以内の確率が ○▲△△ の次", 6: "消の理由"},
                   {3: 0.40, 7: 0.75, 4: 0.70, 8: 0.50, 2: 0.55, 5: 0.12, 1: 0.11, 6: 0.30},
                   {3: 0.08, 7: 0.30, 4: 0.25, 8: 0.12, 2: 0.10, 5: 0.01, 1: 0.02, 6: 0.05})
 BATTLE_BETS = LateBets((LatePick(3, 14.2, 0.70, 1.10, (7, 4, 8, 2), (7,), (7,), (7,)),), "", "11051015", 1.10, BATTLE, MARKS, 0.62)
@@ -79,6 +82,21 @@ def test_表の期待値も_流れが印を決めた確率から出す() -> None
     assert table.loc[7, "win_value"] == pytest.approx(0.30 * 3.0, abs=1e-3)
     assert table.loc[3, "place_value"] == pytest.approx(1.30 * 0.40 / 0.34, abs=1e-3)  # 複勝の期待値は 3着以内の確率に比例させる
     assert table.loc[7, "place_value"] == pytest.approx(1.10 * 0.75 / 0.78, abs=1e-3)
+
+
+def test_人気と単勝オッズは_流れが使った断面の値に置き換える() -> None:
+    # 流れが使った断面では 3番が 2.5 倍の 1番人気（predict の表では 14.2 倍の 4番人気）。6番は流れの入力に無い
+    horses = [{"馬番": no, "単勝オッズ": odds, "人気": place} for no, odds, place in
+              ((3, 2.5, 1), (7, 3.1, 2), (4, 3.3, 3), (8, 6.0, 4), (2, 20.0, 5), (5, 44.0, 6), (1, 90.0, 7))]
+    late = replace(BATTLE_BETS, notes=LateNotes(inputs={"馬": horses}))
+    table = LocalRaceMessage().marked(_forecast("当日"), late).set_index("horse_no")
+    assert table.loc[3, "win_odds"] == 2.5 and table.loc[3, "popularity"] == 1
+    assert table.loc[3, "win_value"] == round(0.08 * 2.5, 3)                  # 単勝の期待値も、流れの確率 × 流れのオッズ
+    assert pd.isna(table.loc[6, "popularity"]) and table.loc[6, "win_odds"] == 80.0   # 流れに無い馬は人気を空にし、オッズは predict のまま
+    assert "3 ヨンバン（1番人気）" in LocalRaceMessage().describe(LocalRaceMessage().card(_forecast("当日"), RACE, {}, late=late))
+    # 入力の記録の無いファイル（前の版）は、predict の表の単勝オッズから人気を作る
+    old = LocalRaceMessage().marked(_forecast("当日"), BATTLE_BETS).set_index("horse_no")
+    assert old.loc[3, "win_odds"] == 14.2 and old.loc[3, "popularity"] == 4
 
 
 def test_流れに確率の無い馬は_predict_の値のまま() -> None:

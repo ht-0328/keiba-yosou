@@ -41,3 +41,11 @@ def test_確率の列が無ければ_時点とモデルを添えて知らせる(
     command = FakePredictCommand(with_pools=_table(0.10, 0.30), pool_free=without_win)
     with pytest.raises(LookupError, match=f"{WIN_PROBABILITY}.*架空のモデル"):
         LateProbabilities(MODELS, command).of(None, RID, DB)
+
+
+def test_単勝オッズを渡すと_当日の予想にだけ_馬番とオッズの形で渡す() -> None:
+    command = FakePredictCommand(with_pools=_table(0.10, 0.30), pool_free=_table(0.20, 0.50))
+    LateProbabilities(MODELS, command).of(None, RID, DB, {2: 5.5, 1: 2.4})
+    by_name = {name: args for name, args in command.calls}
+    # 当日の予想（買い目を決める断面のオッズで出す）にだけ渡す。出馬表の時点の予想はオッズを使わない
+    assert by_name["pool_free_prediction"].odds == ["1:2.4", "2:5.5"] and by_name["prediction"].odds is None

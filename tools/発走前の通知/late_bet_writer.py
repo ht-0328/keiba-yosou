@@ -11,6 +11,7 @@ from yosou.shared.feature import PredictionTiming
 
 from 地方の直前の買い目.late_bet_file import LateBetFile
 from 地方の直前の買い目.late_bets import LateBets
+from 地方の直前の買い目.late_columns import HORSE_NO, ODDS_NOW
 from 地方の直前の買い目.late_model_store import LateModelStore
 from 地方の直前の買い目.late_predictor import LatePredictor
 from 地方の直前の買い目.late_probabilities import LateProbabilities
@@ -20,6 +21,9 @@ from 地方の直前の買い目.repository import OddsSnapshotRepository
 class LateBetWriter:
     """材料は、そのレースの時系列オッズ（``odds_db``。元DB とは別の DuckDB）の断面と、学んだときと同じ全頭の予想のモデルの確率
     （``LateProbabilities``。元DB の接続 ``con`` で出す。予想と同じ接続なので、事実表を作り直さない）。
+    当日の予想には、その断面の単勝オッズを渡す（確率・人気・1〜3番人気の支持・◎ の候補を、同じ時刻の同じオッズから作る。
+    元DB のいちばん新しい断面に任せると、時系列オッズの断面と時刻がずれることがある）。
+    判断を比べるモデルの組（今のモデルを1本ずつに分けたものと、別の種で学んだ組）も渡して、記録に残す（買い目には使わない）。
     当日の時点でだけ出す（前日の時点は馬体重が無く、学んだときと材料が違う）。出せないときは失敗にせず、理由つきの「なし」を書く
     （通知は、直前の買い目が出せなくても、予想の確率だけで付けた印で届ける）。"""
 
@@ -46,8 +50,15 @@ class LateBetWriter:
         snapshot = self._snapshot(rid, odds_db)
         if snapshot.empty:
             return LateBets.none("時系列オッズの断面がまだ無い")
-        predictor = LatePredictor(self._store.load(), self._store.load_scale())
-        return predictor.bets(rid, snapshot, self._probabilities.of(con, rid, db_path))
+        models = self._store.load()
+        predictor = LatePredictor(models, self._store.load_scale(), checks=[*models.members(), *self._store.load_checks()])
+        return predictor.bets(rid, snapshot, self._probabilities.of(con, rid, db_path, self._odds(snapshot)))
+
+    @staticmethod
+    def _odds(snapshot: pd.DataFrame) -> dict[int, float]:
+        """今の断面にオッズのある馬の、馬番 → 単勝オッズ。"""
+        priced = snapshot[snapshot[ODDS_NOW] > 0]
+        return {int(horse_no): float(odds) for horse_no, odds in zip(priced[HORSE_NO], priced[ODDS_NOW])}
 
     @staticmethod
     def _snapshot(rid: str, odds_db: Path | None) -> pd.DataFrame:

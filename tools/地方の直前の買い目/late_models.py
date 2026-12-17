@@ -47,6 +47,11 @@ class LateModels:
         scored[PAYBACK] = np.mean([booster.predict(matrix) for booster in self.payback], axis=0)
         return scored
 
+    def members(self) -> list[tuple[str, LateModels]]:
+        """1本ずつに分けたモデル（名前は「今のモデルの1本目」…）。種ごとの判断を比べるのに使う。"""
+        return [(f"今のモデルの{index + 1}本目", LateModels((likeness,), (payback,)))
+                for index, (likeness, payback) in enumerate(zip(self.likeness, self.payback))]
+
     @staticmethod
     def _train(params: dict[str, object], rounds: int, rows: pd.DataFrame, target: pd.Series, seed: int) -> lgb.Booster:
         data = lgb.Dataset(LateFeatures.matrix(rows), label=target.astype(float))

@@ -21,10 +21,13 @@ class LocalMarks:
     そのとき、表の確率（3着以内 ``PROBABILITY``・勝つ ``WIN_PROBABILITY``）と期待値（複勝 ``PLACE_VALUE``・単勝 ``WIN_VALUE``）も、
     流れが印を決めるのに使った予想の値に置き換える（流れは、学んだときと同じ作りの予想の確率を使うので、predict の表の値とは少し違う。
     置き換えないと、印の並びと表の数字が食い違って見える）。
-    流れの印が無いレース（馬体重が届く前の前日の時点・時系列オッズが取れなかった など）は、予想の確率だけで付ける:
+    単勝オッズと人気も、流れが使った値（買い目を決めたオッズの断面の値。``LateNotes.inputs``）に置き換える。predict の表の単勝オッズは
+    元DB の断面のもので、流れが使った時系列オッズの断面と時刻がずれることがあるので、置き換えないと、人気・支持・◎ の候補と表の人気が食い違う。
+    流れの入力に無い馬（取消として除いた馬など）は、人気を空にする。入力の記録の無いファイル（前の版で書いたもの）は、表の単勝オッズから人気を作る。
+    流れの印が無いレース（馬体重が届く前の前日の時点・時系列オッズが取れなかった・材料不足 など）は、予想の確率だけで付ける:
     ◎ = 1番人気を除いた、勝つ確率がいちばん高い馬（流れと同じで、1番人気は ◎ にしない）、○▲△△ = ◎ を除いた 3着以内の確率の高い順、
     注 = その次の1頭。消 と ☆ は、直前の材料が要るので付けない。
-    どちらの場合も、人気（``POPULARITY``。表の単勝オッズの低い順。同じオッズは同じ人気）の列を足す（通知の文で、印の馬に人気を添える）。"""
+    どちらの場合も、人気（``POPULARITY``。同じオッズは同じ人気）の列を足す（通知の文で、印の馬に人気を添える）。"""
 
     def assign(self, table: pd.DataFrame, late: LateBets | None) -> pd.DataFrame:
         """``table``（predict の全頭の表）に、人気（``POPULARITY``）・印（``MARK``。無印は ``NO_MARK``）・印の理由（``MARK_REASON``）の列を足す。"""
@@ -34,8 +37,18 @@ class LocalMarks:
             marks, reasons = self._plain(table)
             return table.assign(**{MARK: numbers.map(marks).fillna(NO_MARK), MARK_REASON: numbers.map(reasons).fillna("")})
         flow = late.marks
-        marked = self._flow_values(table, numbers, flow)
+        marked = self._flow_values(self._flow_market(table, numbers, late), numbers, flow)
         return marked.assign(**{MARK: numbers.map(flow.marks).fillna(NO_MARK), MARK_REASON: numbers.map(flow.reasons).fillna("")})
+
+    @staticmethod
+    def _flow_market(table: pd.DataFrame, numbers: pd.Series, late: LateBets) -> pd.DataFrame:
+        """単勝オッズと人気を、流れが使った値に置き換えた表。入力の記録が無ければそのまま。"""
+        horses = (late.notes.inputs or {}).get("馬", []) if late.notes is not None else []
+        if not horses:
+            return table
+        odds = {int(horse["馬番"]): float(horse["単勝オッズ"]) for horse in horses}
+        popularity = {int(horse["馬番"]): float(horse["人気"]) for horse in horses}
+        return table.assign(**{WIN_ODDS: numbers.map(odds).fillna(table[WIN_ODDS]), POPULARITY: numbers.map(popularity)})
 
     @staticmethod
     def _flow_values(table: pd.DataFrame, numbers: pd.Series, flow: LateMarks) -> pd.DataFrame:

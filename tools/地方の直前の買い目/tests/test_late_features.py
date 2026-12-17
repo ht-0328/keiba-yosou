@@ -70,3 +70,15 @@ def test_今のオッズか当日の予想の無い馬は外し_残りで市場�
 def test_列が足りなければ_ValueError() -> None:
     with pytest.raises(ValueError, match="odds_now"):
         LateFeatures().build(material().drop(columns=[c.ODDS_NOW]))
+
+
+def test_渡した行の順を変えても_同じ値になる() -> None:
+    table = material(races=3, heads=8)
+    table.loc[table[c.HORSE_NO].isin([2, 5]), [c.ODDS_NOW, c.WIN_MODEL, c.TOP3_MODEL, c.WIN_FREE]] = [4.0, 0.2, 0.5, 0.15]   # 同じオッズ・同じ確率の馬
+    straight = LateFeatures().build(table)
+    shuffled = LateFeatures().build(table.sample(frac=1.0, random_state=7))
+    assert straight[[c.RACE_ID, c.HORSE_NO]].equals(shuffled[[c.RACE_ID, c.HORSE_NO]])
+    assert straight[list(c.FEATURES)].equals(shuffled[list(c.FEATURES)])
+    # 同じオッズの馬は、馬番の若いほうが上の順位
+    first = straight[straight[c.RACE_ID] == straight[c.RACE_ID].iloc[0]].set_index(c.HORSE_NO)
+    assert first.loc[2, "rank"] + 1 == first.loc[5, "rank"]
