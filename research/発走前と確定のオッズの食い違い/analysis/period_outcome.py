@@ -42,7 +42,7 @@ class PeriodOutcome:
     def result(self, forecast: dict[str, Any]) -> RaceResult:
         """そのレースの結果（◎ の着順・買い方ごとの精算）。"""
         rid = str(forecast["rid"])
-        return RaceResult(forecast, self._finishes.get(rid, []), self._payouts, self._styles.read(rid))
+        return RaceResult.rejudged(forecast, self._finishes.get(rid, []), self._payouts, self._styles.read(rid))
 
     def flat(self, rid: str, ticket_type: str, horse_no: int | None) -> Settled:
         """その馬の単勝か複勝を 1点 買ったときの精算。馬が無ければ買わない。"""
