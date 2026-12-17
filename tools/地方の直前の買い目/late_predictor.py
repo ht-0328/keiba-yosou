@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from typing import Any
 from dataclasses import replace
 
 import pandas as pd
@@ -12,6 +13,7 @@ from .late_columns import FIELD_SIZE, HORSE_NO, ODDS_NOW, RACE_DATE, RACE_ID, WI
 from .late_features import LateFeatures
 from .late_field import LateField
 from .late_flow import LateFlow
+from .late_input_rows import LateInputRows
 from .late_models import LateModels
 from .late_notes_builder import LateNotesBuilder
 from .late_seed_judgments import LateSeedJudgments, Scorer
@@ -28,15 +30,15 @@ class LatePredictor:
     そろった顔ぶれで2つを馬番で結び、頭数はその数にする。2つのモデルの値（``LateModels``）と、同じオッズの馬が来た率（``MarketScale``）を
     付けてから、印と買い目を決める流れ（``LateFlow``）に渡す。断面が無い・頭数が足りないときも理由つきの「なし」。
     買い目と一緒に、入力・目的ごとの候補・モデルの組ごとの判断の記録（``LateNotes``）を付ける。``checks`` は、判断を比べるモデルの組
-    （名前とモデル。買い目には使わない）。"""
+    （名前とモデル。買い目には使わない）。``model`` は、モデルを見分ける情報（学んだ日・種など。記録に残す）。"""
 
     def __init__(self, models: LateModels, scale: MarketScale, flow: LateFlow | None = None, features: LateFeatures | None = None,
-                 checks: Sequence[tuple[str, Scorer]] = ()) -> None:
+                 checks: Sequence[tuple[str, Scorer]] = (), model: Mapping[str, Any] | None = None) -> None:
         self._models = models
         self._scale = scale
         self._flow = flow or LateFlow()
         self._features = features or LateFeatures()
-        self._notes = LateNotesBuilder(self._flow, LateSeedJudgments(self._flow, scale, checks))
+        self._notes = LateNotesBuilder(self._flow, LateSeedJudgments(self._flow, scale, checks), LateInputRows(model=model))
 
     def bets(self, rid: str, snapshot: pd.DataFrame, probabilities: pd.DataFrame) -> LateBets:
         if snapshot.empty:

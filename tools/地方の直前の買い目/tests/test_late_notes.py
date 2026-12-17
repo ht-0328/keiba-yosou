@@ -56,6 +56,10 @@ def test_入力の記録は_馬ごとのオッズと人気と_そろえる前と
     assert round(sum(horse["そろえた勝つ確率"] for horse in record["馬"]), 3) == 1.0
     assert round(sum(horse["そろえた3着以内の確率"] for horse in record["馬"]), 3) == 3.0
     assert first["買う馬らしさ"] == 0.1 and first["見立ての順位"] == 6
+    assert "モデル" not in record                                                          # モデルを見分ける情報を渡さなければ、項目ごと出さない
+    named = LateInputRows(model={"学んだ日": "2026-12-01"})
+    assert named.of(ranked, LateField(tuple(range(1, 13))), "12161530")["モデル"] == {"学んだ日": "2026-12-01"}
+    assert named.short(LateField((1, 2)), "12161530")["モデル"] == {"学んだ日": "2026-12-01"}
 
 
 def test_目的ごとの候補は_別々に選ぶ() -> None:

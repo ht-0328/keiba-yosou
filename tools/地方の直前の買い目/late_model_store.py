@@ -21,6 +21,8 @@ _PAYBACK = "戻りの見込み"
 _SCALE = "同じオッズの馬が来た率.json"
 #: 別の種で学んだ組の置き場所（このフォルダの下に、組ごとのフォルダ）。判断がそろうかを比べるためのもので、買い目には使わない。
 CHECK_FOLDER = "別の種"
+#: 学んだ条件のうち、モデルを見分けるのに使う項目（通知の記録に残す）。
+IDENTITY_KEYS: tuple[str, ...] = ("学んだ日", "最後の開催日", "レース数", "種")
 
 
 class LateModelStore:
@@ -88,6 +90,11 @@ class LateModelStore:
     def meta(self) -> dict[str, Any]:
         path = self._folder / _META
         return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+
+    def identity(self) -> dict[str, Any]:
+        """モデルを見分ける情報（学んだ日・学んだ最後の開催日・レース数・種）。学んだ条件のファイルが無ければ空。"""
+        meta = self.meta()
+        return {key: meta[key] for key in IDENTITY_KEYS if key in meta}
 
     def _boosters(self, name: str) -> tuple[lgb.Booster, ...]:
         paths = sorted(self._folder.glob(f"{name}-*.txt"))

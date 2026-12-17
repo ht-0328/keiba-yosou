@@ -51,7 +51,8 @@ class LateBetWriter:
         if snapshot.empty:
             return LateBets.none("時系列オッズの断面がまだ無い")
         models = self._store.load()
-        predictor = LatePredictor(models, self._store.load_scale(), checks=[*models.members(), *self._store.load_checks()])
+        predictor = LatePredictor(models, self._store.load_scale(), checks=[*models.members(), *self._store.load_checks()],
+                                  model=self._store.identity())
         return predictor.bets(rid, snapshot, self._probabilities.of(con, rid, db_path, self._odds(snapshot)))
 
     @staticmethod

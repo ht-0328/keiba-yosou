@@ -41,6 +41,10 @@ class _Store:
         """別の種で学んだ組は無い。"""
         return []
 
+    def identity(self) -> dict:
+        """モデルを見分ける情報（架空）。"""
+        return {"学んだ日": "2026-12-01", "種": [100, 101, 102]}
+
 
 class _Probabilities:
     def __init__(self) -> None:
@@ -87,6 +91,7 @@ def test_当日の時点は_時系列オッズと予想の確率から型と印�
     assert inputs["顔ぶれ"]["馬番"] == list(range(1, HEADS + 1)) and inputs["オッズの発表月日時分"] == "11181530"
     assert [(horse["馬番"], horse["単勝オッズ"], horse["人気"]) for horse in inputs["馬"]] == [(no, no * 2.0, no) for no in range(1, HEADS + 1)]
     assert bets.notes.candidates["購入軸"]["馬番"] == 6 and bets.notes.judgments["そろった"] is True
+    assert inputs["モデル"] == {"学んだ日": "2026-12-01", "種": [100, 101, 102]}             # 判断に使ったモデルを見分ける情報
 
 
 def test_前日の時点は出さず_予想の確率も出さない(tmp_path: Path) -> None:
