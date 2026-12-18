@@ -19,7 +19,11 @@ _ON_SALE = "1"
 #: 発表月日時分（MMDDhhmm）→ その月の中での分。同じ開催日の中の差だけに使う。
 _MINUTE = "(CAST(substr(発表月日時分, 3, 2) AS INTEGER) * 24 + CAST(substr(発表月日時分, 5, 2) AS INTEGER)) * 60 + CAST(substr(発表月日時分, 7, 2) AS INTEGER)"
 
-_EARLIER_COLUMNS = ",\n           ".join(f"arg_max(w.odds, w.minute) FILTER (WHERE w.minute <= n.minute - {minutes}) AS {name}" for name, minutes in EARLIER.items())
+#: 断面の新しさの順。同じ分に違うオッズが2つあっても、読むたびに同じ値を選ぶように、オッズの大きいほうを新しいと見る
+#: （どちらが新しいかは分からないので、その馬は ``now_values`` で知らせて、呼ぶ側が材料不足に分ける）。
+_ORDER = "w.minute * 1000000.0 + w.odds"
+
+_EARLIER_COLUMNS = ",\n           ".join(f"arg_max(w.odds, {_ORDER}) FILTER (WHERE w.minute <= n.minute - {minutes}) AS {name}" for name, minutes in EARLIER.items())
 
 _SQL = f"""
 WITH win AS (
@@ -36,10 +40,11 @@ WITH win AS (
     WHERE {keys.rid_expr('d')} = ? AND TRY_CAST(最低オッズ AS DOUBLE) > 0
 ), win_wide AS (
     SELECT w.horse_no,
-           arg_max(w.odds, w.minute) AS odds_now,
+           arg_max(w.odds, {_ORDER}) AS odds_now,
            {_EARLIER_COLUMNS},
-           arg_min(w.odds, w.minute) AS odds_first,
-           max(w.announced) AS announced
+           arg_min(w.odds, {_ORDER}) AS odds_first,
+           max(w.announced) AS announced,
+           count(*) FILTER (WHERE w.minute = n.minute) AS now_values
     FROM win w CROSS JOIN now n
     GROUP BY w.horse_no
 ), place_wide AS (
@@ -51,7 +56,7 @@ WITH win AS (
     GROUP BY p.horse_no
 )
 SELECT w.horse_no, w.odds_now, w.odds_a, w.odds_b, w.odds_first, w.odds_back2, w.odds_back5, w.odds_back35,
-       p.place_low, p.place_high, p.place_low_a, w.announced
+       p.place_low, p.place_high, p.place_low_a, w.announced, w.now_values
 FROM win_wide w
 LEFT JOIN place_wide p ON p.horse_no = w.horse_no
 ORDER BY w.horse_no
@@ -61,7 +66,8 @@ ORDER BY w.horse_no
 @dataclass(frozen=True)
 class OddsSnapshotRepository:
     """列は ``horse_no``・``odds_now``・``odds_a``（約10分前）・``odds_b``（約20分前）・``odds_first``・``odds_back2``・``odds_back5``・``odds_back35``
-    （約2分前・約5分前・約35分前）・``place_low``・``place_high``・``place_low_a``（約10分前の複勝の下）・``announced``（今の断面の発表月日時分）。
+    （約2分前・約5分前・約35分前）・``place_low``・``place_high``・``place_low_a``（約10分前の複勝の下）・``announced``（今の断面の発表月日時分）・
+    ``now_values``（今の断面の時刻に、その馬の違うオッズがいくつあるか。ふつうは 1。2 以上は、同じ分に2回更新されてどちらが新しいか分からない）。
     今の断面にオッズの無い馬（取消）は、前の断面のオッズが ``odds_now`` に入るので、呼ぶ側は ``announced`` がいちばん新しい行だけを使う。
     前の断面が無ければ、その列は欠損。断面が1つも無ければ空の表。"""
 

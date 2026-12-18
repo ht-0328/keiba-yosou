@@ -10,6 +10,7 @@ from 今週の予想.danger_first import DangerFirst
 from 今週の予想.race_type import SKIP, RaceType
 from 今週の予想.type_bets import TypeBets
 from 今週の予想.type_marks import TypeMarks
+from 今週の予想.unrated_guard import UnratedGuard
 
 #: ◎ の印。
 _TOP_MARK = "◎"
@@ -21,7 +22,8 @@ class TypedForecast:
 
     流れは、消 を決める（``DangerFirst``。AI が消した馬を独自ロジックで確かめる）→ 残りの馬で確率を出し直して型を決める（``RaceType``）→
     印を付ける（``TypeMarks``）→ 印から買い目を組む（``TypeBets``）→ 展開・クラスのロジックで見送る（``TypeSkip``）。
-    先に 消 にした馬は、印にも買い目にも入らない。
+    先に 消 にした馬は、印にも買い目にも入らない。評価できない馬（``unrated_numbers``）も、印にも買い目にも入らない
+    （出す直前に ``UnratedGuard`` で確かめ、入っていれば ``ValueError``）。
     ``marks`` は 馬番 → 印（◎○▲△△☆注消。印を付けられないレースは空で、前からの印をそのまま使う）。``top_reason`` は ◎ にした理由、
     ``reasons`` は 馬番 → その印を付けた理由（◎・☆・注・消 の馬だけ）。
     """
@@ -33,12 +35,14 @@ class TypedForecast:
     reasons: dict[int, str] = field(default_factory=dict)
 
     @classmethod
-    def of(cls, forecast: dict[str, Any], styles: Mapping[int, str] | None = None) -> TypedForecast:
-        """``styles`` は 馬番 → 推定脚質。予想の JSON に推定脚質が残っていない予想（前の版）で、展開の見送りを判定するときだけ使う。"""
+    def of(cls, forecast: dict[str, Any], styles: Mapping[int, str] | None = None, redistribute: bool = True) -> TypedForecast:
+        """``styles`` は 馬番 → 推定脚質。予想の JSON に推定脚質が残っていない予想（前の版）で、展開の見送りを判定するときだけ使う。
+        ``redistribute`` を偽にすると、型を決めるときに 消 の馬の確率を残りの馬に配らない（候補案の記録用。通知はいつも真）。"""
         danger = DangerFirst.of(forecast)
-        race_type = RaceType.of(forecast, danger)
+        race_type = RaceType.of(forecast, danger, redistribute)
         marks = TypeMarks().of(forecast, race_type, danger, styles)
-        bets = TypeBets.of(forecast, race_type, marks, styles)
+        bets = TypeBets.of(forecast, race_type, marks, styles, danger)
+        UnratedGuard().check(forecast, marks.as_dict(), bets.tickets)
         return cls(race_type, marks.as_dict(), marks.top_reason, bets, marks.reasons)
 
     @property
@@ -48,7 +52,8 @@ class TypedForecast:
 
     @property
     def aim(self) -> str:
-        """このレースで実際にやること: 買い目の出るレースは型（例 ``期待値狙い``）、出ないレースは ``見送り``。型を判定できなければ空。"""
+        """このレースで実際にやること: 買い目の出るレースは型（例 ``期待値狙い``）、出ないレースは ``見送り``。型を判定できなければ空
+        （型を判定できない重賞で、重賞の買い目だけが出るレースも空）。"""
         if not self.race_type.judged:
             return ""
         return self.race_type.aim if self.bets.tickets else SKIP

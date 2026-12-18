@@ -16,6 +16,7 @@ from 今週の予想.race_marks import RaceMarks
 from 今週の予想.race_type import HIT, RaceType
 from 今週の予想.type_bets import STAR_POPULARITY, STAR_VALUE_LINE, TOP_VALUE_LINE
 from 今週の予想.type_skip import TypeSkip
+from 今週の予想.unrated_numbers import unrated_numbers
 
 #: 相手の頭数（○▲△△）と、注 の頭数（ひも。疑った馬を先に入れ、残りの枠を見立ての順で埋める）。
 MATES = 4
@@ -27,7 +28,8 @@ NO_VIEW_REASON = "勝つ確率がいちばん高い（見立ての無い予想�
 
 
 class TypeMarks:
-    """印は、先に決めた 消（``DangerFirst``）を除いた馬に、上から順に付ける。消 の馬は、どの印にも買い目にも入れない。
+    """印は、先に決めた 消（``DangerFirst``）と、評価できない馬（``unrated_numbers``）を除いた馬に、上から順に付ける。
+    消 の馬と評価できない馬は、どの印にも買い目にも入れない（評価できない馬は 消 の印も付かず、無印）。
 
     - ◎: 的中狙いは、人気上位の強い馬（``RaceType.strong``）の中で勝つ確率（直した1着の確率）の1位。期待値狙い・高配当狙いは、買うかどうかに
       関係なく、期待値1位の馬（単勝 30倍以下。消 と、AI かロジックが疑って取り消した馬を除く）。その馬の期待値が ``TOP_VALUE_LINE`` 以上なら
@@ -50,10 +52,12 @@ class TypeMarks:
            styles: Mapping[int, str] | None = None) -> RaceMarks:
         """``styles`` は 馬番 → 推定脚質（予想の JSON に推定脚質が残っていない予想で、見送りの理由を印の理由に書くときだけ使う）。"""
         danger = danger if danger is not None else DangerFirst.of(forecast)
-        own = [number for number in own_win_order(forecast) if number not in danger.dangers]
+        unrated = unrated_numbers(forecast)
+        left_out = (*danger.dangers, *sorted(unrated))
+        own = [number for number in own_win_order(forecast) if number not in left_out]
         if not race_type.judged:
             return self._view_only(forecast, own, danger)
-        ranked = by_probability(forecast, danger.dangers)
+        ranked = by_probability(forecast, left_out)
         view = own or ranked
         values = corrected_values(forecast)
         popularity = _popularity(forecast)
@@ -61,7 +65,10 @@ class TypeMarks:
         buys = False
         skip = TypeSkip()
         if race_type.kind == HIT:
-            heads = sorted(race_type.strong, key=lambda number: ranked.index(number) if number in ranked else len(ranked))
+            heads = sorted((number for number in race_type.strong if number not in unrated),
+                           key=lambda number: ranked.index(number) if number in ranked else len(ranked))
+            if not heads:
+                return self._view_only(forecast, view, danger)
             top, fixed = heads[0], heads[1:]
             reasons = {top: HIT_REASON}
         else:
@@ -72,7 +79,7 @@ class TypeMarks:
             skip = TypeSkip.of(forecast, top, styles)
             shown = _top_words(buys, skip)
             reasons = {top: f"単勝 {TOP_ODDS_LIMIT:.0f}倍以下の馬の中で期待値がいちばん高い（{values[top]:.2f}。{shown}）"}
-        star = None if race_type.kind == HIT else _star(values, popularity, (*danger.dangers, *danger.revived, *((top,) if buys else ())))
+        star = None if race_type.kind == HIT else _star(values, popularity, (*left_out, *danger.revived, *((top,) if buys else ())))
         if star is not None and star != top:
             reasons[star] = (f"{popularity[star]}番人気で期待値 {values[star]:.2f}"
                              f"（{STAR_POPULARITY}番人気以下で期待値 {STAR_VALUE_LINE:.2f} 以上の馬の中でいちばん高い）")

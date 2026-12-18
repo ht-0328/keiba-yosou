@@ -37,6 +37,7 @@ from 今週の予想.ticket_rules import GRADED_CLASSES
 from 今週の予想.danger_first import DangerFirst
 from 今週の予想.stakes_combo_pick import StakesComboPick
 from 今週の予想.estimated_styles import EstimatedStyles
+from 今週の予想.forecast_inputs import ForecastInputs
 from 今週の予想.forecast_version import FORECAST_VERSION
 from 今週の予想.horse_evaluator import HorseEvaluator
 from 今週の予想.filter_columns import MEMBER_SOURCES, member_column
@@ -66,8 +67,9 @@ _RENAMES: dict[str, str] = {
 #: 1頭の結果に入れる、表の列。
 _HORSE_COLUMNS: tuple[str, ...] = (
     columns.RANK, columns.MARK, columns.MARK_REASON, columns.HORSE_NO, columns.HORSE_NAME, columns.HORSE_ID,
-    columns.PROBABILITY, columns.WIN_ODDS, columns.PLACE_ODDS_LOW, columns.POPULARITY, columns.MARKET_TOP3, columns.PLACE_VALUE, columns.UPDOWN,
-    columns.WIN_PROBABILITY, columns.WIN_VALUE, columns.MARKET_WIN, columns.AXIS, columns.UNRATED, *columns.DANGER_COLUMNS,
+    columns.PROBABILITY, columns.WIN_ODDS, columns.PLACE_ODDS_LOW, columns.PLACE_ODDS_HIGH, columns.POPULARITY, columns.MARKET_TOP3,
+    columns.PLACE_VALUE, columns.UPDOWN, columns.WIN_PROBABILITY, columns.WIN_VALUE, columns.MARKET_WIN, columns.AXIS, columns.UNRATED,
+    *columns.DANGER_COLUMNS,
 )
 #: 予想の名前（画面に出す）。
 MODEL_NAME = "近走と適性から3着以内を予想（3着以内と1着のモデル。危険な人気馬は 人気馬が4着以下になるかを予想）"
@@ -101,6 +103,8 @@ class RaceForecaster:
     各馬には近走の文（``StoryAttacher``。近5走の文・負けた走の敗因の候補・評価のことば。回顧の不利は ``review_store`` から）も付ける。
     各馬には見立て（オッズを見ない予想。木曜の時点のモデルの1着の確率と3着以内の確率。``OwnViewAttacher``。保存の場所は ``own_views``）も付ける。
     印の ○▲△ の順と 消 に使う（設計書「買うレースと買い目を決める」08 の 2）。
+    結果には、入力の時刻の記録（``inputs``。各入力のいま見えているいちばん新しい発表時刻と、基準時刻。``ForecastInputs``）も入れる。
+    基準時刻を入れた接続（``共通.as_of_view.AsOfView``）を渡すと、その時刻に見えていた値だけで予想する（道具 ``replay.py``）。
     ``models`` は学習済みのモデルの置き場所、``favorite_models`` は人気馬の予想の学習済みモデルの置き場所、``upset_models`` は荒れ具合の予想の
     学習済みモデルの置き場所。結果は JSON にできる辞書。
     """
@@ -162,6 +166,7 @@ class RaceForecaster:
             columns.HIGH_PAYOUT: self._tickets.high_payout_conditions() if race_day else None,
             columns.PUBLIC_RULE: self._public.judge(con, race_id, marked) if race_day else None,
             "pace": self._pace(race_id),
+            "inputs": ForecastInputs().of(con, race_id),
         }
         return self._with_stakes_chosen(forecast)
 

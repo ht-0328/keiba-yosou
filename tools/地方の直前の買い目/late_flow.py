@@ -6,9 +6,10 @@ import pandas as pd
 
 from .favorite_share import FavoriteShare
 from .late_bets import BATTLE, SKIP, LateBets
-from .late_columns import FREE_RANK, HORSE_NO, ODDS_NOW, POPULARITY, TOP3_FREE
+from .late_columns import FREE_RANK, HORSE_NO, LIKENESS, ODDS_NOW, PAYBACK, POPULARITY, TOP3_FREE
 from .late_danger import LateDanger
 from .late_hole import LateHole
+from .late_judgment import LateJudgment
 from .late_mark_rule import LateMarkRule
 from .late_rule import LateRule
 
@@ -37,9 +38,7 @@ class LateFlow:
         return self._rule
 
     def decide(self, race: pd.DataFrame, announced: str = "") -> LateBets:
-        ranked = self.ranked(race)
-        dangers = self._danger.mask(ranked)
-        head = self._rule.head(ranked[~dangers])
+        ranked, dangers, head = self.parts(race)
         if head is None:
             return LateBets.none("1番人気と 消 を除くと、2つの見込みのある馬がいない")
         field, share = len(ranked), self._share.of(ranked)
@@ -49,10 +48,26 @@ class LateFlow:
             return LateBets((), self._rule.skip_reason(head, field, share), announced, closeness, SKIP, marks, share)
         return LateBets((self._rule.pick(head, opponents),), "", announced, closeness, BATTLE, marks, share)
 
+    def parts(self, race: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series, pd.Series | None]:
+        """順位の列を足した表・消 の行が真の並び・軸の馬の行（いなければ None）。記録（候補・入力）を作る側も、同じものを使う。"""
+        ranked = self.ranked(race)
+        dangers = self._danger.mask(ranked)
+        return ranked, dangers, self._rule.head(ranked[~dangers])
+
+    def judge(self, race: pd.DataFrame) -> LateJudgment | None:
+        """判断のまとめ（軸・型・線までの差・見送りの理由。買い目は作らない）。軸がいなければ None。モデルの組ごとの判断を比べるのに使う。"""
+        ranked, _, head = self.parts(race)
+        if head is None:
+            return None
+        field, share = len(ranked), self._share.of(ranked)
+        battle = self._rule.battle(head, field, share)
+        likeness, payback = float(head[LIKENESS]), float(head[PAYBACK])
+        return LateJudgment(int(head[HORSE_NO]), BATTLE if battle else SKIP, likeness, payback, likeness - self._rule.likeness_line,
+                            payback - self._rule.payback_line, "" if battle else self._rule.skip_reason(head, field, share), battle)
+
     def closest(self, race: pd.DataFrame) -> tuple[int, float] | None:
         """軸の馬番と、線への近さ（期待度ごとの成績を数えるときに使う）。軸がいなければ None。"""
-        ranked = self.ranked(race)
-        head = self._rule.head(ranked[~self._danger.mask(ranked)])
+        ranked, _, head = self.parts(race)
         return None if head is None else (int(head[HORSE_NO]), self._rule.closeness(head, len(ranked), self._share.of(ranked)))
 
     @staticmethod

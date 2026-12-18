@@ -18,6 +18,9 @@ LOG_FOLDER = DEFAULT_FOLDER / "logs"
 PROGRESS_LOG_NAME = "進み具合-"
 #: 中央の通知に添付する全頭の表の画像を置く場所（``<開催日>/<rid>.png``）。
 CENTRAL_FOLDER = DEFAULT_FOLDER / "中央"
+#: 中央の通知の記録（通知した型・印・買い目・金額と、その時の版・時刻・投稿できたか。``<開催日>/<通知ID>.json``）を置く場所。
+#: その日の結果は、この記録を精算する。
+NOTICE_RECORD_FOLDER = DEFAULT_FOLDER / "通知の記録" / "中央"
 #: 今週の予想の入口（別プロセスで動かす）。
 FORECAST_SCRIPT = PROJECT / "tools" / "今週の予想" / "forecast.py"
 #: 地方の速報を取り込む nvdata-store（keiba-yosou の隣）。

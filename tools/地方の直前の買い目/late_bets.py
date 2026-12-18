@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .late_marks import LateMarks
+from .late_notes import LateNotes
 from .late_pick import LatePick
 
 STAKE = 100
@@ -24,7 +25,8 @@ class LateBets:
     ``closeness`` は線への近さ（``LateRule.closeness``。2つのモデルの値を出せなかったレースは None）。地方の期待度の点数になる。
     ``kind`` はレースの型（``BATTLE``・``SKIP``。流れを通せなかったレースは ``UNDECIDED``）、``marks`` は印（流れを通せなかったレースは None）、
     ``share`` は1〜3番人気の支持（``FavoriteShare``。流れを通せなかったレースは None）。
-    ``rule`` は決まりの名前（今の決まりは ``RULE``。前の決まりで書いたファイルを読んだものは、違う名前か空）。"""
+    ``rule`` は決まりの名前（今の決まりは ``RULE``。前の決まりで書いたファイルを読んだものは、違う名前か空）。
+    ``notes`` は一緒に残す記録（入力・目的ごとの候補・モデルの組ごとの判断。``LateNotes``。印と買い目には使わない。前の版で書いたファイルは None）。"""
 
     picks: tuple[LatePick, ...] = ()
     reason: str = ""
@@ -34,10 +36,11 @@ class LateBets:
     marks: LateMarks | None = None
     share: float | None = None
     rule: str = RULE
+    notes: LateNotes | None = None
 
     @classmethod
-    def none(cls, reason: str) -> LateBets:
-        return cls((), reason, kind=UNDECIDED)
+    def none(cls, reason: str, notes: LateNotes | None = None) -> LateBets:
+        return cls((), reason, kind=UNDECIDED, notes=notes)
 
     @property
     def empty(self) -> bool:
@@ -60,9 +63,10 @@ class LateBets:
 
     def to_dict(self) -> dict[str, Any]:
         marks = {} if self.marks is None else self.marks.to_dict()
+        notes = {} if self.notes is None else self.notes.to_dict()
         return {"決まり": self.rule, "型": self.kind, "買う馬": [pick.to_dict() for pick in self.picks], "理由": self.reason,
                 "オッズの発表月日時分": self.announced, "線への近さ": None if self.closeness is None else round(self.closeness, 4),
-                "1〜3番人気の支持": None if self.share is None else round(self.share, 4), **marks}
+                "1〜3番人気の支持": None if self.share is None else round(self.share, 4), **marks, **notes}
 
     @classmethod
     def from_dict(cls, body: dict[str, Any]) -> LateBets:
@@ -70,7 +74,8 @@ class LateBets:
         closeness, share = body.get("線への近さ"), body.get("1〜3番人気の支持")
         marks = LateMarks.from_dict(body) if "印" in body else None
         return cls(picks, str(body.get("理由", "")), str(body.get("オッズの発表月日時分", "")), None if closeness is None else float(closeness),
-                   str(body.get("型", "")), marks, None if share is None else float(share), str(body.get("決まり", "")))
+                   str(body.get("型", "")), marks, None if share is None else float(share), str(body.get("決まり", "")),
+                   LateNotes.from_dict(body))
 
     @classmethod
     def _pick_lines(cls, pick: LatePick, label: Callable[[int], str]) -> list[str]:

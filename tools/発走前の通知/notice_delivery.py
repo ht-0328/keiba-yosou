@@ -6,6 +6,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 
 from 発走前の通知.day_notifier_protocols import Poster
+from 発走前の通知.notice_receipt import NoticeReceipt
 from 発走前の通知.race_notice import RaceNotice
 
 #: 元DB が使用中（別の画面や道具がロックを持っている）で失敗したときに、やり直すまでの待ち。
@@ -59,10 +60,25 @@ class NoticeDelivery:
         self.warn(label, f"{label} の予想を通知できませんでした。\n{error}")
 
     def _post(self, notice: RaceNotice) -> None:
-        """AI だけの予想（文と添付）を先に投稿し、続けて別の投稿（AI＋ロジック予想）を出す。"""
-        self._poster.post(notice.text, notice.attachments)
+        """AI だけの予想（文と添付）を先に投稿し、続けて別の投稿（AI＋ロジック予想）を出す。
+        通知に控え（``NoticeReceipt``）が付いていれば、最初の投稿ができたか失敗したかを通知の記録に書く（買い目は最初の投稿に入っている）。"""
+        try:
+            self._poster.post(notice.text, notice.attachments)
+        except Exception as error:
+            self._record(notice, lambda receipt: receipt.failed(self._now(), f"{type(error).__name__}: {error}"))
+            raise
+        self._record(notice, lambda receipt: receipt.posted(self._now()))
         for text in notice.follow_ups:
             self._poster.post(text)
+
+    def _record(self, notice: RaceNotice, write: Callable[[NoticeReceipt], None]) -> None:
+        """投稿の結果を記録に書く。書けなくても通知は止めない（記録に残す）。"""
+        if notice.receipt is None:
+            return
+        try:
+            write(notice.receipt)
+        except Exception as error:  # noqa: BLE001 — 記録を書けなくても、通知そのものは続ける
+            self._log(f"通知の記録に投稿の結果を書けませんでした（{notice.receipt.notice_id}）。{error}")
 
     def _should_retry(self, retry_until: datetime, error: Exception) -> bool:
         """元DB のロックが原因の失敗で、待ってやり直しても ``retry_until``（発走からやり直しに要る時間を引いた時刻）より前なら True。"""

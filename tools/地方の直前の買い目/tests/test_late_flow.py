@@ -49,7 +49,7 @@ def test_勝負のレースは_軸が本命で_単系と複系の6つの券種()
     # 買う馬らしさがいちばん高い 1番は 1番人気（で 消）なので軸にしない。相手は、軸と 消 を除いた、3着以内の確率の高い順
     assert bets.picks == (LatePick(5, 9.0, 0.7, 1.2, (2, 3, 4, 6), (2,), (2,), (2,)),) and bets.points == 10
     assert bets.marks.marks == {5: "◎", 2: "○", 3: "▲", 4: "△", 6: "△", 8: "☆", 7: "注", 1: "消"}
-    assert bets.marks.reasons[5] == "1番人気と 消 を除いた馬で、締め切りまでにいちばん買われると見た馬（買う馬らしさ 0.70・戻りの見込み 1.20）"
+    assert bets.marks.reasons[5] == "1番人気と 消 を除いた馬で、確定のときのモデルが単勝に妙味ありと見そうな馬（買う馬らしさ 0.70・戻りの見込み 1.20）"
     assert bets.marks.top3[2] == 0.55 and len(bets.marks.top3) == 12              # 印を決めた 3着以内の確率（全頭）
     assert bets.marks.win[2] == 0.30 and len(bets.marks.win) == 12                # 同じ予想の勝つ確率（全頭）
     assert bets.marks.reasons[8] == "人気は無いが、3着以内の確率が同じオッズの馬より 10 ポイント高い"

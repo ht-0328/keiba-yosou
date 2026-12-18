@@ -11,6 +11,7 @@ from 今週の予想.logic_forecast import LogicForecast
 from 今週の予想.mark_return import MarkReturn
 from 今週の予想.public_rule import PublicRule
 from 今週の予想.recommended_wide import RecommendedWide
+from 今週の予想.typed_decision import HUGE_GROUP, STAKES_GROUP, UPSET_GROUP, TypedDecision
 from 今週の予想.typed_forecast import TypedForecast
 
 from その日の結果.day_payouts import DayPayouts
@@ -40,7 +41,12 @@ class Settled:
 
 
 class RaceResult:
-    """予想の JSON（印・買う計画・印の買い目）と、その日の着順・払戻から、1レースの結果を作る。
+    """予想の JSON（印・買う計画・印の買い目）と、通知した判断（``decision``）と、その日の着順・払戻から、1レースの結果を作る。
+
+    型・型ごとの印・型ごとの買い目（``typed`` で始まるもの）は、``decision``（``TypedDecision``）を精算する。発走前の通知が投稿のときに
+    保存した判断（``発走前の通知.NoticeRecord``）を渡せば、通知した内容のまま精算できる（保存した予想を、今の決まりで判定し直さない）。
+    通知の記録が無いレースは ``decision`` に None を渡す（``decided`` が偽。型は空・買い目は買わない扱いで、合計に入れない）。
+    ``rejudged``・``rejudge`` は、今の決まりで判定し直した判断で精算する結果を作る（当時の通知の内容とは限らないので、試算として分けて出す）。
 
     - ``race_type``・``typed``・``typed_of``・``typed_upset``・``typed_huge``・``typed_stakes``・``typed_marks_line``・``typed_top_finish``: レースの型（``RaceType``）と、
       型ごとの買い目（``TypeBets``。発走前の通知に出す買い目）の精算（全部と、券種ごとと、大荒れの買い目だけと、超荒れの買い目だけと、重賞の買い目だけ）と、
@@ -60,13 +66,27 @@ class RaceResult:
     """
 
     def __init__(self, forecast: dict[str, Any], finishes: list[tuple[int, int]], payouts: DayPayouts,
-                 styles: Mapping[int, str]) -> None:
+                 styles: Mapping[int, str], decision: TypedDecision | None) -> None:
         self._forecast = forecast
         self._finishes = finishes
         self._payouts = payouts
         self._styles = styles
         self._rid = str(forecast["rid"])
-        self._typed = TypedForecast.of(forecast, styles)
+        self._decision = decision
+
+    @classmethod
+    def rejudged(cls, forecast: dict[str, Any], finishes: list[tuple[int, int]], payouts: DayPayouts, styles: Mapping[int, str]) -> RaceResult:
+        """保存した予想を今の決まりで判定し直した判断で精算する結果（試算）。"""
+        return cls(forecast, finishes, payouts, styles, TypedDecision.of(forecast, TypedForecast.of(forecast, styles)))
+
+    def rejudge(self) -> RaceResult:
+        """同じ予想・着順・払戻のまま、今の決まりで判定し直した判断で精算する結果（試算）。"""
+        return self.rejudged(self._forecast, self._finishes, self._payouts, self._styles)
+
+    @property
+    def decided(self) -> bool:
+        """精算する判断（通知の記録か、判定し直した判断）があるか。"""
+        return self._decision is not None
 
     @property
     def finished(self) -> bool:
@@ -87,45 +107,53 @@ class RaceResult:
         return next((f"{finish}着" for finish, number in self._finishes if number == top), "着外")
 
     def race_type(self) -> str:
-        """レースの型の名前（的中狙い・高配当狙い・期待値狙い。判定できないレースは空）。"""
-        return self._typed.race_type.kind or ""
+        """レースの型の名前（的中狙い・高配当狙い・期待値狙い。判定できないレースと、判断の無いレースは空）。"""
+        return (self._decision.kind or "") if self._decision is not None else ""
+
+    def type_reason(self) -> str:
+        """型を判定できなかった理由（判定できたレースと、判断の無いレースは空）。"""
+        return self._decision.type_reason if self._decision is not None else ""
+
+    def stakes_state(self) -> str:
+        """重賞の買い目の区分（買い目あり・候補なし・消で除外・重賞の材料不足。重賞でないレースと、判断の無いレースは空）。"""
+        return self._decision.stakes_state if self._decision is not None else ""
 
     def typed(self) -> Settled:
-        """型ごとの買い目（``TypeBets``。通知に出した買い目）の精算。買わないレースは投資 0。"""
-        return self._settle(self._typed.bets.stakes())
+        """型ごとの買い目（通知に出した買い目）の精算。買わないレースと、判断の無いレースは投資 0。"""
+        return self._settle(self._stakes())
 
     def typed_of(self, ticket_type: str) -> Settled:
         """型ごとの買い目のうち、1つの券種（券種の名前。例 ``ワイド``）の精算。その券種を買わないレースは投資 0。"""
-        return self._settle([stake for stake in self._typed.bets.stakes() if stake[0] == ticket_type])
+        return self._settle([stake for stake in self._stakes() if stake[0] == ticket_type])
 
     def typed_upset(self) -> Settled:
         """型ごとの買い目のうち、大荒れの買い目（3連複が大荒れの見込みのレースの3連複）の精算。買わないレースは投資 0。"""
-        return self._settle(self._typed.bets.upset_stakes())
+        return self._settle(self._stakes(UPSET_GROUP))
 
     def typed_huge(self) -> Settled:
         """型ごとの買い目のうち、超荒れの買い目（3連複が超荒れの見込みのレースの馬連 穴−強い人気馬 と3連複 穴−◎○▲−全頭）の精算。
         買わないレースは投資 0。"""
-        return self._settle(self._typed.bets.huge_stakes())
+        return self._settle(self._stakes(HUGE_GROUP))
 
     def typed_stakes(self) -> Settled:
         """型ごとの買い目のうち、重賞の買い目（平地の重賞で、組の期待値で選ぶ3連複と3連単）の精算。買わないレースは投資 0。"""
-        return self._settle(self._typed.bets.graded_stakes())
+        return self._settle(self._stakes(STAKES_GROUP))
 
     def typed_marks_line(self) -> str:
-        """型ごとの印の1行（例 ``◎5 ○7 ▲3``）。型を判定できないレースは空。"""
-        by_mark = {mark: number for number, mark in self._typed.marks.items() if mark in ("◎", "○", "▲")}
+        """型ごとの印の1行（例 ``◎5 ○7 ▲3``）。印の無いレースは空。"""
+        by_mark = {mark: number for number, mark in self._marked().items() if mark in ("◎", "○", "▲")}
         return " ".join(f"{mark}{by_mark[mark]}" for mark in ("◎", "○", "▲") if mark in by_mark)
 
     def typed_top_finish(self) -> str:
-        """型ごとの ◎ の着順（1〜3着なら ``1着``、それ以外は ``着外``）。型を判定できないレースは空。"""
-        top = self._typed.top
+        """型ごとの ◎ の着順（1〜3着なら ``1着``、それ以外は ``着外``）。印の無いレースは空。"""
+        top = self._decision.top if self._decision is not None else None
         if top is None:
             return ""
         return next((f"{finish}着" for finish, number in self._finishes if number == top), "着外")
 
     def typed_top3(self) -> str:
-        """1〜3着の馬番と、型ごとの印（例 ``1着 11◎・2着 3注・3着 12－``。印の無い馬は ``－``）。型を判定できないレースは前からの印（``top3``）。"""
-        marks = self._typed.marks
+        """1〜3着の馬番と、型ごとの印（例 ``1着 11◎・2着 3注・3着 12－``。印の無い馬は ``－``）。印の無いレースは前からの印（``top3``）。"""
+        marks = self._marked()
         if not marks:
             return self.top3()
         return "・".join(f"{finish}着 {number}{marks.get(number, _NO_MARK)}" for finish, number in self._finishes)
@@ -134,14 +162,22 @@ class RaceResult:
         """型ごとの買い目を買って1点も当たらず、1〜3着が全部印の馬（消 を除く）だったか（印は当たったのに買い目で取れなかったレース）。"""
         settled = self.typed()
         placed = [number for _, number in self._finishes]
-        marked = {number for number, mark in self._typed.marks.items() if mark != _DANGER_MARK}
+        marked = {number for number, mark in self._marked().items() if mark != _DANGER_MARK}
         return bool(settled.stake) and not settled.back and len(placed) >= _PLACES and all(number in marked for number in placed)
 
     def typed_danger_counts(self) -> tuple[int, int]:
         """型ごとの印の 消 の頭数と、そのうち3着以内に来た頭数。"""
-        dangers = [number for number, mark in self._typed.marks.items() if mark == _DANGER_MARK]
+        dangers = [number for number, mark in self._marked().items() if mark == _DANGER_MARK]
         placed = {number for _, number in self._finishes}
         return len(dangers), sum(1 for number in dangers if number in placed)
+
+    def _stakes(self, group: str | None = None) -> list[tuple[str, str, int]]:
+        """判断の買う点（``group`` を渡すとその区分だけ）。判断の無いレースは空。"""
+        return self._decision.stakes(group) if self._decision is not None else []
+
+    def _marked(self) -> dict[int, str]:
+        """判断の、馬番 → 印（印の付いた馬だけ）。判断の無いレースは空。"""
+        return self._decision.marked if self._decision is not None else {}
 
     def plan(self) -> Settled:
         plan = self._forecast.get("plan") or {}

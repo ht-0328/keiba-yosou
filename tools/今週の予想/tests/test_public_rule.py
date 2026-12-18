@@ -52,3 +52,14 @@ def test_直した本命は30倍以下で評価できる馬の期待値1位_相�
     # 全頭の直した1着の確率も残す（馬番の文字 → 確率。レースの型と、型ごとの印・買い目が使う）
     assert set(judged["corrected"]) == {str(int(number)) for number in horses["horse_no"]}
     assert judged["corrected"]["3"] == pytest.approx(float(horses.loc[horses["horse_no"] == 3, "corrected"].iloc[0]))
+
+
+def test_期待値や確率が同じ馬は_表の行の並びに依らず馬番の小さい馬を先にする() -> None:
+    horses = pd.DataFrame({"horse_no": [1, 2, 3, 4, 5], "win_odds": [4.0, 4.0, 6.0, 8.0, 10.0], "unrated": [False] * 5,
+                           "corrected": [0.30, 0.30, 0.15, 0.15, 0.10]})
+    expected = PublicRulePicker.decide(horses)
+    # 期待値は 1・2番が同じ 1.2 で1位 → 1番。相手は 2番、次に同じ確率の 3・4番
+    assert expected["top"] == 1 and expected["partners"] == [2, 3, 4]
+    for order in ([4, 3, 2, 1, 0], [1, 0, 3, 2, 4], [2, 4, 1, 3, 0]):
+        judged = PublicRulePicker.decide(horses.iloc[order].reset_index(drop=True))
+        assert (judged["top"], judged["partners"], judged["value"]) == (expected["top"], expected["partners"], expected["value"])

@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 import pytest
 
 from 今週の予想.forecast_store import ForecastStore
+from 今週の予想.forecast_version import FORECAST_VERSION
 from 今週の予想.tests.test_forecast_store import sample_forecast
 from 今週の予想.tests.typed_sample import typed_forecast
 
+from 発走前の通知.notice_record import PENDING
+from 発走前の通知.notice_record_store import NoticeRecordStore
 from 発走前の通知.race_message import RaceMessage
 from 発走前の通知.position_counts import PositionCounts
 from 発走前の通知.scheduled_race import ScheduledRace
@@ -269,3 +272,53 @@ def test_型を判定できない予想は_前からの印を出して_買い目
 def test_予想が無ければ止まる(tmp_path: Path) -> None:
     with pytest.raises(LookupError, match=RID):
         RaceMessage(ForecastStore(tmp_path), schedule=_Schedule(), frames=_Frames(), jockeys=_Jockeys(), folder=tmp_path).build(RID)
+
+
+def test_通知の記録を渡すと_通知した判断を版と時刻と一組で書き_控えを付ける(tmp_path: Path) -> None:
+    forecast = _typed()
+    records = NoticeRecordStore(tmp_path / "通知の記録")
+    message, _ = _message(tmp_path, forecast, records=records, now=lambda: datetime(2026, 12, 5, 9, 55, 3))
+    notice = message.build(RID)
+    record = records.load(notice.receipt.notice_id)
+    assert record.notice_id == f"{RID}-20261205T095503" and record.rid == RID and record.post_time == RACE.post
+    assert (record.timing, record.forecast_version, record.rule_version, record.delivery) == ("当日", forecast["version"], FORECAST_VERSION, PENDING)
+    assert (record.forecast_made_at, record.model) == (forecast["made_at"], forecast["model"])
+    # 判断は、通知の文に書いた内容と同じ（型・全頭の印・22点 5,600円）
+    decision = record.decision
+    assert decision.kind == "期待値狙い" and decision.marks == {9: "◎", 3: "○", 7: "▲", 1: "△", 5: "△", 2: "注"}
+    assert len(decision.stakes()) == 22 and sum(yen for *_, yen in decision.stakes()) == 5600
+    assert ("単勝", "09", 1000) in decision.stakes() and decision.reason == ""
+    # 通知には出さない候補案と、判断に使った入力（全頭の値）も、同じ記録に残す
+    assert {"候補案の版", "型に全頭の確率を使う", "複勝だけ別に決める"} == set(record.candidates)
+    assert record.inputs["出走できる馬番"] == [1, 2, 3, 5, 7, 9] and record.inputs["馬"][0]["win_odds"] == ODDS[1]
+    assert records.load(record.notice_id) == record
+    # 投稿できたと書くまでは、精算する記録にならない
+    day = date(2026, 12, 5)
+    assert records.settled(day) == {}
+    notice.receipt.posted(datetime(2026, 12, 5, 9, 55, 9))
+    assert records.settled(day)[RID].decision == decision
+
+
+def test_買わないレースの通知の記録は_買い目なしと理由を持つ(tmp_path: Path) -> None:
+    records = NoticeRecordStore(tmp_path / "通知の記録")
+    message, _ = _message(tmp_path, _typed(QUIET_ODDS, own=VIEW), records=records)
+    decision = records.load(message.build(RID).receipt.notice_id).decision
+    assert decision.kind == "期待値狙い" and decision.aim == "見送り" and decision.tickets == ()
+    assert decision.reason == "◎ 5 の期待値 1.12。1.20 以上で ◎ の買い目を買う。☆（6番人気以下で期待値 1.10 以上の馬）もいない"
+    assert decision.marks[5] == "◎" and decision.marks[7] == "注"
+
+
+def test_予想し直して通知し直すと_前の記録を書き換えず_別の記録を足す(tmp_path: Path) -> None:
+    records = NoticeRecordStore(tmp_path / "通知の記録")
+    times = iter([datetime(2026, 12, 5, 9, 50), datetime(2026, 12, 5, 9, 55)])
+    message, store = _message(tmp_path, _typed(), records=records, now=lambda: next(times))
+    first = message.build(RID).receipt
+    store.save(_typed(QUIET_ODDS, own=VIEW))                 # オッズが動いて、予想し直した
+    second = message.build(RID).receipt
+    assert first.notice_id != second.notice_id and len(records.load_day(date(2026, 12, 5))) == 2
+    assert records.load(first.notice_id).decision.top == 9 and records.load(second.notice_id).decision.top == 5
+
+
+def test_通知の記録を渡さなければ_記録を書かず_控えも付けない(tmp_path: Path) -> None:
+    message, _ = _message(tmp_path, _typed())
+    assert message.build(RID).receipt is None

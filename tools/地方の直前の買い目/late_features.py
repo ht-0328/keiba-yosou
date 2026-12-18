@@ -35,6 +35,7 @@ _FLOOR = 1e-4
 class LateFeatures:
     """レースの中で比べる特徴量（市場の見立て・人気順・予想と市場の差）は、渡した行のレースごとに計算する。
     今の単勝オッズと当日の予想の確率が無い馬は、取消などで買えないので行ごと外す（外した残りで市場の見立てを作る）。
+    先にレースと馬番の順に並べてから計算する（同じオッズ・同じ確率の馬の順位は「先に出た行が上」で決まるので、渡した行の順で値が変わらないように）。
     レースID は地方の 16 桁（9〜10 桁目が競馬場コード、15〜16 桁目がレース番号）。"""
 
     def build(self, material: pd.DataFrame) -> pd.DataFrame:
@@ -44,6 +45,7 @@ class LateFeatures:
             raise ValueError(f"材料の表に列が足りません: {'・'.join(missing)}")
         frame = material[(material[ODDS_NOW] > 0) & material[WIN_MODEL].notna()].copy()
         frame[RACE_ID] = frame[RACE_ID].astype(str)
+        frame = frame.sort_values([RACE_ID, HORSE_NO], kind="stable").reset_index(drop=True)
         races = frame.groupby(RACE_ID)
         frame["lw"] = np.log(frame[ODDS_NOW])
         frame["over"] = races[ODDS_NOW].transform(lambda odds: (1 / odds).sum())

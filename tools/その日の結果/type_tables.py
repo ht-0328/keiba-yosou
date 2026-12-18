@@ -22,6 +22,11 @@ HUGE_TOTAL = "うち 超荒れの買い目"
 STAKES_TOTAL = "うち 重賞の買い目"
 #: 型を判定できなかったレースの、型の欄の字。
 _NO_TYPE = "-"
+#: 通知の記録の無いレース（精算する判断の無いレース）の、型の欄の字。
+NO_RECORD = "通知の記録なし"
+#: 表の題に入れる、精算する買い目の呼び名。通知の記録を精算する表（ふつうの表）と、今の決まりで判定し直した試算の表。
+NOTIFIED_LABEL = "通知の買い目"
+ESTIMATE_LABEL = "今の決まりで判定し直した買い目（試算。通知した内容とは限らない）"
 #: 型の行の下に内訳を出す券種の名前（その型で2つ以上の券種を買ったときだけ、買った券種の行を出す）。
 _BREAKDOWN: tuple[str, ...] = ("単勝", "複勝", "馬単", "馬連", "ワイド", "3連複", "3連単")
 
@@ -36,24 +41,32 @@ class TypeTables:
     超荒れの買い目（3連複が超荒れの見込みのレースの馬連 穴−強い人気馬 と3連複 穴−◎○▲−全頭）と、重賞の買い目（平地の重賞で、組の期待値で選ぶ
     3連複と3連単）も同じ。
     合計の表の注に、印は当たったのに買い目で取れなかったレースの数と、消 の馬が3着以内に来た頭数を出す（流れが働いているかを見続けるため）。
-    結果の届いていないレースは「結果待ち」と出し、合計に入れない。"""
+    結果の届いていないレースは「結果待ち」と出し、合計に入れない。
+    精算するのは、結果（``RaceResult``）が持つ判断（発走前の通知が投稿のときに保存した通知の記録）。通知の記録の無いレースは、型の欄に
+    「通知の記録なし」と出し、合計に入れない（合計の表の注に数を出す）。重賞の買い目を出すか決めたレースがあれば、その区分
+    （買い目あり・候補なし・消で除外・重賞の材料不足）ごとの数も注に出す。
+    ``label`` は表の題に入れる呼び名（今の決まりで判定し直した試算の表は ``ESTIMATE_LABEL``）。"""
+
+    def __init__(self, label: str = NOTIFIED_LABEL) -> None:
+        self._label = label
 
     def build(self, day: date, results: list[tuple[dict[str, Any], RaceResult]]) -> list[Table]:
         """``results`` は（予想の JSON, そのレースの結果）の並び（rid の順）。"""
         return [self._races(day, results), self._totals(day, results)]
 
-    @staticmethod
-    def _races(day: date, results: list[tuple[dict[str, Any], RaceResult]]) -> Table:
+    def _races(self, day: date, results: list[tuple[dict[str, Any], RaceResult]]) -> Table:
         rows = []
         for forecast, result in results:
             header = forecast.get("header") or {}
-            head = [f"{header.get('競馬場', '')} {header.get('R', '')}R", result.race_type() or _NO_TYPE, result.typed_marks_line()]
+            kind = (result.race_type() or _NO_TYPE) if result.decided else NO_RECORD
+            head = [f"{header.get('競馬場', '')} {header.get('R', '')}R", kind, result.typed_marks_line()]
             rows.append([*head, result.typed_top3(), result.typed_top_finish(), result.typed().text()] if result.finished else [*head, WAITING, "", ""])
         columns = ["レース", "型", "印", "1〜3着（馬番と印）", "◎", "型の買い目"]
-        return Table(columns, rows, title=f"{day} の通知の買い目（レースごと。買った額 → 戻った額）")
+        return Table(columns, rows, title=f"{day} の{self._label}（レースごと。買った額 → 戻った額）")
 
     def _totals(self, day: date, results: list[tuple[dict[str, Any], RaceResult]]) -> Table:
-        finished = [result for _, result in results if result.finished]
+        arrived = [result for _, result in results if result.finished]
+        finished = [result for result in arrived if result.decided]
         rows: list[list[Any]] = []
         for kind in KINDS:
             of_kind = [result for result in finished if result.race_type() == kind]
@@ -69,7 +82,7 @@ class TypeTables:
         counts = "・".join(f"{kind} {sum(1 for result in finished if result.race_type() == kind)}" for kind in KINDS)
         missed = sum(1 for result in finished if result.typed_marks_missed())
         dangers = [result.typed_danger_counts() for result in finished]
-        note = (f"結果の届いたレース {len(finished)}／予想のあるレース {len(results)}。型の内訳は {counts}。"
+        note = (f"結果の届いたレース {len(arrived)}／予想のあるレース {len(results)}。{self._unrecorded(arrived)}型の内訳は {counts}。"
                 f"{HIT}のレースは印の買い目を出さないので、{HIT}の行は、重賞の買い目を買ったレースがある日だけ出る。"
                 "型の行の買ったレースは、買い目を出したレース。"
                 f"買って外れたレースのうち、1〜3着が全部印の馬だったレースは {missed}。"
@@ -78,8 +91,21 @@ class TypeTables:
                 f"「{UPSET_TOTAL}」の行は、3連複が大荒れの見込みのレースで買った大荒れの買い目（3連複）だけを抜き出したもの（型の行と合計の行にも入っている）。"
                 f"「{HUGE_TOTAL}」の行は、3連複が超荒れの見込みのレースで買った超荒れの買い目（馬連・3連複）だけを抜き出したもの（同じく型の行と合計の行にも入っている）。"
                 f"「{STAKES_TOTAL}」の行は、平地の重賞で買った重賞の買い目（組の期待値で選ぶ3連複・3連単）だけを抜き出したもの（同じく型の行と合計の行にも入っている）。"
-                "買い目の出なかったレースは見送りで、数えない")
-        return Table(["買い目", "買ったレース", "当たったレース", "投資", "払戻", "回収率", "収支"], rows, title=f"{day} の通知の買い目の合計", note=note)
+                f"買い目の出なかったレースは見送りで、数えない{self._stakes_states(finished)}")
+        return Table(["買い目", "買ったレース", "当たったレース", "投資", "払戻", "回収率", "収支"], rows, title=f"{day} の{self._label}の合計", note=note)
+
+    @staticmethod
+    def _unrecorded(arrived: list[RaceResult]) -> str:
+        """注に入れる、通知の記録の無いレースの数（無ければ空）。"""
+        count = sum(1 for result in arrived if not result.decided)
+        return f"うち通知の記録の無いレースは {count}（何を通知したか分からないので、合計に入れない）。" if count else ""
+
+    @staticmethod
+    def _stakes_states(finished: list[RaceResult]) -> str:
+        """注に入れる、重賞の買い目の区分ごとのレースの数（重賞の買い目を出すか決めたレースが無ければ空）。"""
+        states = [result.stakes_state() for result in finished if result.stakes_state()]
+        counts = "・".join(f"{state} {states.count(state)}" for state in dict.fromkeys(states))
+        return f"。重賞の買い目を出すか決めたレースの内訳は {counts}" if states else ""
 
     def _breakdown(self, kind: str, results: list[RaceResult]) -> list[list[Any]]:
         """1つの型の買い目の、券種ごとの内訳の行。買った券種が1つだけ（型の行と同じ）なら出さない。"""

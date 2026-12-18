@@ -37,13 +37,23 @@ class _Store:
         """折れ線の無い物差し（単勝オッズからの計算値をそのまま使う）。"""
         return MarketScale({})
 
+    def load_checks(self) -> list:
+        """別の種で学んだ組は無い。"""
+        return []
+
+    def identity(self) -> dict:
+        """モデルを見分ける情報（架空）。"""
+        return {"学んだ日": "2026-12-01", "種": [100, 101, 102]}
+
 
 class _Probabilities:
     def __init__(self) -> None:
         self.calls: list[str] = []
+        self.odds: dict[int, float] | None = None
 
-    def of(self, con, rid: str, db_path) -> pd.DataFrame:
+    def of(self, con, rid: str, db_path, odds=None) -> pd.DataFrame:
         self.calls.append(rid)
+        self.odds = odds
         numbers = list(range(1, HEADS + 1))
         return pd.DataFrame({c.HORSE_NO: numbers, c.WIN_MODEL: [1 / HEADS] * HEADS, c.TOP3_MODEL: [3 / HEADS] * HEADS,
                              c.WIN_FREE: [1 / HEADS] * HEADS, c.TOP3_FREE: [3 / HEADS] * HEADS})
@@ -68,10 +78,20 @@ def _writer(models: FakeModels | None, probabilities: _Probabilities | None = No
 
 def test_当日の時点は_時系列オッズと予想の確率から型と印を決めて書く(tmp_path: Path) -> None:
     out = tmp_path / "日" / f"{RID}.直前.json"
-    bets = _writer(FakeModels({6: 0.7}, {6: 1.2})).write(None, RID, out, _odds_db(tmp_path / "ts.duckdb"), None, PredictionTiming.RACE_DAY)
+    probabilities = _Probabilities()
+    bets = _writer(FakeModels({6: 0.7}, {6: 1.2}), probabilities).write(None, RID, out, _odds_db(tmp_path / "ts.duckdb"), None,
+                                                                         PredictionTiming.RACE_DAY)
     assert bets.kind == SKIP and bets.reason.startswith("7頭（11頭以上で買う）") and bets.marks.horses("◎") == [6]   # 7頭なので見送り。印は付く
     assert LateBetFile().read(out) == replace(bets, closeness=round(bets.closeness, 4), share=round(bets.share, 4))   # 線への近さと支持は小数4桁で書く
     assert bets.announced == "11181530"
+    # 当日の予想には、買い目を決める断面の単勝オッズを渡す（確率と人気を、同じ時刻の同じオッズから作る）
+    assert probabilities.odds == {horse: horse * 2.0 for horse in range(1, HEADS + 1)}
+    # 入力（顔ぶれ・馬ごとのオッズと人気と確率）・候補・モデルの組ごとの判断も一緒に書く
+    inputs = bets.notes.inputs
+    assert inputs["顔ぶれ"]["馬番"] == list(range(1, HEADS + 1)) and inputs["オッズの発表月日時分"] == "11181530"
+    assert [(horse["馬番"], horse["単勝オッズ"], horse["人気"]) for horse in inputs["馬"]] == [(no, no * 2.0, no) for no in range(1, HEADS + 1)]
+    assert bets.notes.candidates["購入軸"]["馬番"] == 6 and bets.notes.judgments["そろった"] is True
+    assert inputs["モデル"] == {"学んだ日": "2026-12-01", "種": [100, 101, 102]}             # 判断に使ったモデルを見分ける情報
 
 
 def test_前日の時点は出さず_予想の確率も出さない(tmp_path: Path) -> None:

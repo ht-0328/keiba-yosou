@@ -29,6 +29,7 @@ from 発走前の通知.local_forecast_runner import LocalForecastRunner
 from 発走前の通知.local_forecast_store import LocalForecastStore
 from 発走前の通知.local_race_message import LocalRaceMessage
 from 発走前の通知.local_race_schedule import LocalRaceSchedule
+from 発走前の通知.notice_record_store import NoticeRecordStore
 from 発走前の通知.race_message import RaceMessage
 from 発走前の通知.race_schedule import RaceSchedule
 from 発走前の通知.race_styles import RaceStyles
@@ -60,13 +61,15 @@ class NotifierParts:
     def jra(cls) -> NotifierParts:
         """中央: 今週の出馬表のレース一覧、jvstore、forecast.py（事実表の写しを使う）、馬場の傾向とレースの型と型ごとの印・買い目の文と表の画像（と全頭の予想根拠）、
         今週の予想の保存。WIN5 の段（``Win5Job``。元DB の写しで WIN5 の予想を裏で動かす）と、その日の成績（``JraDayResults``。道具「その日の結果」と同じ表）と、
-        見立ての保存（``OwnViewStore``。通知の合間の準備が、見立ての無いレースを選ぶのに使う）も付ける。"""
+        見立ての保存（``OwnViewStore``。通知の合間の準備が、見立ての無いレースを選ぶのに使う）も付ける。
+        通知の文を作る段とその日の成績は、同じ通知の記録（``NoticeRecordStore``）を使う（通知した判断を保存し、成績はそれを精算する）。"""
         store = ForecastStore()
         schedule = RaceSchedule()
-        message = RaceMessage(store, schedule=schedule, tendencies=TrackTendencies(default=db.JRA), styles=RaceStyles())
+        records = NoticeRecordStore()
+        message = RaceMessage(store, schedule=schedule, tendencies=TrackTendencies(default=db.JRA), styles=RaceStyles(), records=records)
         fetcher = StoreFetcher()
         return cls(schedule=schedule, fetcher=fetcher, runner=ForecastRunner(facts_cache=FACTS_CACHE_FOLDER), message=message, store=store,
-                   win5=cls.win5_job(store, fetcher), results=JraDayResults(store), prepared=OwnViewStore())
+                   win5=cls.win5_job(store, fetcher), results=JraDayResults(store, records=records), prepared=OwnViewStore())
 
     @staticmethod
     def win5_job(store: ForecastStore, fetcher: StoreFetcher) -> Win5Job:

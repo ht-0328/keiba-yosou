@@ -27,6 +27,9 @@ class WinCorrectionFeatures:
     """1頭1行の表（列 ``race_id``・``horse_no``・``win_probability``（今の1着の確率）・``probability``（今の3着以内の確率）・``win_odds``・
     ``place_odds_low``・``place_odds_high``・``quinella_top2``（馬連から見た2着以内率。``QuinellaTop2``）と ``FACT_COLUMNS``）から、
     出発点 ``base`` と材料 ``FEATURES`` の表を作る。並びと index は入力と同じ。
+    入力の行の並びには依らない: レースと馬番の順に並べ直してから作り、入力の並びに戻す。順位（人気・1着の確率・3着以内の確率）は
+    同じ値の馬を先に出た行から数えるので、並べ直さないと、同じオッズの馬の順位が行の並び（学習は馬番順・予測は3着以内の確率の順）で変わる。
+    同じ値の馬は、馬番の小さい馬が上の順位になる。
 
     - 1着の確率はレースの中で合計 1 にそろえてから使う。単勝から見た勝率は単勝オッズの逆数をレースで合計 1、
       複勝から見た3着以内率は複勝の最低オッズの逆数をレースで合計 3 にそろえたもの。
@@ -36,6 +39,15 @@ class WinCorrectionFeatures:
     """
 
     def frame(self, horses: pd.DataFrame) -> pd.DataFrame:
+        order = _by_race_and_number(horses)
+        made = self._ordered_frame(horses.iloc[order].reset_index(drop=True))
+        restored = made.iloc[np.argsort(order, kind="stable")]
+        restored.index = horses.index
+        return restored
+
+    @staticmethod
+    def _ordered_frame(horses: pd.DataFrame) -> pd.DataFrame:
+        """レースと馬番の順に並んだ表から作る（順位の同じ値の先後が、馬番の順に決まる）。"""
         race = horses[RACE_ID].astype(str)
         p = _per_race(horses[WIN_PROBABILITY].astype(float), race, 1.0)
         market_win = _per_race(1.0 / horses[WIN_ODDS].astype(float), race, 1.0)
@@ -58,6 +70,13 @@ class WinCorrectionFeatures:
         for column in FACT_COLUMNS:
             out[column] = pd.to_numeric(horses[column], errors="coerce") if column in horses.columns else np.nan
         return out
+
+
+def _by_race_and_number(horses: pd.DataFrame) -> np.ndarray:
+    """行の位置を、レース・馬番の順に並べたもの（同じレース・同じ馬番の行は入力の順のまま）。"""
+    race = pd.factorize(horses[RACE_ID].astype(str), sort=True)[0]
+    number = pd.to_numeric(horses[HORSE_NO], errors="coerce").fillna(np.inf).to_numpy()
+    return np.lexsort((number, race))
 
 
 def _per_race(values: pd.Series, race: pd.Series, total: float) -> pd.Series:
