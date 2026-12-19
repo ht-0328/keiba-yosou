@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from 今週の予想.corrected_win import corrected_shares
-from 今週の予想.stakes_forecast import marked_order
+from 今週の予想.stakes_forecast import marked_order, sign_dangers
 from 今週の予想.stakes_materials import StakesMaterials
 from 今週の予想.ticket_rules import STAKES_ODDS_CAP, STAKES_POINTS, STAKES_TRIO_LABEL, STAKES_TRIO_MIN_PROBABILITY, STAKES_VALUE_LINE, is_graded
 from 今週の予想.top3_view import priced_horses
@@ -33,6 +33,8 @@ class StakesComboPick:
     重賞特化予想の順位のある当日の予想では、先に軸（順位1位の ◎。``axis``）とその相手（順位 2〜7位の ○▲△△注注。``mates``）を決め、
     軸を含み、ほかの馬が全部相手の組だけを候補にする（期待値だけで組を選ばない。利用者の指定）。消 の馬は軸にも相手にもならないので、
     消 の馬を含む組は、はじめから候補に入らない。順位の無い予想（前の版）は、馬を絞らない。
+    重賞の型で順位を作った重賞（``StakesSignForecast``）は、軸と相手をその順位で決め、消 は型の 消 を使う（``sign_dangers``）。
+    今までの予想の買い目が出る重賞では、今までの印で 消 の馬を含む組も飛ばす。
     両券種で残らなければ当日の重賞特化予想で3連複を1点だけ選ぶ（今までの予想の買い目が出る重賞では選ばない。``of`` の ``special``）。
     保存済みの旧版には適用しない。
     ``state`` は重賞の買い目の区分（買い目あり・候補なし・消で除外・重賞の材料不足。重賞でなければ空）。
@@ -60,6 +62,9 @@ class StakesComboPick:
         （今までの予想の買い目が出る重賞。重賞特化予想の印と買い目は、今までの予想の買い目が出ない重賞だけで出す）。"""
         if not is_graded(forecast.get("header")):
             return cls(False)
+        # 重賞の型で順位を作った重賞は、型の 消 を使う。今までの予想の買い目が出る重賞（``special`` が偽）は、印が今までの印なので、
+        # 今までの印で 消 の馬を含む組も買わない（印で消した馬を買い目に入れない）。
+        dangers = (*sign_dangers(forecast, dangers), *(() if special else dangers))
         # 旧版の型を判定済みの予想は、保存した買い目をそのまま再現する。
         if forecast.get("timing") == "当日" and ("stakes_forecast" in forecast or len(corrected_shares(forecast, tuple(dangers))) < 2):
             lack = StakesMaterials().lack(forecast)
@@ -90,6 +95,8 @@ class StakesComboPick:
                 return cls(True, (trio,), "", passed, axis=axis, mates=mates)
             if not passed and not any(ticket.get("dropped") == DANGER_DROPPED for ticket in stakes):
                 return cls(True, reason="重賞特化予想でも、消・評価不能を除くとオッズと組の確率の条件を満たす3連複がない", axis=axis, mates=mates)
+        if axis is not None and passed:
+            return cls(True, (), ONLY_DANGERS, passed, axis=axis, mates=mates)
         if axis is not None:
             return cls(True, (), no_axis_candidates(axis, mates), passed, axis=axis, mates=mates)
         only_dangers = bool(passed) or any(ticket.get("dropped") == DANGER_DROPPED for ticket in stakes)

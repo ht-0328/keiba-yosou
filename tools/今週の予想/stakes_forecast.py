@@ -17,6 +17,10 @@ from yosou.shared.repository import StakesTendencyRepository, TargetScope
 from 今週の予想.forecast_columns import HORSE_ID, HORSE_NO, PROBABILITY, UNRATED
 
 _ENTRIES = "stakes_forecast_entries"
+#: 予想の結果の、重賞の型で順位を作ったときの欄（重賞の呼び名・学習に使った開催の数・重み・消）。型の無い重賞には無い。
+SIGNS = "stakes_signs"
+#: 予想の結果の、重賞の型の補正が失敗したときの欄（失敗の中身。順位は前走の経路のまま）。
+SIGNS_ERROR = "stakes_signs_error"
 #: 印を付ける頭数: 軸の ◎ と、その相手（○▲△△注注）。重賞の買い目は、この馬だけで組む。
 MARKED = 7
 
@@ -72,9 +76,19 @@ class StakesForecast:
 
 def marked_order(forecast: dict[str, Any], left_out: Collection[int]) -> list[int]:
     """重賞特化予想の順位の上から、印を付ける馬の馬番（先頭が軸の ◎、続きがその相手。``MARKED`` 頭まで）。
-    ``left_out``（消 の馬と評価できない馬）は入れない。順位の無い予想は空。"""
+    ``left_out``（消 の馬と評価できない馬）は入れない。順位の無い予想は空。
+    重賞の型で作った順位（``SIGNS`` のある予想）は、型の 消 と評価できない馬をはじめから除いてあるので、``left_out`` を見ない
+    （今までの予想の 消 は、型のある重賞の重賞特化予想には使わない。``sign_dangers``）。"""
+    left_out = () if forecast.get(SIGNS) else left_out
     order = [int(row[HORSE_NO]) for row in forecast.get("stakes_forecast") or () if int(row[HORSE_NO]) not in left_out]
     return order[:MARKED]
+
+
+def sign_dangers(forecast: dict[str, Any], dangers: Collection[int]) -> tuple[int, ...]:
+    """重賞特化予想の印と買い目で 消 として扱う馬。重賞の型で順位を作った予想は型の 消（人気馬で危険の合図の多い馬）、
+    ほかの予想は ``dangers``（今までの予想の 消）。"""
+    signs = forecast.get(SIGNS)
+    return tuple(int(row[HORSE_NO]) for row in signs["dropped"]) if signs else tuple(int(number) for number in dangers)
 
 
 def stakes_note(forecast: dict[str, Any]) -> str:
@@ -83,5 +97,14 @@ def stakes_note(forecast: dict[str, Any]) -> str:
     if not ranked:
         return ""
     top = "・".join(str(horse[HORSE_NO]) for horse in ranked[:3])
+    if signs := forecast.get(SIGNS):
+        out = "・".join(str(row[HORSE_NO]) for row in signs["dropped"])
+        return f"重賞特化予想（{signs['name']} の型）の上位は {top}（軸は {ranked[0][HORSE_NO]}）" + (f"、消 は {out}" if out else "")
     basis = "3着以内の予想に同じ重賞の前走別実績を反映" if any(horse["starts"] for horse in ranked) else "同じ前走の実績がなく3着以内の予想順"
-    return f"重賞特化予想の上位は {top}（{basis}）"
+    failed = sign_failure(forecast)
+    return f"重賞特化予想の上位は {top}（{basis}）" + (f"。{failed}" if failed else "")
+
+
+def sign_failure(forecast: dict[str, Any]) -> str:
+    """重賞の型の補正が失敗した予想に添える言葉（失敗していなければ空）。順位は前走の経路のまま。"""
+    return f"重賞の型の補正は失敗したので使っていない（{forecast[SIGNS_ERROR]}）" if forecast.get(SIGNS_ERROR) else ""

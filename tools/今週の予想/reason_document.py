@@ -49,6 +49,8 @@ class ReasonDocument:
     @staticmethod
     def _stakes_ranking(forecast: dict[str, Any]) -> list[str]:
         names = {horse["horse_no"]: horse["horse_name"] for horse in forecast["horses"]}
+        if signs := forecast.get("stakes_signs"):
+            return _sign_ranking(forecast, signs, names)
         lines = ["## 重賞特化予想", "",
                  "3着以内の予想に、同じ重賞へ同じ前走から来た馬が過去に市場の予想をどれだけ上回ったかを加味した順位です。"
                  "補正は順位だけに使い、組の期待値には加えません。", "",
@@ -138,3 +140,18 @@ class ReasonDocument:
             details = "／".join(f"{detail['name']} {detail['value']}" for detail in point["details"])
             texts.append(f"「{point['category']}」{point['effect']:+.1f}ポイント（{details}）")
         return "、".join(texts)
+
+
+def _sign_ranking(forecast: dict[str, Any], signs: dict[str, Any], names: dict[int, str]) -> list[str]:
+    """重賞の型で作った順位（``StakesSignForecast``）の表と、消 にした馬。"""
+    lines = [f"## 重賞特化予想（{signs['name']} の型）", "",
+             f"単勝の市場の確率に、{signs['name']} の過去 {signs['editions']} 開催から学んだ型の補正（勝ち馬の型・危険の合図・穴の型・来ない型）を足した順位です。"
+             "◎ は補正した1着の確率、相手は補正した3着以内の確率で決めます。補正は印と、買い目の馬の絞り込みだけに使い、組の期待値には加えません。", "",
+             "| 順位 | 印 | 馬番 | 馬名 | 1着（市場 → 補正） | 3着以内 | 当てはまった型 |", "|---:|---|---:|---|---|---:|---|"]
+    for rank, row in enumerate(forecast["stakes_forecast"], 1):
+        number = row["horse_no"]
+        lines.append(f"| {rank} | {row['mark'] or _NO_MARK} | {number} | {names[number]} | {row['base_win']:.1%} → {row['win']:.1%} | "
+                     f"{row['score']:.1%} | {row['signs']} |")
+    for row in signs["dropped"]:
+        lines.append(f"- 消 {row['horse_no']} {names[row['horse_no']]}: {row['reason']}")
+    return [*lines, ""]

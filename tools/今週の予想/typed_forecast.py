@@ -10,7 +10,7 @@ from yosou.review import names
 
 from 今週の予想.danger_first import DangerFirst
 from 今週の予想.race_type import SKIP, RaceType
-from 今週の予想.stakes_forecast import stakes_note
+from 今週の予想.stakes_forecast import sign_failure, stakes_note
 from 今週の予想.stakes_marks import StakesMarks
 from 今週の予想.ticket_rules import is_graded
 from 今週の予想.type_bets import TypeBets
@@ -107,8 +107,12 @@ class TypedForecast:
 
 def _stakes_words(forecast: dict[str, Any], bets: TypeBets) -> str:
     """当日の平地の重賞で、今までの印のまま出すレースに添える1行（重賞特化予想の上位）。今までの予想の買い目が出る重賞は、そちらを優先したことも言う。
-    印を重賞特化予想で出すレースは、印がその順位なので添えない（知らせは ``TypeBets`` が買い目の側に書く）。"""
-    if not bets.stakes_state or bets.stakes_led:
+    印を重賞特化予想で出すレースは、印がその順位なので添えない（知らせは ``TypeBets`` が買い目の側に書く）。
+    ただし、重賞の型の補正が失敗していれば、そのことだけを添える。"""
+    if bets.stakes_led:
+        # 印を重賞特化予想で出すレースでも、重賞の型の補正の失敗は隠さない。
+        return sign_failure(forecast)
+    if not bets.stakes_state:
         return ""
     note = stakes_note(forecast)
     return f"{_USUAL_FIRST}。{note}" if note and bets.usual_bought else note

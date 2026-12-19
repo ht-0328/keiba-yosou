@@ -36,7 +36,8 @@ from 今週の予想.high_payout_picker import HighPayoutPicker
 from 今週の予想.ticket_rules import is_graded
 from 今週の予想.danger_first import DangerFirst
 from 今週の予想.stakes_combo_pick import StakesComboPick
-from 今週の予想.stakes_forecast import StakesForecast
+from 今週の予想.stakes_forecast import SIGNS, SIGNS_ERROR, StakesForecast
+from 今週の予想.stakes_sign_forecast import StakesSignForecast
 from 今週の予想.estimated_styles import EstimatedStyles
 from 今週の予想.forecast_inputs import ForecastInputs
 from 今週の予想.forecast_version import FORECAST_VERSION
@@ -172,7 +173,22 @@ class RaceForecaster:
         }
         if race_day and graded:
             forecast["stakes_forecast"] = StakesForecast().build(con, forecast, DangerFirst.of(forecast).dangers)
+            # 型を持つ重賞は、その重賞の型で補正した順位に差し替える（型の無い重賞は、前走の経路で補正した順位のまま）。
+            signed = self._signed(con, forecast)
+            if signed is not None:
+                forecast["stakes_forecast"] = signed.pop("rows")
+                forecast[SIGNS] = signed
         return self._with_stakes_chosen(forecast)
+
+    @staticmethod
+    def _signed(con: duckdb.DuckDBPyConnection, forecast: dict[str, Any]) -> dict[str, Any] | None:
+        """重賞の型で補正した順位（型の無い重賞は None）。失敗しても重賞の予想は止めず、前走の経路の順位のまま出す
+        （発走前の通知は1回きりで、やり直す時間が無い）。失敗は隠さず、予想の結果の ``SIGNS_ERROR`` に残して通知の1行に出す。"""
+        try:
+            return StakesSignForecast().build(con, forecast)
+        except Exception as error:  # noqa: BLE001  どの失敗でも、予想そのものは出す
+            forecast[SIGNS_ERROR] = f"{type(error).__name__}: {error}"
+            return None
 
     @staticmethod
     def _with_stakes_chosen(forecast: dict[str, Any]) -> dict[str, Any]:
