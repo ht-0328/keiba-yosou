@@ -190,6 +190,7 @@ BRACKET_VALUE_RULE = ComboValueRule(BRACKET, HIGH_RACES, 1.1, 300, adopted=True,
 #: 3連複（組の確率 ``STAKES_TRIO_MIN_PROBABILITY`` 以上）を組の期待値の高い順に ``STAKES_TRIO_POINTS`` 点と、3連単（組の確率
 #: ``STAKES_TRIFECTA_MIN_PROBABILITY`` 以上）を同じく ``STAKES_TRIFECTA_POINTS`` 点。どちらも ``STAKES_ODDS_CAP`` 倍以下の組だけ。
 #: 消 を外してから点数を絞る。3連複だけは、通常の組が残らなかったときに重賞特化予想で1点を選べるよう、線未満の組も候補にする。
+#: ここで作るのは候補で、買う組は、軸（重賞特化予想の ◎）とその相手だけの組に絞ってから点数まで選ぶ（``StakesComboPick``）。
 #: 重賞だけで買うので ``COMBO_VALUE_RULES`` には入れず、``ForecastTickets`` が重賞のときだけ作る。
 STAKES_VALUE_LINE = 1.0
 STAKES_ODDS_CAP = 1000.0

@@ -63,8 +63,8 @@ class DayPlanner:
        （勝負（組の期待値）。08 の 2）。1点の額は組の期待値用の財布から（``Wallet.point_yen``）。前日の予想では買わない。
     6. さらに別に、当日の予想では、6番人気以下で3着以内の確率が複勝オッズから見た3着以内率より 0.05 以上高い馬の複勝
        （買い目の ``LONGSHOT_PLACE_LABEL``）を全部買う（勝負（穴馬の複勝）。08 の 2）。1点の額は穴馬の複勝用の財布から。前日の予想では買わない。
-    7. さらに別に、当日の予想では、平地の重賞なら、重賞の買い目（``StakesComboPick``。組の期待値 1.0 以上・1,000倍以下で、消 の馬を含まない
-       3連複（組の確率 0.5% 以上）を期待値の高い順に5点と、3連単（組の確率 0.2% 以上）を同じく10点。両方無ければ重賞特化予想の3連複を最大1点）。
+    7. さらに別に、当日の予想では、平地の重賞なら、重賞の買い目（``StakesComboPick``。軸（重賞特化予想の1位）とその相手（2〜7位）だけの組のうち、
+       組の期待値 1.0 以上・1,000倍以下で、消 の馬を含まない3連複（組の確率 0.5% 以上）を期待値の高い順に5点と、3連単（組の確率 0.2% 以上）を同じく10点。両方無ければ重賞特化予想の3連複を最大1点）。
        勝負レースの予算を3連複と3連単に半分ずつ配り、1点はそれを点数で割った額（3連複は予算 ÷ 10、3連単は予算 ÷ 20）。前日の予想では買わない。
     金額は財布（``Wallet``）の予算から。勝負は1点 = 予算 ÷ 3（期待値 1.40 以上は 2単位、ただしケリー基準の4分の1とレースの予算の中）、
     ノルマ参加（日）は1点。複勝1点はその複勝プールの売上の見込みの 0.5% まで。
@@ -273,8 +273,8 @@ class DayPlanner:
 
 
     def _stakes_ticketed(self, plan: RacePlan, forecast: dict[str, Any], day: date, stopped: bool) -> RacePlan:
-        """平地の重賞の当日の予想なら、重賞の買い目（``StakesComboPick``。組の期待値が線以上の3連複と3連単を、消 の馬を含む組を除いて、
-        期待値の高い順に点数まで。無ければ重賞特化予想で3連複を最大1点。ただし、通知で今までの予想の買い目が出る重賞は、
+        """平地の重賞の当日の予想なら、重賞の買い目（``StakesComboPick``。軸とその相手だけの組のうち、組の期待値が線以上の3連複と3連単を、
+        消 の馬を含む組を除いて、期待値の高い順に点数まで。無ければ重賞特化予想で3連複を最大1点。ただし、通知で今までの予想の買い目が出る重賞は、
         重賞特化予想の1点を買わない）を足す。1点の額は通常と重賞特化予想で共通。"""
         if not plan.graded:
             return plan
@@ -292,7 +292,8 @@ class DayPlanner:
                                  yen[ticket["rule"]], names.MATCH_STAKES) for ticket in chosen.tickets)
         bought = "・".join(f"{label} {count}点（{yen[label]:,}円ずつ）" for label in STAKES_POINTS
                           if (count := sum(1 for ticket in chosen.tickets if ticket["rule"] == label)))
-        reason = f"平地の重賞なので、組の期待値 {STAKES_VALUE_LINE:.2f} 以上の組を期待値の高い順に買う（{bought}。勝負レースの予算を券種に同じ額ずつ）"
+        scope = f"軸 {chosen.axis} とその相手の組のうち、" if chosen.axis is not None else ""
+        reason = f"平地の重賞なので、{scope}組の期待値 {STAKES_VALUE_LINE:.2f} 以上の組を期待値の高い順に買う（{bought}。勝負レースの予算を券種に同じ額ずつ）"
         if chosen.special:
             reason = f"通常の重賞の条件に届く組がないため、重賞特化予想で選ぶ（{bought}。組の期待値 {picks[0].value:.3f}、通常の条件未満）"
         return replace(plan, tickets=plan.tickets + picks, ticket_reason=_joined(plan.ticket_reason, reason))

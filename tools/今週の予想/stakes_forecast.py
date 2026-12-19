@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from typing import Any
 
 import duckdb
@@ -16,6 +17,8 @@ from yosou.shared.repository import StakesTendencyRepository, TargetScope
 from 今週の予想.forecast_columns import HORSE_ID, HORSE_NO, PROBABILITY, UNRATED
 
 _ENTRIES = "stakes_forecast_entries"
+#: 印を付ける頭数: 軸の ◎ と、その相手（○▲△△注注）。重賞の買い目は、この馬だけで組む。
+MARKED = 7
 
 
 class StakesForecast:
@@ -65,6 +68,13 @@ class StakesForecast:
             ranked.append({HORSE_NO: horse[HORSE_NO], "score": horse[PROBABILITY] + adjustment,
                            "prev_key": route, "starts": starts, "adjustment": adjustment})
         return sorted(ranked, key=lambda row: (-row["score"], row[HORSE_NO]))
+
+
+def marked_order(forecast: dict[str, Any], left_out: Collection[int]) -> list[int]:
+    """重賞特化予想の順位の上から、印を付ける馬の馬番（先頭が軸の ◎、続きがその相手。``MARKED`` 頭まで）。
+    ``left_out``（消 の馬と評価できない馬）は入れない。順位の無い予想は空。"""
+    order = [int(row[HORSE_NO]) for row in forecast.get("stakes_forecast") or () if int(row[HORSE_NO]) not in left_out]
+    return order[:MARKED]
 
 
 def stakes_note(forecast: dict[str, Any]) -> str:

@@ -1,4 +1,4 @@
-"""平地の重賞の買い目: 候補から、消 の馬を含む組を除いて、組の期待値の高い順に点数まで選ぶ。"""
+"""平地の重賞の買い目: 軸（重賞特化予想の ◎）とその相手だけの組のうち、組の期待値が線以上の組を、期待値の高い順に点数まで選ぶ。"""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from 今週の予想.corrected_win import corrected_shares
+from 今週の予想.stakes_forecast import marked_order
 from 今週の予想.stakes_materials import StakesMaterials
 from 今週の予想.ticket_rules import STAKES_ODDS_CAP, STAKES_POINTS, STAKES_TRIO_LABEL, STAKES_TRIO_MIN_PROBABILITY, STAKES_VALUE_LINE, is_graded
 from 今週の予想.top3_view import priced_horses
@@ -29,6 +30,9 @@ class StakesComboPick:
     オッズと組の確率の条件に合う組を作ったもの）から、外した組と、消 の馬（``dangers``）を含む組と、
     組の期待値が ``STAKES_VALUE_LINE`` に届かない組（前の版の予想には線が無い）と、評価できない馬（``unrated_numbers``）を含む組を除き、
     買い方ごとに組の期待値の高い順に点数（3連複 5点・3連単 10点）まで選ぶ。型（的中狙い・高配当狙い・期待値狙い）には依らない。
+    重賞特化予想の順位のある当日の予想では、先に軸（順位1位の ◎。``axis``）とその相手（順位 2〜7位の ○▲△△注注。``mates``）を決め、
+    軸を含み、ほかの馬が全部相手の組だけを候補にする（期待値だけで組を選ばない。利用者の指定）。消 の馬は軸にも相手にもならないので、
+    消 の馬を含む組は、はじめから候補に入らない。順位の無い予想（前の版）は、馬を絞らない。
     両券種で残らなければ当日の重賞特化予想で3連複を1点だけ選ぶ（今までの予想の買い目が出る重賞では選ばない。``of`` の ``special``）。
     保存済みの旧版には適用しない。
     ``state`` は重賞の買い目の区分（買い目あり・候補なし・消で除外・重賞の材料不足。重賞でなければ空）。
@@ -47,6 +51,8 @@ class StakesComboPick:
     reason: str = ""
     passed: tuple[dict[str, Any], ...] = ()
     lacks_materials: bool = False
+    axis: int | None = None
+    mates: tuple[int, ...] = ()
 
     @classmethod
     def of(cls, forecast: dict[str, Any], dangers: Collection[int] = (), special: bool = True) -> StakesComboPick:
@@ -67,17 +73,25 @@ class StakesComboPick:
                   and not unrated & {int(number) for number in ticket["horses"]}]
         candidates = [ticket for ticket in usable if ticket["value"] >= STAKES_VALUE_LINE]
         doubted = {int(number) for number in dangers}
+        ranked = forecast.get("timing") == "当日" and "stakes_forecast" in forecast
+        order = marked_order(forecast, {*doubted, *unrated}) if ranked else []
+        axis, mates = (order[0], tuple(order[1:])) if order else (None, ())
+        if axis is not None:
+            usable = [ticket for ticket in usable if _from_marks(ticket, order)]
+            candidates = [ticket for ticket in candidates if _from_marks(ticket, order)]
         filled = [_fill([ticket for ticket in candidates if ticket["rule"] == label], points, doubted) for label, points in STAKES_POINTS.items()]
         chosen = tuple(ticket for picked, _ in filled for ticket in picked)
         passed = tuple(ticket for _, skipped in filled for ticket in skipped)
         if chosen:
-            return cls(True, chosen, "", passed)
-        if special and forecast.get("timing") == "当日" and "stakes_forecast" in forecast:
+            return cls(True, chosen, "", passed, axis=axis, mates=mates)
+        if special and ranked:
             trio = _special_trio(forecast, usable, doubted)
             if trio:
-                return cls(True, (trio,), "", passed)
+                return cls(True, (trio,), "", passed, axis=axis, mates=mates)
             if not passed and not any(ticket.get("dropped") == DANGER_DROPPED for ticket in stakes):
-                return cls(True, reason="重賞特化予想でも、消・評価不能を除くとオッズと組の確率の条件を満たす3連複がない")
+                return cls(True, reason="重賞特化予想でも、消・評価不能を除くとオッズと組の確率の条件を満たす3連複がない", axis=axis, mates=mates)
+        if axis is not None:
+            return cls(True, (), no_axis_candidates(axis, mates), passed, axis=axis, mates=mates)
         only_dangers = bool(passed) or any(ticket.get("dropped") == DANGER_DROPPED for ticket in stakes)
         return cls(True, (), ONLY_DANGERS if only_dangers else NO_CANDIDATES, passed)
 
@@ -116,8 +130,20 @@ class StakesComboPick:
         return found
 
 
+def no_axis_candidates(axis: int, mates: tuple[int, ...]) -> str:
+    """軸と相手の組に、買う組が無い理由。"""
+    return (f"重賞の買い目は、軸 {axis} と相手 {'・'.join(str(number) for number in mates)} の組に、"
+            f"組の期待値 {STAKES_VALUE_LINE:.2f} 以上の3連複・3連単が無いので出さない")
+
+
+def _from_marks(ticket: dict[str, Any], order: list[int]) -> bool:
+    """軸（``order`` の先頭）を含み、ほかの馬が全部その相手（``order`` の続き）の組か。"""
+    horses = {int(number) for number in ticket["horses"]}
+    return order[0] in horses and horses <= set(order)
+
+
 def _special_trio(forecast: dict[str, Any], usable: list[dict[str, Any]], dangers: set[int]) -> dict[str, Any] | None:
-    """単複のオッズがある3頭の専用点の合計順。同点なら組の確率、さらに同じなら組番の順。"""
+    """単複のオッズがある3頭の専用点の合計順。同点なら組の確率、さらに同じなら組番の順。``usable`` は、軸とその相手だけの組。"""
     eligible = priced_horses(forecast).keys() - dangers
     scores = {row["horse_no"]: row["score"] for row in forecast["stakes_forecast"] if row["horse_no"] in eligible}
     trios = [ticket for ticket in usable if ticket["rule"] == STAKES_TRIO_LABEL

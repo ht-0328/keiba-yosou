@@ -136,7 +136,7 @@ class RaceResult:
         return self._settle(self._stakes(HUGE_GROUP))
 
     def typed_stakes(self) -> Settled:
-        """型ごとの買い目のうち、重賞の買い目（平地の重賞で、組の期待値で選ぶ3連複と3連単）の精算。買わないレースは投資 0。"""
+        """型ごとの買い目のうち、重賞の買い目（平地の重賞で、軸と相手の組から組の期待値で選ぶ3連複と3連単）の精算。買わないレースは投資 0。"""
         return self._settle(self._stakes(STAKES_GROUP))
 
     def typed_marks_line(self) -> str:

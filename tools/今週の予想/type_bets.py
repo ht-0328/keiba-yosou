@@ -1,6 +1,6 @@
 """レースの型ごとの買い目: 印からだけ組む（◎ の期待値が線以上なら ◎ の単勝・複勝・馬単・3連単、☆ がいれば ☆ の単勝・複勝・3連複。
 3連複が大荒れ・超荒れの見込みのレースは、その買い目を別の行で足す。的中狙いのレースは印の買い目を出さない）。
-平地の重賞は、どの型でも、重賞の買い目（組の期待値で選ぶ3連複と3連単。``StakesComboPick``）を別の行で足す。"""
+平地の重賞は、どの型でも、重賞の買い目（重賞特化予想の軸と相手の組から、組の期待値で選ぶ3連複と3連単。``StakesComboPick``）を別の行で足す。"""
 
 from __future__ import annotations
 
@@ -63,8 +63,9 @@ class TypeBets:
     - 大荒れ（高配当狙いで、3連複の荒れ具合が大荒れの見込みのレース）: ``BigUpsetPick`` が選んだ3連複の組。``upset_tickets`` に分けて持つ。
     - 超荒れ（高配当狙いで、超荒れの見込みのレース）: ``HugeUpsetPick`` が選んだ組（馬連 穴−強い人気馬 と、3連複 穴−◎○▲−消を除いた全頭）。
       穴の馬と3連複の3頭目には印の無い馬も入る。``huge_tickets`` に分けて持ち、いちばん後ろに並べる。
-    - 重賞の買い目（平地の重賞。どの型でも）: ``StakesComboPick`` が選んだ組（組の期待値が線以上の3連複 5点と3連単 10点。消 の馬を含む組は
-      買わない。両方無ければ重賞特化予想で3連複を最大1点）。印の無い馬も入る。``stakes_tickets`` に分けて持ち、超荒れの買い目のさらに後ろに並べる。
+    - 重賞の買い目（平地の重賞。どの型でも）: ``StakesComboPick`` が選んだ組（軸＝重賞特化予想の ◎ と、その相手だけの組のうち、組の期待値が
+      線以上の3連複 5点と3連単 10点。消 の馬を含む組は買わない。両方無ければ重賞特化予想で3連複を最大1点）。重賞特化予想の順位の無い予想
+      （前の版）は馬を絞らないので、印の無い馬も入る。``stakes_tickets`` に分けて持ち、超荒れの買い目のさらに後ろに並べる。
       見送りのロジックでは見送らない。買う組が無い重賞は、その理由を ``reason`` か ``skipped`` に添える。
       型を判定できない当日の重賞（直した1着の確率の材料がそろわないレース）でも、消 を決める材料（``StakesMaterials``）がそろっていれば、
       重賞の買い目だけは出す。そろっていなければ出さず、足りない材料を ``reason`` に書く。
@@ -180,8 +181,8 @@ class TypeBets:
 
     @property
     def mark_tickets(self) -> tuple[tuple[str, str, int], ...]:
-        """印から組んだ点（超荒れの買い目と重賞の買い目のほかの点。超荒れの買い目は穴の馬と全頭を使い、重賞の買い目は組の期待値で選ぶので、
-        どちらも印の無い馬が入る）。"""
+        """印から組んだ点（超荒れの買い目と重賞の買い目のほかの点。超荒れの買い目は穴の馬と全頭を使い、重賞の買い目は重賞特化予想の軸と相手の組から選ぶので、
+        どちらも今までの印の無い馬が入る）。"""
         return self.tickets[:len(self.tickets) - len(self.huge_tickets) - len(self.stakes_tickets)]
 
     @property
@@ -279,9 +280,16 @@ def _stakes_parts(pick: StakesComboPick) -> list[BetGroup]:
         values = [float(ticket["value"]) for ticket in chosen]
         spread = f"{min(values):.2f}" if len(values) == 1 else f"{min(values):.2f}〜{max(values):.2f}"
         rows = _rows(ticket_type, [str(ticket["label"]) for ticket in chosen], yen)
-        why = f"重賞特化予想で1点。組の期待値 {spread}（通常の条件未満）" if pick.special else f"組の期待値 {spread}"
+        why = f"重賞特化予想で1点。組の期待値 {spread}（通常の条件未満）" if pick.special else f"{_axis_words(pick)}組の期待値 {spread}"
         parts.append(BetGroup(STAKES_BETS, tickets, rows, f"{STAKES_BETS}。{why}"))
     return parts
+
+
+def _axis_words(pick: StakesComboPick) -> str:
+    """重賞の買い目の理由の頭に添える、軸と相手（例 ``軸 4 − 相手 1・7・2・5・9・3 の組。``）。軸を決めない予想（前の版）は空。"""
+    if pick.axis is None:
+        return ""
+    return f"軸 {pick.axis} − 相手 {'・'.join(str(number) for number in pick.mates)} の組。"
 
 
 def _stakes_leads(forecast: dict[str, Any], stakes: StakesComboPick) -> bool:
