@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from itertools import combinations
 from typing import Any
 
+from 今週の予想.bet_group import BetGroup
+from 今週の予想.bet_row import BetRow
 from 今週の予想.bet_shapes import BetShapes
 from 今週の予想.big_upset_pick import BigUpsetPick
 from 今週の予想.corrected_win import corrected_values
@@ -44,14 +46,16 @@ NO_TYPE_REASON = "型を判定できない"
 _RACE_DAY = "当日"
 #: 買い方ごとの書き方をつなぐ字。
 _PART_JOIN = " ／ "
-#: 買い方1つぶん: 精算に使う点（券種の名前, 組番, 金額）の並びと、通知の書き方。
-_Part = tuple[tuple[tuple[str, str, int], ...], str]
+#: 買い方の名前（通知の買い目の欄の見出し）。☆ の買い方をする大穴が ◎ 自身のレースは ``TOP_LONGSHOT_BETS``。
+TOP_BETS, STAR_BETS, TOP_LONGSHOT_BETS = "◎ の買い目", "☆ の買い目", "◎ の大穴の買い目"
+UPSET_BETS, HUGE_BETS, STAKES_BETS = "大荒れの買い目", "超荒れの買い目", "重賞の買い目"
 
 
 @dataclass(frozen=True)
 class TypeBets:
     """1レースの、型ごとの買い目。印（``RaceMarks``）からだけ組み、消 の馬は買わない。買わないレースは ``tickets`` が空で、``reason`` に理由。
-    ``parts`` は買い方ごとの書き方（◎ の買い目・☆ の買い目・大荒れの買い目・超荒れの買い目・重賞の買い目の順。買うものだけ）。
+    ``groups`` は買い方ごとの買い目（``BetGroup``。◎ の買い目・☆ の買い目・大荒れの買い目・超荒れの買い目・重賞の買い目の順。買うものだけ）。
+    通知はこれを、買い方ごとの見出しと、券種と形ごとの1行で出す。``parts`` は同じものを買い方ごとの1文にした書き方（通知の記録と全頭の予想根拠）。
 
     - 的中狙い: 印の買い目を出さない（印の形で買うと、過去のどの期間でも回収率が 100% を割った）。平地の重賞なら、重賞の買い目だけを出す。
     - 期待値狙い・高配当狙い: ◎ の期待値が ``TOP_VALUE_LINE`` 以上なら、単勝 ◎・複勝 ◎・馬単 ◎→○▲△△・3連単 ◎→○▲△△→○▲△△注。
@@ -76,7 +80,7 @@ class TypeBets:
     """
 
     tickets: tuple[tuple[str, str, int], ...]
-    parts: tuple[str, ...] = ()
+    groups: tuple[BetGroup, ...] = ()
     reason: str = ""
     upset_tickets: tuple[tuple[str, str, int], ...] = ()
     huge_tickets: tuple[tuple[str, str, int], ...] = ()
@@ -94,11 +98,11 @@ class TypeBets:
             return cls._unjudged(forecast, race_type.reason or NO_TYPE_REASON, dangers)
         stakes = StakesComboPick.of(forecast, dangers)
         stakes_parts = _stakes_parts(stakes)
-        stakes_tickets = tuple(ticket for tickets, _ in stakes_parts for ticket in tickets)
+        stakes_tickets = _tickets(stakes_parts)
         if race_type.kind == HIT:
             if not stakes_parts:
                 return cls((), (), "。".join(word for word in (HIT_REASON, stakes.reason) if word), stakes_state=stakes.state)
-            return cls(stakes_tickets, tuple(text for _, text in stakes_parts), "", skipped=HIT_STAKES_NOTE, stakes_tickets=stakes_tickets,
+            return cls(stakes_tickets, tuple(stakes_parts), "", skipped=HIT_STAKES_NOTE, stakes_tickets=stakes_tickets,
                        stakes_state=stakes.state)
         skip = TypeSkip.of(forecast, marks.top, styles)
         top_part = _top_part(forecast, marks) if marks.buys_top and marks.mates else None
@@ -115,8 +119,7 @@ class TypeBets:
             return cls((), (), "。".join(word for word in (skipped or _no_bet_reason(forecast, marks), upset.reason or huge.reason, stakes.reason) if word),
                        stakes_state=stakes.state)
         left_out = "。".join(word for word in (skipped, upset.reason or huge.reason, stakes.reason) if word)
-        return cls(tuple(ticket for tickets, _ in bought for ticket in tickets), tuple(text for _, text in bought), "",
-                   upset_part[0] if upset_part is not None else (), tuple(ticket for tickets, _ in huge_parts for ticket in tickets), left_out,
+        return cls(_tickets(bought), tuple(bought), "", upset_part.tickets if upset_part is not None else (), _tickets(huge_parts), left_out,
                    stakes_tickets, stakes.state)
 
     @classmethod
@@ -133,8 +136,8 @@ class TypeBets:
         parts = _stakes_parts(stakes)
         if not parts:
             return cls((), (), "。".join(word for word in (reason, stakes.reason) if word), stakes_state=stakes.state)
-        tickets = tuple(ticket for part, _ in parts for ticket in part)
-        return cls(tickets, tuple(text for _, text in parts), "", skipped=f"型を判定できない（{reason}）ので、◎ と ☆ の買い目は出さない（重賞の買い目だけ）",
+        tickets = _tickets(parts)
+        return cls(tickets, tuple(parts), "", skipped=f"型を判定できない（{reason}）ので、◎ と ☆ の買い目は出さない（重賞の買い目だけ）",
                    stakes_tickets=tickets, stakes_state=stakes.state)
 
     @property
@@ -153,8 +156,13 @@ class TypeBets:
         return self.tickets[:len(self.tickets) - len(self.huge_tickets) - len(self.stakes_tickets)]
 
     @property
+    def parts(self) -> tuple[str, ...]:
+        """買い方ごとの1文の書き方（``BetGroup.text``）。買わなければ空。"""
+        return tuple(group.text() for group in self.groups)
+
+    @property
     def shown(self) -> str:
-        """買い方ごとの書き方を1行につないだもの。買わなければ空。"""
+        """買い方ごとの1文の書き方を、1行につないだもの。買わなければ空。"""
         return _PART_JOIN.join(self.parts)
 
     def line(self) -> str:
@@ -180,7 +188,7 @@ class TypeBets:
         return list(self.stakes_tickets)
 
 
-def _top_part(forecast: dict[str, Any], marks: RaceMarks) -> _Part:
+def _top_part(forecast: dict[str, Any], marks: RaceMarks) -> BetGroup:
     """◎ の買い目: 単勝 ◎・複勝 ◎・馬単 ◎→○▲△△・3連単 ◎→○▲△△→○▲△△注（2着と3着は別の馬）。"""
     top = marks.top
     thirds = (*marks.mates, *marks.notes)
@@ -188,33 +196,33 @@ def _top_part(forecast: dict[str, Any], marks: RaceMarks) -> _Part:
     tickets = ((WIN, f"{top:02d}", TOP_WIN_YEN), (PLACE, f"{top:02d}", TOP_PLACE_YEN),
                *((EXACTA, _code(top, mate), TOP_EXACTA_YEN) for mate in marks.mates),
                *((TRIFECTA, _code(*combo), TOP_TRIFECTA_YEN) for combo in trifectas))
-    exacta = BetShapes().text([f"{top}→{mate}" for mate in marks.mates])
-    trifecta = BetShapes().text(["→".join(str(number) for number in combo) for combo in trifectas])
-    return tickets, (f"{WIN} {top} {TOP_WIN_YEN:,}円 ／ {PLACE} {top} {TOP_PLACE_YEN:,}円 ／ {EXACTA} {exacta} 各 {TOP_EXACTA_YEN:,}円 ／ "
-                     f"{TRIFECTA} {trifecta} 各 {TOP_TRIFECTA_YEN:,}円（{_total(tickets)}。◎ の期待値 {corrected_values(forecast)[top]:.2f}）")
+    rows = (*_rows(WIN, [str(top)], TOP_WIN_YEN), *_rows(PLACE, [str(top)], TOP_PLACE_YEN),
+            *_rows(EXACTA, [f"{top}→{mate}" for mate in marks.mates], TOP_EXACTA_YEN),
+            *_rows(TRIFECTA, ["→".join(str(number) for number in combo) for combo in trifectas], TOP_TRIFECTA_YEN))
+    return BetGroup(TOP_BETS, tickets, rows, f"◎ の期待値 {corrected_values(forecast)[top]:.2f}")
 
 
-def _star_part(forecast: dict[str, Any], marks: RaceMarks) -> _Part:
+def _star_part(forecast: dict[str, Any], marks: RaceMarks) -> BetGroup:
     """☆ の買い目: 単勝 ☆・複勝 ☆ と、3連複 ☆−◎○▲ の2頭（☆ と、◎○▲ のうち2頭の組。3点）。☆ の買い方をする大穴が ◎ 自身なら、相手は ○▲△。"""
     star = marks.star
     trio = tuple(marks.mates[:3]) if star == marks.top else (marks.top, *marks.mates[:2])
     combos = [tuple(sorted((star, first, second))) for first, second in combinations(trio, 2)]
     tickets = ((WIN, f"{star:02d}", STAR_WIN_YEN), (PLACE, f"{star:02d}", STAR_PLACE_YEN),
                *((TRIO, _code(*combo), STAR_TRIO_YEN) for combo in combos))
-    shape = BetShapes().text(["-".join(str(number) for number in combo) for combo in combos])
-    mark = "◎" if star == marks.top else "☆"
-    return tickets, (f"{WIN} {star} {STAR_WIN_YEN:,}円 ／ {PLACE} {star} {STAR_PLACE_YEN:,}円 ／ {TRIO} {shape} 各 {STAR_TRIO_YEN:,}円"
-                     f"（{_total(tickets)}。{mark} の期待値 {corrected_values(forecast).get(star, 0.0):.2f}）")
+    rows = (*_rows(WIN, [str(star)], STAR_WIN_YEN), *_rows(PLACE, [str(star)], STAR_PLACE_YEN),
+            *_rows(TRIO, ["-".join(str(number) for number in combo) for combo in combos], STAR_TRIO_YEN))
+    name, mark = (TOP_LONGSHOT_BETS, "◎") if star == marks.top else (STAR_BETS, "☆")
+    return BetGroup(name, tickets, rows, f"{mark} の期待値 {corrected_values(forecast).get(star, 0.0):.2f}")
 
 
-def _upset_part(pick: BigUpsetPick) -> _Part:
+def _upset_part(pick: BigUpsetPick) -> BetGroup:
     """大荒れの買い目: 選んだ3連複の組を各 ``UPSET_YEN`` 円。"""
     tickets = tuple((pick.ticket_type, _code(*combo), UPSET_YEN) for combo in pick.combos)
-    shape = BetShapes().text(["-".join(str(number) for number in combo) for combo in pick.combos])
-    return tickets, f"{pick.ticket_type} {shape} 各 {UPSET_YEN:,}円（{_total(tickets)}。{pick.why}）"
+    rows = _rows(pick.ticket_type, ["-".join(str(number) for number in combo) for combo in pick.combos], UPSET_YEN)
+    return BetGroup(UPSET_BETS, tickets, rows, pick.why)
 
 
-def _huge_parts(pick: HugeUpsetPick) -> list[_Part]:
+def _huge_parts(pick: HugeUpsetPick) -> list[BetGroup]:
     """超荒れの買い目: 馬連 穴−強い人気馬（強い人気馬がいれば）と、3連複 穴−◎○▲−消を除いた全頭を、それぞれ各 ``UPSET_YEN`` 円の1行。"""
     if not pick.found:
         return []
@@ -226,12 +234,12 @@ def _huge_parts(pick: HugeUpsetPick) -> list[_Part]:
         if not combos:
             continue
         tickets = tuple((ticket_type, _code(*combo), UPSET_YEN) for combo in combos)
-        shape = BetShapes().text(["-".join(str(number) for number in combo) for combo in combos])
-        parts.append((tickets, f"{ticket_type} {shape} 各 {UPSET_YEN:,}円（{_total(tickets)}。{why}）"))
+        rows = _rows(ticket_type, ["-".join(str(number) for number in combo) for combo in combos], UPSET_YEN)
+        parts.append(BetGroup(HUGE_BETS, tickets, rows, why))
     return parts
 
 
-def _stakes_parts(pick: StakesComboPick) -> list[_Part]:
+def _stakes_parts(pick: StakesComboPick) -> list[BetGroup]:
     """重賞の買い目: 3連複を各 ``STAKES_TRIO_YEN`` 円、3連単を各 ``STAKES_TRIFECTA_YEN`` 円の、それぞれ1行。"""
     parts = []
     for ticket_type, yen in ((TRIO, STAKES_TRIO_YEN), (TRIFECTA, STAKES_TRIFECTA_YEN)):
@@ -239,10 +247,10 @@ def _stakes_parts(pick: StakesComboPick) -> list[_Part]:
         if not chosen:
             continue
         tickets = tuple((ticket_type, str(ticket["combo"]), yen) for ticket in chosen)
-        shape = BetShapes().text([str(ticket["label"]) for ticket in chosen])
         values = [float(ticket["value"]) for ticket in chosen]
         spread = f"{min(values):.2f}" if len(values) == 1 else f"{min(values):.2f}〜{max(values):.2f}"
-        parts.append((tickets, f"{ticket_type} {shape} 各 {yen:,}円（{_total(tickets)}。重賞の買い目。組の期待値 {spread}）"))
+        rows = _rows(ticket_type, [str(ticket["label"]) for ticket in chosen], yen)
+        parts.append(BetGroup(STAKES_BETS, tickets, rows, f"{STAKES_BETS}。組の期待値 {spread}"))
     return parts
 
 
@@ -265,9 +273,14 @@ def _no_bet_reason(forecast: dict[str, Any], marks: RaceMarks) -> str:
     return f"{top}。☆（{STAR_POPULARITY}番人気以下で期待値 {STAR_VALUE_LINE:.2f} 以上の馬）もいない"
 
 
-def _total(tickets: tuple[tuple[str, str, int], ...]) -> str:
-    """点数と金額の言い方（例 ``26点 6,000円``）。"""
-    return f"{len(tickets)}点 {sum(yen for _, _, yen in tickets):,}円"
+def _rows(ticket_type: str, labels: list[str], yen: int) -> tuple[BetRow, ...]:
+    """1つの券種の組（1点ごとの書き方）を、形ごとの行にする（``BetShapes``。1点 ``yen`` 円）。"""
+    return tuple(BetRow(ticket_type, shape.text, shape.points, yen) for shape in BetShapes().of(labels))
+
+
+def _tickets(groups: list[BetGroup]) -> tuple[tuple[str, str, int], ...]:
+    """買い方の並びの、精算に使う点をつないだもの。"""
+    return tuple(ticket for group in groups for ticket in group.tickets)
 
 
 def _code(*numbers: int) -> str:
