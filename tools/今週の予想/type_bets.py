@@ -69,6 +69,10 @@ class TypeBets:
       型を判定できない当日の重賞（直した1着の確率の材料がそろわないレース）でも、消 を決める材料（``StakesMaterials``）がそろっていれば、
       重賞の買い目だけは出す。そろっていなければ出さず、足りない材料を ``reason`` に書く。
       ``stakes_state`` は重賞の買い目の区分（買い目あり・候補なし・消で除外・重賞の材料不足。重賞でなければ空）で、その日の結果も同じ区分で数える。
+    - 重賞でどちらの予想を出すか: 今までの予想の買い目（◎ の買い目・☆ の買い目・大荒れの買い目・超荒れの買い目）が1つでも出る重賞は、
+      そちらを優先する（今までの印と買い目に、通常の重賞の買い目を足す。重賞特化予想の1点は足さない）。1つも出ない重賞は、印と買い目を
+      重賞特化予想で出す（``stakes_led`` が真。印は ``StakesMarks``、買い目は重賞の買い目だけで、通常の組が無ければ重賞特化予想の3連複1点）。
+      今までの予想の買い目が出ない理由は ``skipped``（買う組も無ければ ``reason``）に書く。重賞特化予想の順位の無い予想（前の版）は、前のまま。
     - 見送り（``TypeSkip``）: 展開のロジックに当たれば ◎ の買い目を、クラスのロジックに当たれば ◎ と ☆ の買い目を買わない。
       大荒れ・超荒れの買い目は見送らない。ほかの買い目が残るレースは、見送った買い目と理由と、大荒れ・超荒れの見込みなのにその買い目を
       買わない理由を ``skipped`` に持つ（通知の買い目のあとに添える）。
@@ -86,6 +90,7 @@ class TypeBets:
     skipped: str = ""
     stakes_tickets: tuple[tuple[str, str, int], ...] = ()
     stakes_state: str = ""
+    stakes_led: bool = False
 
     @classmethod
     def of(cls, forecast: dict[str, Any], race_type: RaceType, marks: RaceMarks, styles: Mapping[int, str] | None = None,
@@ -96,9 +101,11 @@ class TypeBets:
         if not race_type.judged or marks.top is None:
             return cls._unjudged(forecast, race_type.reason or NO_TYPE_REASON, dangers)
         stakes = StakesComboPick.of(forecast, dangers)
-        stakes_parts = _stakes_parts(stakes)
-        stakes_tickets = _tickets(stakes_parts)
         if race_type.kind == HIT:
+            if _stakes_leads(forecast, stakes):
+                return cls._led(stakes, _led_note(HIT_REASON, marks.top))
+            stakes_parts = _stakes_parts(stakes)
+            stakes_tickets = _tickets(stakes_parts)
             if not stakes_parts:
                 return cls((), (), "。".join(word for word in (HIT_REASON, stakes.reason) if word), stakes_state=stakes.state)
             return cls(stakes_tickets, tuple(stakes_parts), "", skipped=HIT_STAKES_NOTE, stakes_tickets=stakes_tickets,
@@ -113,7 +120,16 @@ class TypeBets:
         upset_part = _upset_part(upset) if upset.combos else None
         huge = HugeUpsetPick.of(forecast, marks)
         huge_parts = _huge_parts(huge)
-        bought = [part for part in (top_part, star_part, upset_part, *huge_parts, *stakes_parts) if part is not None]
+        usual = [part for part in (top_part, star_part, upset_part, *huge_parts) if part is not None]
+        if not usual and _stakes_leads(forecast, stakes):
+            why = "。".join(word for word in (skipped or _no_bet_reason(forecast, marks), upset.reason or huge.reason) if word)
+            return cls._led(stakes, _led_note(why, marks.top))
+        if usual:
+            # 今までの予想の買い目が出る重賞は、そちらを優先する。重賞特化予想の1点は足さない（通常の重賞の買い目は、あれば出す）。
+            stakes = StakesComboPick.of(forecast, dangers, special=False)
+        stakes_parts = _stakes_parts(stakes)
+        stakes_tickets = _tickets(stakes_parts)
+        bought = [*usual, *stakes_parts]
         if not bought:
             return cls((), (), "。".join(word for word in (skipped or _no_bet_reason(forecast, marks), upset.reason or huge.reason, stakes.reason) if word),
                        stakes_state=stakes.state)
@@ -129,6 +145,8 @@ class TypeBets:
         stakes = StakesComboPick.of(forecast, dangers)
         if not stakes.graded or forecast.get("timing") != _RACE_DAY:
             return cls((), (), reason)
+        if _stakes_leads(forecast, stakes):
+            return cls._led(stakes, _led_note(reason, None))
         parts = _stakes_parts(stakes)
         if not parts:
             return cls((), (), "。".join(word for word in (reason, stakes.reason) if word), stakes_state=stakes.state)
@@ -136,9 +154,24 @@ class TypeBets:
         return cls(tickets, tuple(parts), "", skipped=f"型を判定できない（{reason}）ので、◎ と ☆ の買い目は出さない（重賞の買い目だけ）",
                    stakes_tickets=tickets, stakes_state=stakes.state)
 
+    @classmethod
+    def _led(cls, stakes: StakesComboPick, note: str) -> TypeBets:
+        """今までの予想の買い目が出ない重賞の買い目: 重賞の買い目（通常の組。無ければ重賞特化予想の3連複1点）だけ。
+        ``note`` は、今までの予想の買い目が出ない理由と、印と買い目を重賞特化予想で出す知らせ。買う組が無ければ、その理由も足す。"""
+        parts = _stakes_parts(stakes)
+        if not parts:
+            return cls((), (), "。".join(word for word in (note, stakes.reason) if word), stakes_state=stakes.state, stakes_led=True)
+        tickets = _tickets(parts)
+        return cls(tickets, tuple(parts), "", skipped=note, stakes_tickets=tickets, stakes_state=stakes.state, stakes_led=True)
+
     @property
     def yen(self) -> int:
         return sum(yen for _, _, yen in self.tickets)
+
+    @property
+    def usual_bought(self) -> bool:
+        """今までの予想の買い目（◎ の買い目・☆ の買い目・大荒れの買い目・超荒れの買い目）を買うか。"""
+        return len(self.tickets) > len(self.stakes_tickets)
 
     @property
     def type_bought(self) -> bool:
@@ -249,6 +282,20 @@ def _stakes_parts(pick: StakesComboPick) -> list[BetGroup]:
         why = f"重賞特化予想で1点。組の期待値 {spread}（通常の条件未満）" if pick.special else f"組の期待値 {spread}"
         parts.append(BetGroup(STAKES_BETS, tickets, rows, f"{STAKES_BETS}。{why}"))
     return parts
+
+
+def _stakes_leads(forecast: dict[str, Any], stakes: StakesComboPick) -> bool:
+    """今までの予想の買い目が出ないときに、印と買い目を重賞特化予想で出せるか: 当日の平地の重賞で、重賞特化予想の順位があり、
+    消 を決める材料がそろっている予想。順位の無い予想（前の版）は、今までの印と重賞の買い目のまま。"""
+    return (stakes.graded and not stakes.lacks_materials and forecast.get("timing") == _RACE_DAY
+            and bool(forecast.get("stakes_forecast")))
+
+
+def _led_note(why: str, top: int | None) -> str:
+    """印と買い目を重賞特化予想で出す知らせ。``why`` は今までの予想の買い目が出ない理由、``top`` は今までの予想の ◎（印を付けられなければ None）。
+    通知の印は重賞特化予想の印に替わるので、理由の中の ◎ がどの馬かを先に言う。"""
+    usual = f"今までの予想（◎ は {top}）" if top is not None else "今までの予想"
+    return f"{usual}の買い目は出ない（{why}）ので、印と買い目は重賞特化予想で出す"
 
 
 def _skipped_words(top_ready: bool, star_ready: bool, skip: TypeSkip, *, star_is_top: bool = False) -> str:

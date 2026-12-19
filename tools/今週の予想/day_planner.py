@@ -30,6 +30,7 @@ from 今週の予想.ticket_rules import (
     STAKES_VALUE_LINE,
     WIN_VALUE_LABEL,
 )
+from 今週の予想.typed_forecast import TypedForecast
 from 今週の予想.wallet import COMBO_WALLET, LONGSHOT_WALLET, WIN_WALLET, Wallet
 
 #: 勝負レースの1日の上限（重賞は別枠。利用者の決定）。
@@ -273,12 +274,14 @@ class DayPlanner:
 
     def _stakes_ticketed(self, plan: RacePlan, forecast: dict[str, Any], day: date, stopped: bool) -> RacePlan:
         """平地の重賞の当日の予想なら、重賞の買い目（``StakesComboPick``。組の期待値が線以上の3連複と3連単を、消 の馬を含む組を除いて、
-        期待値の高い順に点数まで。無ければ重賞特化予想で3連複を最大1点）を足す。1点の額は通常と重賞特化予想で共通。"""
+        期待値の高い順に点数まで。無ければ重賞特化予想で3連複を最大1点。ただし、通知で今までの予想の買い目が出る重賞は、
+        重賞特化予想の1点を買わない）を足す。1点の額は通常と重賞特化予想で共通。"""
         if not plan.graded:
             return plan
         if forecast.get("timing") != PredictionTiming.RACE_DAY.label:
             return replace(plan, ticket_reason=_joined(plan.ticket_reason, "重賞の買い目は当日の予想で買う（当日のオッズで組を選ぶ）"))
-        chosen = StakesComboPick.of(forecast, DangerFirst.of(forecast).dangers)
+        # 今までの予想の買い目が出る重賞は、通知と同じく、重賞特化予想の1点を買わない。
+        chosen = StakesComboPick.of(forecast, DangerFirst.of(forecast).dangers, special=not TypedForecast.of(forecast).bets.usual_bought)
         if not chosen.tickets:
             return replace(plan, ticket_reason=_joined(plan.ticket_reason, chosen.reason))
         if stopped:

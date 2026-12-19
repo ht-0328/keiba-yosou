@@ -18,11 +18,12 @@ from 今週の予想.day_planner import DayPlanner
 from 今週の予想.forecast_store import ForecastStore
 from 今週の予想.forecast_tickets import ForecastTickets
 from 今週の予想.race_forecaster import RaceForecaster
-from 今週の予想.stakes_combo_pick import LACK_STATE, StakesComboPick
+from 今週の予想.stakes_combo_pick import LACK_STATE, NO_CANDIDATES, StakesComboPick
 from 今週の予想.stakes_forecast import StakesForecast
+from 今週の予想.tests.test_race_type import EIGHT, EIGHT_ODDS, FLAGGED, VIEW
 from 今週の予想.tests.test_weekly_tickets import _marked_race
-from 今週の予想.tests.typed_sample import stakes_tickets, typed_forecast
-from 今週の予想.typed_decision import TypedDecision
+from 今週の予想.tests.typed_sample import big_upset, stakes_tickets, typed_forecast
+from 今週の予想.typed_decision import STAKES_SOURCE, TypedDecision
 from 今週の予想.typed_forecast import TypedForecast
 from 今週の予想.wallet import Wallet
 
@@ -37,6 +38,26 @@ def _graded() -> dict:
                      summary="", good=[], bad=[], rank=n)
     forecast["stakes_forecast"] = [{"horse_no": n, "score": p, "starts": 1, "adjustment": 0.0}
                                    for n, p in [(1, 0.65), (2, 0.63), (4, 0.61), (3, 0.60), (5, 0.53)]]
+    return forecast
+
+
+#: 8頭の重賞で、重賞特化予想の1点になりうる組（6-7-8。組の期待値 0.90 で、通常の条件には届かない）。
+LOW_TRIO = stakes_tickets({(6, 7, 8): 0.90}, {})
+
+
+def _eight(tickets: tuple[dict, ...] = LOW_TRIO, extras: dict[int, dict] | None = None) -> dict:
+    """8頭の G1（``test_race_type`` と同じ馬。期待値1位は 7、見立ての順は 5・4・1・7・3・8・6・2）。重賞特化予想の順位は馬番の順。
+    単勝と複勝のオッズがそろうのは 6・7・8 だけ（人気上位に独自ロジックの 消 を作らないため）。G1 なので ◎ と ☆ の買い目はいつも見送り。"""
+    forecast = typed_forecast(EIGHT, EIGHT_ODDS, own=VIEW, klass="G1", tickets=tickets, extras=extras)
+    forecast.update(odds_known=True, made_at="2026-12-05T14:50:00", timing_reason="当日の予想", model="テスト")
+    for horse in forecast["horses"]:
+        number = horse["horse_no"]
+        horse.update(horse_id=f"2020{number:06d}", summary="", good=[], bad=[], rank=number,
+                     **{"danger_score": 0.0, "danger_line": 0.1, **(extras or {}).get(number, {})})
+        if number >= 6:
+            horse["place_odds_low"] = 3.0
+    forecast["stakes_forecast"] = [{"horse_no": number, "score": 0.60 - 0.05 * number, "starts": 0, "adjustment": 0.0}
+                                   for number in EIGHT if "danger_score" not in (extras or {}).get(number, {})]
     return forecast
 
 
@@ -109,12 +130,13 @@ def test_通常の重賞の候補がなければ専用順位で1点を選び_保
     store.save(forecast)
     saved = store.load(forecast["rid"])
     doc = store.reasons_path(saved["rid"]).read_text(encoding="utf-8")
-    assert "重賞特化予想の上位は 1・2・4" in doc and "| 3 | 4 | 馬4 |" in doc
+    assert "- 印: ◎1 ○2 ▲4 △3 △5" in doc and "印と買い目は重賞特化予想で出す" in doc and "| 3 | 4 | 馬4 |" in doc
     typed = TypedForecast.of(saved)
     assert typed.aim == "勝負" and typed.bets.graded_stakes() == [("3連複", "010204", 200)]
     assert "重賞特化予想で1点" in typed.bets.line() and "0.82" in typed.bets.line()
     decision = TypedDecision.of(saved, typed)
-    assert TypedDecision.from_dict(decision.to_dict()).tickets == (("3連複", "010204", 200, "重賞"),)
+    again = TypedDecision.from_dict(decision.to_dict())
+    assert again.tickets == (("3連複", "010204", 200, "重賞"),) and again.mark_source == STAKES_SOURCE and again.top == 1
     wallet = Wallet(ReviewStore(tmp_path / "review.duckdb"), tmp_path / "財布.json")
     with duckdb.connect(":memory:") as con:
         plan, = DayPlanner(wallet).plan(con, date(2026, 12, 5), [saved])
@@ -139,6 +161,72 @@ def test_専用の1点も消と評価不能を避け_材料が欠けると勝負
     typed = TypedForecast.of(forecast)
     assert typed.aim == "勝負" and typed.bets.stakes_state == LACK_STATE and not typed.stakes()
     assert "危険な人気馬の予想が無い" in typed.bets.line()
+
+
+def test_今までの予想の買い目が出ない重賞は_印と買い目を重賞特化予想で出す():
+    typed = TypedForecast.of(_graded())
+    # 今までの予想の ◎ は期待値1位の 1（期待値 0.80 で線に届かず、☆ もいない）。印は重賞特化予想の順位 1・2・4・3・5 の上から
+    assert typed.stakes_led and typed.marks == {1: "◎", 2: "○", 4: "▲", 3: "△", 5: "△"}
+    assert typed.top_reason == "重賞特化予想の1位（3着以内の予想 65%。同じ重賞に同じ前走から来た馬は過去 1頭で、補正 +0.00 ポイント）"
+    assert typed.stakes() == [("3連複", "010204", 200)] and typed.stakes_note == ""
+    assert typed.bet_note() == ("※ 今までの予想（◎ は 1）の買い目は出ない（◎ 1 の期待値 0.80。1.20 以上で ◎ の買い目を買う。"
+                                "☆（6番人気以下で期待値 1.10 以上の馬）もいない）ので、印と買い目は重賞特化予想で出す")
+    # 通常の重賞の買い目（組の期待値 1.00 以上）が残る重賞も、印は重賞特化予想で、買い目は通常の組
+    normal = _graded()
+    normal["tickets"].extend(stakes_tickets({}, {(2, 3, 4): 1.00}))
+    found = TypedForecast.of(normal)
+    assert found.stakes_led and found.top == 1 and found.stakes() == [("3連単", "020304", 100)]
+    # 重賞特化予想の順位の無い予想（前の版）は、今までの印のまま
+    old = _graded()
+    del old["stakes_forecast"]
+    assert not TypedForecast.of(old).stakes_led and TypedDecision.of(old, TypedForecast.of(old)).mark_source == ""
+
+
+def test_重賞特化予想の印は_大穴に星を付け_消の馬を順位に入れない():
+    # 今までの予想は ◎7（期待値 1.40）・☆8 だが、G1 なのでどちらの買い目も見送り。3連複は大荒れ・超荒れの見込みでない
+    typed = TypedForecast.of(_eight())
+    assert typed.stakes_led and typed.race_type.kind == "期待値狙い" and typed.aim == "勝負"
+    # ◎○▲ は順位の 1・2・3。☆ は、そのほかで 6番人気以下・期待値 1.10 以上のうち期待値がいちばん高い 7。△△ と 注 は順位の続き
+    assert typed.marks == {1: "◎", 2: "○", 3: "▲", 4: "△", 5: "△", 7: "☆", 6: "注", 8: "注"}
+    assert typed.reasons[7] == "7番人気で期待値 1.40（重賞特化予想の ◎○▲ のほかで、6番人気以下・期待値 1.10 以上の馬の中でいちばん高い）"
+    assert typed.reasons[6] == "重賞特化予想の 6位（ひもの候補）" and typed.top_reason.endswith("同じ重賞に同じ前走から来た馬の実績は無い）")
+    assert typed.stakes() == [("3連複", "060708", 200)]
+    assert typed.bet_note() == ("※ 今までの予想（◎ は 7）の買い目は出ない（◎ と ☆ の買い目は見送り（オープン以上のレース（G1）で、"
+                                "◎ が勝ち切りにくい））ので、印と買い目は重賞特化予想で出す")
+    # 1番人気の 1 が 消 なら、順位にも印にも入らず、消 の印が付く
+    doubted = TypedForecast.of(_eight(extras={1: FLAGGED}))
+    assert doubted.stakes_led and doubted.marks == {2: "◎", 3: "○", 4: "▲", 5: "△", 6: "△", 7: "☆", 8: "注", 1: "消"}
+
+
+def test_今までの予想の買い目が出る重賞は_今までの印と買い目を優先し_重賞特化予想の1点は足さない(tmp_path: Path):
+    # 3連複が大荒れの見込みで、◎ の見立てが低い: G1 でも大荒れの買い目は出る
+    forecast = big_upset(_eight())
+    usual = TypedForecast.of({key: value for key, value in forecast.items() if key != "stakes_forecast"})
+    typed = TypedForecast.of(forecast)
+    assert not typed.stakes_led and typed.marks == usual.marks and typed.top == 7
+    assert typed.bets.upset_stakes() and typed.stakes() == typed.bets.upset_stakes() and typed.bets.graded_stakes() == []
+    assert typed.stakes_note == ("今までの予想の買い目が出る重賞なので、印と買い目は今までの予想を優先する。"
+                                 "重賞特化予想の上位は 1・2・3（同じ前走の実績がなく3着以内の予想順）")
+    assert typed.bet_note().endswith(f"。{NO_CANDIDATES}") and TypedDecision.of(forecast, typed).mark_source == ""
+    # 通常の重賞の買い目（組の期待値 1.00 以上）は、今までの買い目のあとに足す
+    normal = big_upset(_eight(tickets=(*LOW_TRIO, *stakes_tickets({(1, 2, 3): 1.30}, {}))))
+    found = TypedForecast.of(normal)
+    assert not found.stakes_led and found.bets.graded_stakes() == [("3連複", "010203", 200)]
+    assert found.stakes() == [*found.bets.upset_stakes(), ("3連複", "010203", 200)]
+    # 買う計画も、通知と同じく、重賞特化予想の1点を買わない
+    wallet = Wallet(ReviewStore(tmp_path / "review.duckdb"), tmp_path / "財布.json")
+    with duckdb.connect(":memory:") as con:
+        plan, = DayPlanner(wallet).plan(con, date(2026, 12, 5), [forecast])
+    assert plan.kind == names.MATCH and not plan.tickets and NO_CANDIDATES in plan.ticket_reason
+
+
+def test_型を判定できない当日の重賞も_印と買い目を重賞特化予想で出す():
+    forecast = _graded()
+    forecast["public_rule"]["corrected"] = {}
+    typed = TypedForecast.of(forecast)
+    assert not typed.race_type.judged and typed.stakes_led and typed.marks == {1: "◎", 2: "○", 4: "▲", 3: "△", 5: "△"}
+    assert typed.type_line().startswith("型: 判定できない → 勝負（重賞。") and typed.stakes() == [("3連複", "010204", 200)]
+    assert typed.bet_note() == "※ 今までの予想の買い目は出ない（単勝・複勝・馬連のオッズがそろわない）ので、印と買い目は重賞特化予想で出す"
 
 
 @pytest.mark.parametrize("change", [{"odds": None}, {"odds": 1001}, {"probability": 0.0049}, {"dropped": "除外"}])

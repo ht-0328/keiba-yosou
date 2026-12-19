@@ -11,6 +11,8 @@ from 今週の予想.typed_forecast import TypedForecast
 
 #: 買い目の区分: 印から組んだ ◎ と ☆ の買い目・大荒れの買い目・超荒れの買い目・重賞の買い目。
 MARK_GROUP, UPSET_GROUP, HUGE_GROUP, STAKES_GROUP = "印", "大荒れ", "超荒れ", "重賞"
+#: 印の出どころ: 今までの予想の買い目が出ない重賞で、重賞特化予想の順位から付けた印。今までの印は空。
+STAKES_SOURCE = "重賞特化予想"
 #: 買う点1つ（券種の名前, 組番, 金額, 区分）。
 DecidedTicket = tuple[str, str, int, str]
 
@@ -23,7 +25,8 @@ class TypedDecision:
     ``kind`` は型（判定できなければ None）、``aim`` は実際にやること（型か見送り）、``marks`` は 馬番 → 印（全頭。印の無い馬は ``－``）、
     ``tickets`` は買う点（券種の名前, 組番, 金額, 区分）、``reason`` は買い目が無い理由、``skipped`` は見送った買い目と理由、
     ``stakes_state`` は重賞の買い目の区分（重賞でなければ空）、``type_reason`` は型を判定できなかった理由、
-    ``parts`` は通知に書いた買い方ごとの文、``mark_reasons`` は 馬番 → 印の理由。
+    ``parts`` は通知に書いた買い方ごとの文、``mark_reasons`` は 馬番 → 印の理由、
+    ``mark_source`` は印の出どころ（重賞特化予想の印なら ``STAKES_SOURCE``。今までの印なら空）。
 
     例: 期待値狙いで 単勝 5 に 1,000円と 3連複（重賞）1-2-3 に 200円なら、``tickets`` は
     ``(("単勝", "05", 1000, "印"), ("3連複", "010203", 200, "重賞"))``。
@@ -39,6 +42,7 @@ class TypedDecision:
     type_reason: str = ""
     parts: tuple[str, ...] = ()
     mark_reasons: dict[int, str] = field(default_factory=dict)
+    mark_source: str = ""
 
     @classmethod
     def of(cls, forecast: dict[str, Any], typed: TypedForecast) -> TypedDecision:
@@ -46,7 +50,8 @@ class TypedDecision:
         bets = typed.bets
         unmarked = {number: NO_MARK for number in _numbers(forecast) if number not in typed.marks} if typed.marks else {}
         return cls(typed.race_type.kind, typed.aim, {**typed.marks, **unmarked}, tuple(_grouped(bets)), bets.reason, bets.skipped, bets.stakes_state,
-                   "" if typed.race_type.judged else typed.race_type.reason, tuple(bets.parts), dict(typed.reasons))
+                   "" if typed.race_type.judged else typed.race_type.reason, tuple(bets.parts), dict(typed.reasons),
+                   STAKES_SOURCE if typed.stakes_led else "")
 
     @property
     def top(self) -> int | None:
@@ -68,7 +73,7 @@ class TypedDecision:
                 "印の理由": {str(number): reason for number, reason in self.mark_reasons.items()},
                 "買い目": [{"券種": ticket_type, "組番": combo, "金額": yen, "区分": kind} for ticket_type, combo, yen, kind in self.tickets],
                 "買い目の書き方": list(self.parts), "買い目なしの理由": self.reason, "見送った買い目": self.skipped,
-                "重賞の買い目の区分": self.stakes_state}
+                "重賞の買い目の区分": self.stakes_state, "印の出どころ": self.mark_source}
 
     @classmethod
     def from_dict(cls, body: dict[str, Any]) -> TypedDecision:
@@ -77,7 +82,8 @@ class TypedDecision:
                    tickets, str(body.get("買い目なしの理由") or ""), str(body.get("見送った買い目") or ""),
                    str(body.get("重賞の買い目の区分") or ""), str(body.get("型を判定できない理由") or ""),
                    tuple(str(part) for part in body.get("買い目の書き方") or ()),
-                   {int(number): str(reason) for number, reason in (body.get("印の理由") or {}).items()})
+                   {int(number): str(reason) for number, reason in (body.get("印の理由") or {}).items()},
+                   str(body.get("印の出どころ") or ""))
 
 
 def _numbers(forecast: dict[str, Any]) -> list[int]:

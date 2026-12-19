@@ -11,6 +11,7 @@ from yosou.review import names
 from 今週の予想.danger_first import DangerFirst
 from 今週の予想.race_type import SKIP, RaceType
 from 今週の予想.stakes_forecast import stakes_note
+from 今週の予想.stakes_marks import StakesMarks
 from 今週の予想.ticket_rules import is_graded
 from 今週の予想.type_bets import TypeBets
 from 今週の予想.type_marks import TypeMarks
@@ -18,6 +19,8 @@ from 今週の予想.unrated_guard import UnratedGuard
 
 #: ◎ の印。
 _TOP_MARK = "◎"
+#: 今までの予想の買い目が出る重賞で、重賞特化予想の上位の前に添える知らせ。
+_USUAL_FIRST = "今までの予想の買い目が出る重賞なので、印と買い目は今までの予想を優先する"
 
 
 @dataclass(frozen=True)
@@ -30,6 +33,10 @@ class TypedForecast:
     （出す直前に ``UnratedGuard`` で確かめ、入っていれば ``ValueError``）。
     ``marks`` は 馬番 → 印（◎○▲△△☆注消。印を付けられないレースは空で、前からの印をそのまま使う）。``top_reason`` は ◎ にした理由、
     ``reasons`` は 馬番 → その印を付けた理由（◎・☆・注・消 の馬だけ）。
+
+    平地の重賞（``graded``）は、今までの予想の買い目（◎ の買い目・☆ の買い目・大荒れの買い目・超荒れの買い目）が出るかどうかで、出す予想を分ける。
+    出る重賞は今までの予想を優先し、今までの印と買い目に、通常の重賞の買い目を足す（``stakes_note`` に、重賞特化予想の上位を添える）。
+    出ない重賞は、印と買い目を重賞特化予想で出す（``stakes_led`` が真。印は ``StakesMarks``、買い目は重賞の買い目）。
     """
 
     race_type: RaceType
@@ -39,6 +46,7 @@ class TypedForecast:
     reasons: dict[int, str] = field(default_factory=dict)
     stakes_note: str = ""
     graded: bool = False
+    stakes_led: bool = False
 
     @classmethod
     def of(cls, forecast: dict[str, Any], styles: Mapping[int, str] | None = None, redistribute: bool = True) -> TypedForecast:
@@ -48,9 +56,13 @@ class TypedForecast:
         race_type = RaceType.of(forecast, danger, redistribute)
         marks = TypeMarks().of(forecast, race_type, danger, styles)
         bets = TypeBets.of(forecast, race_type, marks, styles, danger)
+        if bets.stakes_led:
+            # 順位の馬が全部 消 か評価できない馬なら印を付けられないので、今までの印のままにする。
+            led = StakesMarks().of(forecast, danger)
+            marks = led if led.top is not None else marks
         UnratedGuard().check(forecast, marks.as_dict(), bets.tickets)
-        return cls(race_type, marks.as_dict(), marks.top_reason, bets, marks.reasons,
-                   stakes_note(forecast) if bets.stakes_state else "", is_graded(forecast.get("header")))
+        return cls(race_type, marks.as_dict(), marks.top_reason, bets, marks.reasons, _stakes_words(forecast, bets),
+                   is_graded(forecast.get("header")), bets.stakes_led)
 
     @property
     def decided(self) -> bool:
@@ -91,6 +103,15 @@ class TypedForecast:
     def stakes(self) -> list[tuple[str, str, int]]:
         """通知に出した買い目の、精算に使う並び。"""
         return self.bets.stakes()
+
+
+def _stakes_words(forecast: dict[str, Any], bets: TypeBets) -> str:
+    """当日の平地の重賞で、今までの印のまま出すレースに添える1行（重賞特化予想の上位）。今までの予想の買い目が出る重賞は、そちらを優先したことも言う。
+    印を重賞特化予想で出すレースは、印がその順位なので添えない（知らせは ``TypeBets`` が買い目の側に書く）。"""
+    if not bets.stakes_state or bets.stakes_led:
+        return ""
+    note = stakes_note(forecast)
+    return f"{_USUAL_FIRST}。{note}" if note and bets.usual_bought else note
 
 
 def _horses(tickets: tuple[tuple[str, str, int], ...]) -> set[int]:

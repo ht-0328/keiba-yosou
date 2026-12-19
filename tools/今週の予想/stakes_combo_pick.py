@@ -29,7 +29,8 @@ class StakesComboPick:
     オッズと組の確率の条件に合う組を作ったもの）から、外した組と、消 の馬（``dangers``）を含む組と、
     組の期待値が ``STAKES_VALUE_LINE`` に届かない組（前の版の予想には線が無い）と、評価できない馬（``unrated_numbers``）を含む組を除き、
     買い方ごとに組の期待値の高い順に点数（3連複 5点・3連単 10点）まで選ぶ。型（的中狙い・高配当狙い・期待値狙い）には依らない。
-    両券種で残らなければ当日の重賞特化予想で3連複を1点だけ選ぶ。保存済みの旧版には適用しない。
+    両券種で残らなければ当日の重賞特化予想で3連複を1点だけ選ぶ（今までの予想の買い目が出る重賞では選ばない。``of`` の ``special``）。
+    保存済みの旧版には適用しない。
     ``state`` は重賞の買い目の区分（買い目あり・候補なし・消で除外・重賞の材料不足。重賞でなければ空）。
     ``graded`` は平地の重賞か、``tickets`` は選んだ買い目（予想の買い目1点の辞書。3連複・3連単の順で、それぞれ期待値の高い順）、
     ``passed`` は、消 の馬を含むので飛ばした組（選んだ組より期待値の高いものだけ）、
@@ -48,7 +49,9 @@ class StakesComboPick:
     lacks_materials: bool = False
 
     @classmethod
-    def of(cls, forecast: dict[str, Any], dangers: Collection[int] = ()) -> StakesComboPick:
+    def of(cls, forecast: dict[str, Any], dangers: Collection[int] = (), special: bool = True) -> StakesComboPick:
+        """``special`` を偽にすると、通常の買い目が残らなくても重賞特化予想の1点を選ばない
+        （今までの予想の買い目が出る重賞。重賞特化予想の印と買い目は、今までの予想の買い目が出ない重賞だけで出す）。"""
         if not is_graded(forecast.get("header")):
             return cls(False)
         # 旧版の型を判定済みの予想は、保存した買い目をそのまま再現する。
@@ -69,7 +72,7 @@ class StakesComboPick:
         passed = tuple(ticket for _, skipped in filled for ticket in skipped)
         if chosen:
             return cls(True, chosen, "", passed)
-        if forecast.get("timing") == "当日" and "stakes_forecast" in forecast:
+        if special and forecast.get("timing") == "当日" and "stakes_forecast" in forecast:
             trio = _special_trio(forecast, usable, doubted)
             if trio:
                 return cls(True, (trio,), "", passed)
