@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 
 import pandas as pd
 
+from 今週の予想.bet_group import BetGroup
+
 from 発走前の通知.bet_footer import BetFooter
 
 #: 画像の買い目の欄の札。
@@ -31,10 +33,9 @@ class JraRaceCard:
     table: pd.DataFrame
     #: 馬番 → 枠番（馬番の色づけに使う。無い馬は色を付けない）。
     frames: Mapping[int, int]
-    #: 型ごとの買い目の中身（``TypeBets.shown``。例 ``単勝 5 1,000円 ／ 複勝 5 1,000円 ／ …（26点 6,000円。◎ の期待値 1.31）``）。買わないレースは空。
-    bet: str = ""
-    #: 型ごとの買い目を、買い方ごとに分けたもの（``TypeBets.parts``。◎ の買い目・☆ の買い目・大荒れの買い目・超荒れの買い目（馬連・3連複）の順。買うものだけ）。
-    bet_parts: tuple[str, ...] = ()
+    #: 型ごとの買い目を、買い方ごとに分けたもの（``TypeBets.groups``。◎ の買い目・☆ の買い目・大荒れの買い目・超荒れの買い目（馬連・3連複）・
+    #: 重賞の買い目の順。買うものだけ）。買わないレースは空。
+    bet_groups: tuple[BetGroup, ...] = ()
     #: 買い目の合計の金額（``TypeBets.yen``。買わなければ 0）。
     bet_yen: int = 0
     #: 買わない理由（``TypeBets.reason``。買うレースは空）。
@@ -64,21 +65,31 @@ class JraRaceCard:
         return f"{self.heading}{name}{post}"
 
     @property
-    def bet_line(self) -> str:
-        """通知の文の、買い目の行（買わなければ「買い目: なし（理由）」）。買い方が2つ以上あるレースは、見出しの行の下に、買い方ごとに1行ずつ。"""
-        if not self.bet_yen:
-            return f"{FOOTER_LABEL}: なし（{self.bet_reason}）" if self.bet_reason else f"{FOOTER_LABEL}: なし"
-        head = f"{FOOTER_LABEL}（合計 {self.bet_yen:,}円）:"
-        if len(self.bet_parts) < 2:
-            return f"{head} {self.bet}"
-        return "\n".join([head, *(f"・{part}" for part in self.bet_parts)])
+    def bet_lines(self) -> list[str]:
+        """通知の文の、買い目の行。合計の行の下に、買い方ごとの見出し（太字の名前・点数・金額・理由）と、券種と形ごとの1行
+        （2点以上の形は点数を添える）。買わなければ「買い目: なし（理由）」の1行。
+
+        例::
+
+            買い目（合計 4,000円）
+            **◎ の買い目**（6点 4,000円。◎ の期待値 1.31）
+            ・単勝 5 1,000円
+            ・複勝 5 1,000円
+            ・馬単 1着流し 5 → 2・3・8・11 各 500円（4点）
+        """
+        if not self.bet_groups:
+            return [f"{FOOTER_LABEL}: なし（{self.bet_reason}）" if self.bet_reason else f"{FOOTER_LABEL}: なし"]
+        lines = [f"{FOOTER_LABEL}（合計 {self.bet_yen:,}円）"]
+        for group in self.bet_groups:
+            lines.append(f"**{group.name}**（{group.total}。{group.note}）")
+            lines += [f"・{row.ticket_type} {row.shape} {row.amount}" + (f"（{row.points}点）" if row.points > 1 else "")
+                      for row in group.rows]
+        return lines
 
     @property
     def footer(self) -> BetFooter:
-        """画像の買い目の欄（型ごとの買い目を買い方ごとに1行ずつと合計。買わないレースは「なし」と理由）。
+        """画像の買い目の欄（型ごとの買い目を、買い方ごとの見出しと、券種と形ごとの1行で。買わないレースは「なし」と理由）。
         印の無い馬が買い目に入っているときの注と、危険な人気馬の注意は、小さく添える。"""
-        bought = list(self.bet_parts or (self.bet,)) if self.bet_yen else []
-        reason = [self.bet_reason] if not bought and self.bet_reason else []
+        reason = [self.bet_reason] if not self.bet_groups and self.bet_reason else []
         notes = [*reason, *([self.bet_note] if self.bet_note else [])]
-        total = f"合計 {self.bet_yen:,}円" if bought else ""
-        return BetFooter(FOOTER_LABEL, tuple(bought), total, tuple(notes))
+        return BetFooter(FOOTER_LABEL, notes=tuple(notes), groups=self.bet_groups)

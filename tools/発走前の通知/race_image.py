@@ -15,6 +15,8 @@ from 今週の予想.ticket_rules import PLACE_VALUE_LINE, WIN_VALUE_LINE
 
 from 発走前の通知 import image_style as style
 from 発走前の通知.bet_footer import BetFooter
+from 発走前の通知.footer_layout import AMOUNT_W, FONT_SIZE, TICKET_W, FooterLayout
+from 発走前の通知.footer_line import FooterLine
 
 #: 列（キー・見出し・幅・寄せ l/c/r）。幅の合計と余白で画像の幅になる。
 COLUMNS: tuple[tuple[str, str, int, str], ...] = (
@@ -29,12 +31,8 @@ FRAME_BADGE = 32
 #: 表と買い目の間、買い目の札の幅（px）。
 FOOTER_GAP = 22
 BET_PILL_W = 110
-#: 買い目の1行（文・色・太字）。
-FooterLine = tuple[str, style.Color, bool]
 #: 値が無い（オッズがまだ無い など）ときに描く字。
 MISSING = "-"
-#: 買い目の行を折り返す区切り（組の間の「・」と、金額の前の「  」）。
-_SEPARATORS = ("・", "  ")
 
 
 class RaceCard(Protocol):
@@ -70,12 +68,13 @@ class RaceCard(Protocol):
 
 class RaceImage:
     """上から 見出しの帯（場・R・レース名・発走時刻・時点の札。地方は期待度の札も）→ 列の見出し → 1頭1行（印の札・枠番（枠の色の札）・馬番・馬名・騎手・推定脚質・単勝・
-    3着以内の確率の棒・複勝と単勝の期待値）→ 買い目の欄（札・券種ごとに1行。長ければ折り返す・合計・理由）。
+    3着以内の確率の棒・複勝と単勝の期待値）→ 買い目の欄（札と、``FooterLayout`` が並べた行。中央は買い方ごとの見出しと、券種と形ごとの1行を
+    列（券種・形・点数・金額）にそろえた表の形。地方・ばんえいは券種ごとに1行。最後に合計と理由）。
     ◎ の行は背景と左の帯で目立たせ、線を超えた期待値は緑にする。値が無ければ「-」を描く。"""
 
     def draw(self, card: RaceCard) -> Image.Image:
         measure = ImageDraw.Draw(Image.new("RGB", (1, 1)))
-        footer = self._footer_lines(measure, card.footer)
+        footer = FooterLayout(measure, style.WIDTH - style.PAD * 2 - BET_PILL_W - GAP).lines(card.footer)
         height = (style.PAD + style.HEADER_H + style.COLUMN_H + style.ROW_H * len(card.table) + FOOTER_GAP
                   + style.FOOTER_LINE_H * len(footer) + style.PAD)
         image = Image.new("RGB", (style.WIDTH, height), style.BG)
@@ -198,79 +197,28 @@ class RaceImage:
 
     # --- 買い目の欄 ---------------------------------------------------------------------------
 
-    def _footer_lines(self, draw: ImageDraw.ImageDraw, footer: BetFooter) -> list[FooterLine]:
-        """買い目の欄の行（文・色・太字）。券種の行は幅に収まるよう括弧の外の区切りで折り返し（区切りが無くて収まらない行は字で折り返す）、合計、理由（幅で折り返す）。
-        無ければ「なし」と理由。"""
-        max_width = style.WIDTH - style.PAD * 2 - BET_PILL_W - GAP
-        notes = [(part, style.DIM, False) for note in footer.notes
-                 for part in self._wrap_chars(draw, f"・{note}", style.font(22), max_width)]
-        if footer.none:
-            return [("なし", style.DIM, True), *notes]
-        lines: list[FooterLine] = []
-        for line in footer.lines:
-            font = style.font(22, bold=True)
-            lines += [(piece, style.TEXT, True) for part in self._wrap(draw, line, font, max_width)
-                      for piece in (self._wrap_chars(draw, part, font, max_width) if draw.textlength(part, font=font) > max_width else [part])]
-        if footer.total:
-            lines.append((footer.total, style.GOLD, True))
-        return lines + notes
-
     def _footer(self, draw: ImageDraw.ImageDraw, label: str, lines: list[FooterLine], y: int) -> None:
+        """札の右に、行を上から描く。表の形の行（``FooterLine``）は 券種・文・点数・金額 を列にそろえる。"""
         self._pill(draw, label, style.PAD, y, style.GOLD, style.BG, align="l")
-        x = style.PAD + BET_PILL_W + GAP
-        for index, (text, fill, bold) in enumerate(lines):
-            draw.text((x, y + 16 + style.FOOTER_LINE_H * index), text, font=style.font(22, bold=bold), fill=fill, anchor="lm")
-
-    @staticmethod
-    def _wrap(draw: ImageDraw.ImageDraw, line: str, font, max_width: int) -> list[str]:
-        """括弧の外の「・」と「  」（金額の前）の区切りで折り返す。2行目からは券種の名前のぶん字下げする。"""
-        head, _, body = line.partition(" ")
-        rows: list[str] = []
-        current = head
-        for separator, part in RaceImage._parts(body):
-            candidate = f"{current} {part}" if current == head else f"{current}{separator}{part}"
-            if draw.textlength(candidate, font=font) <= max_width or current == head:
-                current = candidate
-                continue
-            rows.append(current)
-            current = f"{'　' * len(head)} {part}"
-        rows.append(current)
-        return rows
-
-    @staticmethod
-    def _parts(body: str) -> list[tuple[str, str]]:
-        """（前の区切り, 部分）の並び。括弧（（）の中の「・」では分けない（中央の「期待値 1.18・オッズ 10.9」）。"""
-        parts: list[tuple[str, str]] = []
-        depth, start, separator, index = 0, 0, "", 0
-        while index < len(body):
-            char = body[index]
-            if char in "（(":
-                depth += 1
-            elif char in "）)":
-                depth = max(0, depth - 1)   # 行の頭（券種の名前）の側で開いた括弧の閉じは数えない（例 ``単勝（1点 計 2,000円）: …``）
-            elif depth == 0 and body.startswith(_SEPARATORS, index):
-                found = next(mark for mark in _SEPARATORS if body.startswith(mark, index))
-                parts.append((separator, body[start:index]))
-                separator, start = found, index + len(found)
-                index = start
-                continue
-            index += 1
-        parts.append((separator, body[start:]))
-        return parts
-
-    @staticmethod
-    def _wrap_chars(draw: ImageDraw.ImageDraw, text: str, font, max_width: int) -> list[str]:
-        """区切りの無い文（理由）を、幅に収まるよう字で折り返す。2行目からは1字下げる。"""
-        rows: list[str] = []
-        current = ""
-        for char in text:
-            if current and draw.textlength(current + char, font=font) > max_width:
-                rows.append(current)
-                current = f"　{char}"
-            else:
-                current += char
-        rows.append(current)
-        return rows
+        left, right = style.PAD + BET_PILL_W + GAP, style.WIDTH - style.PAD
+        for index, line in enumerate(lines):
+            center = y + 16 + style.FOOTER_LINE_H * index
+            if line.rule:
+                top = center - style.FOOTER_LINE_H // 2
+                draw.line([(left, top), (right, top)], fill=style.LINE, width=1)
+            font = style.font(FONT_SIZE, bold=line.bold)
+            x = left + TICKET_W if line.head or line.indented else left
+            if line.head:
+                draw.text((left, center), line.head, font=style.font(FONT_SIZE, bold=True), fill=line.color, anchor="lm")
+            draw.text((x, center), line.text, font=font, fill=line.color, anchor="lm")
+            if line.aside:
+                aside_x = x + round(draw.textlength(line.text, font=font)) + GAP * 2
+                draw.text((aside_x, center), line.aside, font=style.font(FONT_SIZE), fill=style.DIM, anchor="lm")
+            if line.points:
+                draw.text((right - AMOUNT_W, center), line.points, font=style.font(FONT_SIZE, bold=line.bold),
+                          fill=line.color if line.bold else style.DIM, anchor="rm")
+            if line.amount:
+                draw.text((right, center), line.amount, font=style.font(FONT_SIZE, bold=line.bold), fill=line.color, anchor="rm")
 
     # --- 共通の描き方 ---------------------------------------------------------------------------
 
