@@ -34,11 +34,29 @@ class ReasonDocument:
     def markdown(self, forecast: dict[str, Any]) -> str:
         typed = TypedForecast.of(forecast)
         judged = typed.race_type.judged
-        lines = [f"# {forecast['title']} の全頭の予想根拠", "", *(self._typed_head(forecast, typed) if judged else self._head(forecast)), ""]
+        head = self._typed_head(forecast, typed) if typed.decided else self._head(forecast)
+        if typed.graded and not typed.decided:
+            head.insert(0, f"- {typed.type_line()}")
+        lines = [f"# {forecast['title']} の全頭の予想根拠", "", *head, ""]
+        if typed.stakes_note:
+            lines += self._stakes_ranking(forecast)
         fixed = corrected_win(forecast) if judged else {}
         for horse in forecast["horses"]:
             lines += self._horse(self._as_notified(horse, typed, fixed) if judged else horse)
         return "\n".join(lines)
+
+    @staticmethod
+    def _stakes_ranking(forecast: dict[str, Any]) -> list[str]:
+        names = {horse["horse_no"]: horse["horse_name"] for horse in forecast["horses"]}
+        lines = ["## 重賞特化予想", "",
+                 "3着以内の予想に、同じ重賞へ同じ前走から来た馬が過去に市場の予想をどれだけ上回ったかを加味した順位です。"
+                 "補正は順位だけに使い、組の期待値には加えません。", "",
+                 "| 順位 | 馬番 | 馬名 | 同じ前走の延べ頭数 | 補正（ポイント） |", "|---:|---:|---|---:|---:|"]
+        for rank, row in enumerate(forecast["stakes_forecast"], 1):
+            number = row["horse_no"]
+            change = f"{100 * row['adjustment']:+.2f}" if row["starts"] else "補正なし"
+            lines.append(f"| {rank} | {number} | {names[number]} | {row['starts']} | {change} |")
+        return [*lines, ""]
 
     def _head(self, forecast: dict[str, Any]) -> list[str]:
         marks = " ".join(f"{horse['mark']}{horse['horse_no']}" for horse in forecast["horses"] if horse["mark"] != _NO_MARK)

@@ -18,8 +18,7 @@ from 今週の予想.danger_first import DangerFirst
 from 今週の予想.huge_upset_pick import HUGE_UPSET, LONGSHOT_WORDS, QUINELLA, HugeUpsetPick
 from 今週の予想.race_marks import RaceMarks
 from 今週の予想.race_type import HIT, RaceType
-from 今週の予想.stakes_combo_pick import LACK_STATE, StakesComboPick
-from 今週の予想.stakes_materials import StakesMaterials
+from 今週の予想.stakes_combo_pick import StakesComboPick
 from 今週の予想.type_skip import TypeSkip
 
 #: ◎ の買い目を買う線（◎ = 期待値1位の馬の、直した1着の確率 × 単勝オッズ）。
@@ -65,7 +64,7 @@ class TypeBets:
     - 超荒れ（高配当狙いで、超荒れの見込みのレース）: ``HugeUpsetPick`` が選んだ組（馬連 穴−強い人気馬 と、3連複 穴−◎○▲−消を除いた全頭）。
       穴の馬と3連複の3頭目には印の無い馬も入る。``huge_tickets`` に分けて持ち、いちばん後ろに並べる。
     - 重賞の買い目（平地の重賞。どの型でも）: ``StakesComboPick`` が選んだ組（組の期待値が線以上の3連複 5点と3連単 10点。消 の馬を含む組は
-      買わない）。印とは関係なく組の期待値で選ぶので、印の無い馬も入る。``stakes_tickets`` に分けて持ち、超荒れの買い目のさらに後ろに並べる。
+      買わない。両方無ければ重賞特化予想で3連複を最大1点）。印の無い馬も入る。``stakes_tickets`` に分けて持ち、超荒れの買い目のさらに後ろに並べる。
       見送りのロジックでは見送らない。買う組が無い重賞は、その理由を ``reason`` か ``skipped`` に添える。
       型を判定できない当日の重賞（直した1着の確率の材料がそろわないレース）でも、消 を決める材料（``StakesMaterials``）がそろっていれば、
       重賞の買い目だけは出す。そろっていなければ出さず、足りない材料を ``reason`` に書く。
@@ -130,9 +129,6 @@ class TypeBets:
         stakes = StakesComboPick.of(forecast, dangers)
         if not stakes.graded or forecast.get("timing") != _RACE_DAY:
             return cls((), (), reason)
-        lack = StakesMaterials().lack(forecast)
-        if lack:
-            return cls((), (), f"{reason}。重賞の買い目も、消 を決める材料が足りないので出さない（{lack}）", stakes_state=LACK_STATE)
         parts = _stakes_parts(stakes)
         if not parts:
             return cls((), (), "。".join(word for word in (reason, stakes.reason) if word), stakes_state=stakes.state)
@@ -250,7 +246,8 @@ def _stakes_parts(pick: StakesComboPick) -> list[BetGroup]:
         values = [float(ticket["value"]) for ticket in chosen]
         spread = f"{min(values):.2f}" if len(values) == 1 else f"{min(values):.2f}〜{max(values):.2f}"
         rows = _rows(ticket_type, [str(ticket["label"]) for ticket in chosen], yen)
-        parts.append(BetGroup(STAKES_BETS, tickets, rows, f"{STAKES_BETS}。組の期待値 {spread}"))
+        why = f"重賞特化予想で1点。組の期待値 {spread}（通常の条件未満）" if pick.special else f"組の期待値 {spread}"
+        parts.append(BetGroup(STAKES_BETS, tickets, rows, f"{STAKES_BETS}。{why}"))
     return parts
 
 

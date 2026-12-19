@@ -6,8 +6,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from yosou.review import names
+
 from 今週の予想.danger_first import DangerFirst
 from 今週の予想.race_type import SKIP, RaceType
+from 今週の予想.stakes_forecast import stakes_note
+from 今週の予想.ticket_rules import is_graded
 from 今週の予想.type_bets import TypeBets
 from 今週の予想.type_marks import TypeMarks
 from 今週の予想.unrated_guard import UnratedGuard
@@ -33,6 +37,8 @@ class TypedForecast:
     top_reason: str
     bets: TypeBets
     reasons: dict[int, str] = field(default_factory=dict)
+    stakes_note: str = ""
+    graded: bool = False
 
     @classmethod
     def of(cls, forecast: dict[str, Any], styles: Mapping[int, str] | None = None, redistribute: bool = True) -> TypedForecast:
@@ -43,7 +49,13 @@ class TypedForecast:
         marks = TypeMarks().of(forecast, race_type, danger, styles)
         bets = TypeBets.of(forecast, race_type, marks, styles, danger)
         UnratedGuard().check(forecast, marks.as_dict(), bets.tickets)
-        return cls(race_type, marks.as_dict(), marks.top_reason, bets, marks.reasons)
+        return cls(race_type, marks.as_dict(), marks.top_reason, bets, marks.reasons,
+                   stakes_note(forecast) if bets.stakes_state else "", is_graded(forecast.get("header")))
+
+    @property
+    def decided(self) -> bool:
+        """型を判定できなくても、当日の平地重賞なら勝負の区分と買い目の判断を表示する。"""
+        return self.race_type.judged or bool(self.bets.stakes_state)
 
     @property
     def top(self) -> int | None:
@@ -52,15 +64,18 @@ class TypedForecast:
 
     @property
     def aim(self) -> str:
-        """このレースで実際にやること: 買い目の出るレースは型（例 ``期待値狙い``）、出ないレースは ``見送り``。型を判定できなければ空
-        （型を判定できない重賞で、重賞の買い目だけが出るレースも空）。"""
+        """中央の平地重賞は常に勝負。ほかは買い目があれば型、無ければ見送り、型を判定できなければ空。"""
+        if self.graded:
+            return names.MATCH
         if not self.race_type.judged:
             return ""
         return self.race_type.aim if self.bets.tickets else SKIP
 
     def type_line(self) -> str:
-        """通知の型の1行。買い目の出ないレースは、型のあとに見送りと出す。"""
-        return self.race_type.text(bool(self.bets.tickets))
+        """通知の型の1行。重賞の勝負と、実際に買い目があるかを区別する。"""
+        if self.graded and not self.decided:
+            return "勝負（重賞。型と買い目は当日の予想で決める）"
+        return self.race_type.text(bool(self.bets.tickets), graded=self.graded)
 
     def bet_note(self) -> str:
         """買い目に添える1行: 見送りのロジックで買わなかった買い目と理由・大荒れ（超荒れ）の見込みなのにその買い目を買わない理由と、
@@ -68,7 +83,7 @@ class TypedForecast:
         買い目は印からだけ組むので、印の無い馬はふつう入らない（入っていたら隠さずに知らせる）。
         超荒れの買い目は、穴の馬と全頭を使う決まりなので数えない（``TypeBets.mark_tickets``）。"""
         unmarked = sorted(_horses(self.bets.mark_tickets) - set(self.marks))
-        notes = [f"※ {self.bets.skipped}"] if self.bets.skipped else []
+        notes = [f"※ {note}" for note in (self.stakes_note, self.bets.skipped) if note]
         if unmarked:
             notes.append(f"※ 買い目に、印の無い {'・'.join(str(number) for number in unmarked)} が入っている")
         return " ".join(notes)

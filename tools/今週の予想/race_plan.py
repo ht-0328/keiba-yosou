@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import asdict, dataclass, fields, replace
 from typing import Any
 
 from 今週の予想.ticket_pick import TicketPick
@@ -28,7 +28,7 @@ class RacePlan:
     ``profit_units`` は見込みの利益 E（単位。Σ（期待値 − 1））、``max_value`` は最大の期待値 M、``graded`` は平地の重賞か、
     ``picks`` は買う複勝、``budget_yen`` はそのレースの予算。
     ``tickets`` は、それとは別に買う単勝・馬単（当日の予想。馬単は ◎の期待値 1.00 以上のレースだけ。参加の種類は「勝負（単勝・馬単）」）、``ticket_reason`` はその理由か、
-    買わない理由（買い目があるのに買わないときだけ）。複勝の参加の種類（``kind``）が「買わない」でも、単勝・馬単は買うことがある。"""
+    買わない理由。平地の重賞は買い目が無くても「勝負」。実際に何か買うかは ``buys`` で判断する。"""
 
     rid: str
     title: str
@@ -42,6 +42,10 @@ class RacePlan:
     budget_yen: int = 0
     tickets: tuple[TicketPick, ...] = ()
     ticket_reason: str = ""
+
+    def without_place(self, reason: str) -> RacePlan:
+        """予算の制限で複勝を外す。重賞は勝負レースのままにする。"""
+        return replace(self, kind=self.kind if self.graded else NO_BET, picks=(), reason=f"{self.reason}。{reason}")
 
     @property
     def place_yen(self) -> int:

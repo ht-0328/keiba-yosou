@@ -1,0 +1,77 @@
+"""中央の平地重賞で、同じ重賞への前走経路を使って3着以内を狙う順位を出す。"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import duckdb
+import pandas as pd
+
+from 共通 import facts
+from 共通.stakes import NO_PREV_KEY
+from yosou.shared.feature.history.distance_change_tendency import SHRINK_STAKES
+from yosou.shared.feature.odds import TOP3_RATE, MarketPlaces
+from yosou.shared.repository import StakesTendencyRepository, TargetScope
+
+from 今週の予想.forecast_columns import HORSE_ID, HORSE_NO, PROBABILITY, UNRATED
+
+_ENTRIES = "stakes_forecast_entries"
+
+
+class StakesForecast:
+    """当日の3着以内の予想に、同じ重賞に同じ前走から来た馬の過去の実績を加味する。
+
+    人気馬が多い経路を二重に評価しないよう、過去の単勝オッズから見た3着以内率との差を数える。
+    少数例は距離変更の傾向と同じ強さで差を0に寄せる。点は順位専用で、確率・期待値には使わない。
+    """
+
+    def build(self, con: duckdb.DuckDBPyConnection, forecast: dict[str, Any], dangers: tuple[int, ...]) -> list[dict[str, Any]]:
+        horses = [horse for horse in forecast["horses"] if horse.get(HORSE_NO) is not None and horse[HORSE_NO] not in dangers
+                  and not horse.get(UNRATED) and horse.get(PROBABILITY) is not None]
+        if not horses:
+            return []
+        entries = pd.DataFrame({"race_id": forecast["rid"], "race_date": forecast["header"]["日付"],
+                                "horse_id": [horse[HORSE_ID] for horse in horses]})
+        # 過去の開催の出走馬は事実表から読む。ふだんの予想では先に作ってあるので、ここでは何もしない。
+        facts.ensure_facts(con)
+        con.register(_ENTRIES, entries)
+        try:
+            # 同じ特別競走番号で、対象の開催日より前に走った全頭と、今回の各馬の前走の鍵。
+            runners = StakesTendencyRepository(con).read(TargetScope.of_table(_ENTRIES))
+        finally:
+            con.unregister(_ENTRIES)
+        return self.rank(horses, runners)
+
+    @staticmethod
+    def rank(horses: list[dict[str, Any]], runners: pd.DataFrame) -> list[dict[str, Any]]:
+        # DB から返る行の並びは毎回変わる。足し算の端数で点が変わらないよう、行の順をそろえる。
+        runners = runners.sort_values(["race_id", "horse_id"], kind="stable", ignore_index=True)
+        routes = runners.loc[runners["is_target"]].set_index("horse_id")["prev_key"].to_dict()
+        past = runners.loc[~runners["is_target"]].copy()
+        # 市場の見立ては全頭で計算する。単勝オッズが欠けた開催は丸ごと外す。
+        valid = past["win_odds"].gt(0).fillna(False)
+        past = past[valid.groupby(past["race_id"]).transform("all")]
+        adjustments = {}
+        if not past.empty:
+            market = MarketPlaces().of(past)[TOP3_RATE]
+            placed = past["finish"].between(1, 3).fillna(False).astype(float)
+            for route, excess in (placed - market).groupby(past["prev_key"]):
+                if route != NO_PREV_KEY:
+                    adjustments[route] = (int(excess.count()), float(excess.sum() / (excess.count() + SHRINK_STAKES)))
+        ranked = []
+        for horse in horses:
+            route = routes.get(horse[HORSE_ID], NO_PREV_KEY)
+            starts, adjustment = adjustments.get(route, (0, 0.0))
+            ranked.append({HORSE_NO: horse[HORSE_NO], "score": horse[PROBABILITY] + adjustment,
+                           "prev_key": route, "starts": starts, "adjustment": adjustment})
+        return sorted(ranked, key=lambda row: (-row["score"], row[HORSE_NO]))
+
+
+def stakes_note(forecast: dict[str, Any]) -> str:
+    """通知とまとめに添える、重賞特化予想の上位3頭。"""
+    ranked = forecast.get("stakes_forecast") or []
+    if not ranked:
+        return ""
+    top = "・".join(str(horse[HORSE_NO]) for horse in ranked[:3])
+    basis = "3着以内の予想に同じ重賞の前走別実績を反映" if any(horse["starts"] for horse in ranked) else "同じ前走の実績がなく3着以内の予想順"
+    return f"重賞特化予想の上位は {top}（{basis}）"

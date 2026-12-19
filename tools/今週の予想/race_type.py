@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from yosou.review import names
+
 from 今週の予想.corrected_win import corrected_shares
 from 今週の予想.danger_first import DangerFirst
 from 今週の予想.forecast_columns import HORSE_NO, POPULARITY, TRIO_UPSET
@@ -90,14 +92,16 @@ class RaceType:
         """狙い（型の名前と同じ。例 ``的中狙い``）。判定できなければ空。"""
         return self.kind or ""
 
-    def text(self, bought: bool = True) -> str:
+    def text(self, bought: bool = True, *, graded: bool = False) -> str:
         """通知の1行。買い目の出るレースは型（例 ``型: 期待値狙い（1・2番人気の3着以内の確率の合計 1.05・3連複は中荒れの見込み）``）、
-        出ないレース（``bought`` が偽）は型のあとに見送り（例 ``型: 的中狙い → 見送り（…）``）。言うことと買うものを食い違わせないため。
+        平地の重賞は型のあとに「勝負」、ほかの買い目が出ないレースは「見送り」と書く。
         かっこの中は、型を決めるのに使った数。的中狙いで買い目の出るレース（平地の重賞）は、印の買い目を出さないことだけを言う。"""
-        if not self.judged:
-            return f"型: 判定できない（{self.reason}）"
-        doing = self.kind if bought else f"{self.kind} → {SKIP}"
-        return f"型: {doing}（{self._materials(bought)}）"
+        kind = self.kind or "判定できない"
+        reason = self._materials(bought) if self.judged else self.reason
+        if graded:
+            return f"型: {kind} → {names.MATCH}（重賞。{reason}）"
+        doing = f"{kind} → {SKIP}" if self.judged and not bought else kind
+        return f"型: {doing}（{reason}）"
 
     def _materials(self, bought: bool = False) -> str:
         """型を決めるのに使った数の言い方。"""

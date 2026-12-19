@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from itertools import product
 
+from 共通.codes import VENUE_NAMES
 from yosou.shared.betting import BRACKET, TicketType
 
 from 今週の予想.axis_ticket_rule import HORSE_AXIS, TOP_AXIS, AxisTicketRule
@@ -51,6 +52,14 @@ LONGSHOT_PLACE_MIN_POPULARITY = 6
 LONGSHOT_PLACE_EDGE = 0.05
 #: 平地の重賞のクラス（障害の重賞は、障害を予想しないので最初から入らない）。
 GRADED_CLASSES: tuple[str, ...] = ("G1", "G2", "G3")
+
+
+def is_graded(header: dict | None) -> bool:
+    """中央の平地重賞だけ。場名・コースがない旧版はクラスで判定する。"""
+    if not header or header.get("クラス") not in GRADED_CLASSES:
+        return False
+    venue = header.get("競馬場")
+    return (not venue or venue in VENUE_NAMES.values()) and not str(header.get("コース", "")).startswith("障害")
 
 
 @dataclass(frozen=True)
@@ -180,21 +189,20 @@ BRACKET_VALUE_RULE = ComboValueRule(BRACKET, HIGH_RACES, 1.1, 300, adopted=True,
 #: 重賞の買い目（研究「重賞の買い方」の docs/05・07。利用者の決定「重賞は全部勝負」）: 平地の重賞は全部、組の期待値が ``STAKES_VALUE_LINE`` 以上の
 #: 3連複（組の確率 ``STAKES_TRIO_MIN_PROBABILITY`` 以上）を組の期待値の高い順に ``STAKES_TRIO_POINTS`` 点と、3連単（組の確率
 #: ``STAKES_TRIFECTA_MIN_PROBABILITY`` 以上）を同じく ``STAKES_TRIFECTA_POINTS`` 点。どちらも ``STAKES_ODDS_CAP`` 倍以下の組だけ。
-#: 消 の馬を含む組は買わないので、候補を多め（``STAKES_CANDIDATES`` 点まで）に作り、消 を除いて点数まで選ぶのは ``StakesComboPick``。
+#: 消 を外してから点数を絞る。3連複だけは、通常の組が残らなかったときに重賞特化予想で1点を選べるよう、線未満の組も候補にする。
 #: 重賞だけで買うので ``COMBO_VALUE_RULES`` には入れず、``ForecastTickets`` が重賞のときだけ作る。
 STAKES_VALUE_LINE = 1.0
 STAKES_ODDS_CAP = 1000.0
-STAKES_CANDIDATES = 30
 STAKES_SCOPE = "平地の重賞"
 STAKES_TRIO_LABEL = f"{TicketType.TRIO.label}（重賞）"
 STAKES_TRIO_POINTS = 5
 STAKES_TRIO_MIN_PROBABILITY = 0.005
-STAKES_TRIO_RULE = ComboValueRule(TicketType.TRIO, STAKES_SCOPE, STAKES_VALUE_LINE, STAKES_ODDS_CAP, adopted=True, max_points=STAKES_CANDIDATES,
+STAKES_TRIO_RULE = ComboValueRule(TicketType.TRIO, STAKES_SCOPE, 0.0, STAKES_ODDS_CAP, adopted=True,
                                   rolling=True, min_probability=STAKES_TRIO_MIN_PROBABILITY, name=STAKES_TRIO_LABEL)
 STAKES_TRIFECTA_LABEL = f"{TicketType.TRIFECTA.label}（重賞）"
 STAKES_TRIFECTA_POINTS = 10
 STAKES_TRIFECTA_MIN_PROBABILITY = 0.002
-STAKES_TRIFECTA_RULE = ComboValueRule(TicketType.TRIFECTA, STAKES_SCOPE, STAKES_VALUE_LINE, STAKES_ODDS_CAP, adopted=True, max_points=STAKES_CANDIDATES,
+STAKES_TRIFECTA_RULE = ComboValueRule(TicketType.TRIFECTA, STAKES_SCOPE, STAKES_VALUE_LINE, STAKES_ODDS_CAP, adopted=True,
                                       rolling=True, min_probability=STAKES_TRIFECTA_MIN_PROBABILITY, name=STAKES_TRIFECTA_LABEL)
 #: 重賞の買い目の決まり（通知に並べる順）と、買い方の名前 → 1レースで買う点数。
 STAKES_RULES: tuple[ComboValueRule, ...] = (STAKES_TRIO_RULE, STAKES_TRIFECTA_RULE)
