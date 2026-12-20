@@ -93,7 +93,7 @@ class TypedForecast:
         """買い目に添える1行: 見送りのロジックで買わなかった買い目と理由・大荒れ（超荒れ）の見込みなのにその買い目を買わない理由と、
         買い目に印の無い馬が入っているレースの知らせ（無ければ空）。
         買い目は印からだけ組むので、印の無い馬はふつう入らない（入っていたら隠さずに知らせる）。
-        超荒れの買い目は、穴の馬と全頭を使う決まりなので数えない（``TypeBets.mark_tickets``）。"""
+        超荒れの買い目は、穴の馬と、印の有無を問わない大穴を使う決まりなので数えない（``TypeBets.mark_tickets``）。"""
         unmarked = sorted(_horses(self.bets.mark_tickets) - set(self.marks))
         notes = [f"※ {note}" for note in (self.stakes_note, self.bets.skipped) if note]
         if unmarked:

@@ -66,12 +66,13 @@ def test_見立ての順でも_評価できない馬は相手にもひもにも�
 def test_超荒れの買い目は_評価できない馬を穴にも3頭目にもしない() -> None:
     probability = {7: 0.40, 8: 0.35}
     marks = RaceMarks(top=1, mates=(2, 3, 4, 5))
-    rated = HugeUpsetPick.of(huge_upset(_forecast(), probability=probability), marks)
-    assert rated.longshots == (7, 8)
-    forecast = huge_upset(_forecast(extras={8: {"unrated": True}}), probability=probability)
+    odds = {**ODDS, 6: 20.0, 7: 22.0}          # 3頭目にする単勝 20〜100倍の大穴は 6・7・8
+    rated = HugeUpsetPick.of(huge_upset(typed_forecast(WIN, odds, top=1), probability=probability), marks)
+    assert rated.longshots == (7, 8) and any(8 in combo for combo in rated.trios)
+    forecast = huge_upset(typed_forecast(WIN, odds, top=1, extras={8: {"unrated": True}}), probability=probability)
     pick = HugeUpsetPick.of(forecast, marks)
     assert pick.longshots == (7,)
-    assert all(8 not in combo for combo in (*pick.quinellas, *pick.trios))
+    assert all(8 not in combo for combo in pick.trios)
     # 頭数（単勝と複勝のオッズがそろう馬の数）には、評価できない馬も入る
     assert len(PLACE_ODDS) == 8 and pick.found
 
