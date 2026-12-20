@@ -59,8 +59,8 @@ def _today(**first) -> list[dict]:
     return [_runner("today", number, None, **(first if number == 1 else {})) for number in range(1, 9)]
 
 
-def _forecast() -> dict:
-    return {"rid": "today", "horses": [{"horse_no": number, "win_odds": ODDS[number - 1], "popularity": number} for number in range(1, 9)]}
+def _forecast(odds: tuple[float, ...] = ODDS) -> dict:
+    return {"rid": "today", "horses": [{"horse_no": number, "win_odds": odds[number - 1], "popularity": number} for number in range(1, 9)]}
 
 
 def test_型の数を数え_値の欠けた型は当てはまらない():
@@ -111,6 +111,9 @@ def test_人気馬で危険の合図が2個なら消_残りの1着の確率1位�
     # 危険の合図が1個なら 消 にしない（1番人気が残り、型で補正した1着の確率で軸を決める）。
     kept = StakesSignForecast.rank(_forecast(), pd.DataFrame(_past() + _today(frame_no=8)), TOY)
     assert kept["dropped"] == [] and 1 in {row["horse_no"] for row in kept["rows"]}
+    # 穴の型の馬でも、単勝 20倍に届かなければ ☆ にしない（大穴の線は、ほかの予想の ☆ と同じ単勝 20倍以上）
+    cheap = StakesSignForecast.rank(_forecast((2.0, 4.0, 6.0, 8.0, 12.0, 15.0, 19.0, 50.0)), runners, TOY)
+    assert "☆" not in {row["mark"] for row in cheap["rows"]} and 7 in {row["horse_no"] for row in cheap["rows"]}
 
 
 def test_評価できない馬とオッズの無い馬は順位に入れない():

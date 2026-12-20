@@ -18,8 +18,9 @@ DAY = date(2026, 11, 28)
 FLAT = {5: 0.28, 7: 0.24, 3: 0.18, 9: 0.14, 1: 0.10, 2: 0.06}
 #: 単勝オッズ（7 が1番人気・5 が2番人気）。期待値は 5 が 0.28 × 4.5 = 1.26 でいちばん高く、線（1.20）以上。6番人気の 2 は 0.90 で ☆ にならない。
 ODDS = {7: 2.5, 5: 4.5, 3: 6.0, 9: 8.0, 1: 11.0, 2: 15.0}
-#: ◎ の 5 は線に届かず（1.18）、6番人気の 2 が期待値 0.06 × 19 = 1.14 で ☆ になる単勝オッズ。
-STAR_ODDS = {**ODDS, 5: 4.2, 2: 19.0}
+#: ◎ の 5 は線に届かず（1.18）、6番人気の 2 が単勝 20倍（大穴）・期待値 0.057 × 20 = 1.14 で ☆ になる単勝オッズと、直した1着の確率。
+STAR_ODDS = {**ODDS, 5: 4.2, 2: 20.0}
+STAR_FLAT = {**FLAT, 2: 0.057}
 #: 1・2番人気の 7・5 の3着以内の確率の合計が 1.32（1.30 以上。的中狙い）。
 STRONG = {7: 0.70, 5: 0.62}
 
@@ -27,7 +28,7 @@ STRONG = {7: 0.70, 5: 0.62}
 def _results() -> list[tuple[dict, RaceResult]]:
     """的中狙い（買い目なし）・期待値狙い（◎ 5 の単勝と馬単 5→7 が当たる）・高配当狙い（☆ 2 の単勝・複勝・3連複 3点が外れる）・結果待ち・
     型を判定できない予想 の5レース。払戻は 単勝 5 が 400円・馬単 5→7 が 1,800円（``_Payouts``）。着順は 1着 5・2着 7・3着 9。"""
-    forecasts = [typed_forecast(FLAT, ODDS, top3=STRONG), typed_forecast(FLAT, ODDS), typed_forecast(FLAT, STAR_ODDS, level="大荒れ")]
+    forecasts = [typed_forecast(FLAT, ODDS, top3=STRONG), typed_forecast(FLAT, ODDS), typed_forecast(STAR_FLAT, STAR_ODDS, level="大荒れ")]
     made = [(forecast, RaceResult.rejudged(forecast, FINISHES, _Payouts(), {})) for forecast in forecasts]
     waiting = typed_forecast(FLAT, ODDS)
     return [*made, (waiting, RaceResult.rejudged(waiting, [], _Payouts(known=False), {})), (_forecast(), RaceResult.rejudged(_forecast(), FINISHES, _Payouts(), {}))]
@@ -151,7 +152,7 @@ def test_大荒れの買い目を買った日は_合計の下にそれだけを�
 
 
 def test_超荒れの買い目を買った日は_合計の下にそれだけを抜き出した行を出す() -> None:
-    # 3連複が超荒れの見込みで、馬連 穴−強い人気馬 と 3連複 穴−◎○▲−全頭 を買うレース（G1 なので ◎ と ☆ の買い目は見送り）。3連複の1つの組が 5,000円
+    # 3連複が超荒れの見込みで、3連複 穴−◎○▲−大穴（単勝 20〜100倍）を買うレース（G1 なので ◎ と ☆ の買い目は見送り）。3連複の1つの組が 5,000円
     forecast = huge_upset(typed_forecast(EIGHT, EIGHT_ODDS, own=VIEW, klass="G1"), probability=HUGE_TOP3)
     stakes = TypedForecast.of(forecast).bets.huge_stakes()
     result = RaceResult.rejudged(forecast, FINISHES, _TrioPayouts(next(combo for ticket, combo, _ in stakes if ticket == "3連複")), {})

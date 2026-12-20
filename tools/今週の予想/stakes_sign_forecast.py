@@ -8,6 +8,7 @@ import duckdb
 import pandas as pd
 
 from 今週の予想.forecast_columns import HORSE_NO, POPULARITY, UNRATED, WIN_ODDS
+from 今週の予想.longshot_odds import LONGSHOT_ODDS
 from 今週の予想.mark_rule import NOTE_MARK, TOP_MARK, VALUE_MARK
 from 今週の予想.race_marks import MATE_MARKS
 from 今週の予想.stakes_sign_book import StakesSignBook
@@ -17,8 +18,6 @@ from 今週の予想.stakes_sign_set import DANGER_COUNT, WIN_COUNT, StakesSignS
 
 #: 消 にする人気（この人気以内）と、危険の合図の数（この数以上）。
 DROP_POPULARITY, DROP_SIGNS = 3, 2
-#: ☆ にする人気（この人気以下）。
-STAR_POPULARITY = 6
 
 
 class StakesSignForecast:
@@ -29,7 +28,8 @@ class StakesSignForecast:
     - 消: ``DROP_POPULARITY`` 番人気以内で、危険の合図が ``DROP_SIGNS`` 個以上の馬。順位に入れない（印にも買い目にも入らない）。
     - ◎（軸）: 消 を除いて、補正した1着の確率が一番高い馬。
     - ○▲△△（相手）: ◎ と 消 を除いて、補正した3着以内の確率の高い順に4頭。
-    - ☆: ``STAR_POPULARITY`` 番人気以下で、穴の型に当てはまり、来ない型に当てはまらない馬のうち、3着以内の確率が一番高い馬（いなければ付けない）。
+    - ☆: 大穴（単勝 ``LONGSHOT_ODDS`` 倍以上。ほかの予想の ☆ と同じ線）で、穴の型に当てはまり、来ない型に当てはまらない馬のうち、
+      3着以内の確率が一番高い馬（いなければ付けない）。
     - 注: 残りで3着以内の確率が一番高い馬（☆ がいなければ2頭）。
     順位は ◎・○・▲・△・△・☆・注 のあとに、残りを3着以内の確率の高い順に並べる。上から7頭に印が付く。
     評価できない馬と、単勝オッズ・人気の無い馬は順位に入れない。型の無い重賞・過去の開催が足りない重賞・オッズのそろわない予想は None
@@ -74,7 +74,7 @@ class StakesSignForecast:
         axis = int(kept.sort_values([WIN, "horse_no"], ascending=[False, True], kind="stable")["horse_no"].iloc[0])
         mates = [int(number) for number in by_place["horse_no"] if int(number) != axis][:len(MATE_MARKS)]
         used = {axis, *mates}
-        fits = kept[(kept["popularity"] >= STAR_POPULARITY) & kept[[label for label, _ in signs.longshot]].any(axis=1)
+        fits = kept[(kept["win_odds"] >= LONGSHOT_ODDS) & kept[[label for label, _ in signs.longshot]].any(axis=1)
                     & ~kept[[label for label, _ in signs.fade]].any(axis=1)]
         star = next((int(number) for number in by_place["horse_no"] if int(number) in set(fits["horse_no"]) and int(number) not in used), None)
         used |= {star} if star is not None else set()

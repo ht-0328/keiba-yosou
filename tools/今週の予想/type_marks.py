@@ -9,12 +9,13 @@ from 今週の予想.big_upset_pick import BIG_UPSET
 from 今週の予想.corrected_win import by_probability, corrected_values
 from 今週の予想.danger_first import DangerFirst
 from 今週の予想.forecast_columns import HORSE_NO, POPULARITY, TRIO_UPSET, UNRATED, WIN_ODDS
-from 今週の予想.huge_upset_pick import HUGE_UPSET
+from 今週の予想.huge_upset_pick import HUGE_UPSET, THIRD_WORDS, is_third
+from 今週の予想.longshot_odds import LONGSHOT_ODDS_WORDS, is_longshot, win_odds
 from 今週の予想.mark_rule import TOP_ODDS_LIMIT
 from 今週の予想.own_view import own_win_order, own_win_rank
 from 今週の予想.race_marks import RaceMarks
 from 今週の予想.race_type import HIT, RaceType
-from 今週の予想.type_bets import STAR_POPULARITY, STAR_VALUE_LINE, TOP_VALUE_LINE
+from 今週の予想.type_bets import STAR_VALUE_LINE, TOP_VALUE_LINE
 from 今週の予想.type_skip import TypeSkip
 from 今週の予想.unrated_numbers import unrated_numbers
 
@@ -35,9 +36,10 @@ class TypeMarks:
       関係なく、期待値1位の馬（単勝 30倍以下。消 と、AI かロジックが疑って取り消した馬を除く）。その馬の期待値が ``TOP_VALUE_LINE`` 以上なら
       ◎ の買い目を買う（``buys_top``）。期待値を出せなければ、見立ての1着の確率の1位。
     - ○▲△△: 見立ての1着の確率の順（◎・☆・消・注 止まりの馬を除く）。的中狙いの ○ だけは、人気上位の強い馬のもう1頭。
-    - ☆: 期待値狙い・高配当狙いのレースで、``STAR_POPULARITY`` 番人気以下で期待値（直した1着の確率 × 単勝オッズ）が ``STAR_VALUE_LINE`` 以上の馬の
-      うち、期待値がいちばん高い馬（消 と取り消した馬を除く）。◎ の買い目を買うレースでは ◎ も除く（◎ とは別の大穴）。買わないレースでは、
-      その馬が ◎ 自身のこともあり、そのときは印は ◎ のままで、☆ の買い方（単勝・複勝と3連複）を ◎ でする（``star`` が ``top`` と同じ）。
+    - ☆: 期待値狙い・高配当狙いのレースで、大穴（単勝 ``longshot_odds.LONGSHOT_ODDS`` 倍以上）で期待値（直した1着の確率 × 単勝オッズ）が
+      ``STAR_VALUE_LINE`` 以上の馬のうち、期待値がいちばん高い馬（消 と取り消した馬を除く）。大穴は人気の順位でなく単勝オッズで決める。
+      ◎ の買い目を買うレースでは ◎ も除く（◎ とは別の大穴）。買わないレースでは、その馬が ◎ 自身のこともあり、
+      そのときは印は ◎ のままで、☆ の買い方（単勝・複勝と3連複）を ◎ でする（``star`` が ``top`` と同じ）。
     - 注: ひも。先に、AI かロジックが疑ったが消さなかった馬（``DangerFirst.held``。取り消した馬と、人気はあるが見立ての低い馬）を全部入れ、
       ``NOTES`` 頭に足りなければ、見立ての順で ○▲△△ の次の馬で埋める。疑った馬は ○▲△△ にも ☆ にもしない（人気はあるが見立ての低い馬だけは、
       期待値が1位なら ◎ になる）。
@@ -61,6 +63,7 @@ class TypeMarks:
         view = own or ranked
         values = corrected_values(forecast)
         popularity = popularities(forecast)
+        odds = win_odds(forecast)
         fixed: list[int] = []
         buys = False
         skip = TypeSkip()
@@ -79,13 +82,13 @@ class TypeMarks:
             skip = TypeSkip.of(forecast, top, styles)
             shown = _top_words(buys, skip)
             reasons = {top: f"単勝 {TOP_ODDS_LIMIT:.0f}倍以下の馬の中で期待値がいちばん高い（{values[top]:.2f}。{shown}）"}
-        star = None if race_type.kind == HIT else star_of(values, popularity, (*left_out, *danger.revived, *((top,) if buys else ())))
+        star = None if race_type.kind == HIT else star_of(values, odds, (*left_out, *danger.revived, *((top,) if buys else ())))
         if star is not None and star != top:
-            reasons[star] = (f"{popularity[star]}番人気で期待値 {values[star]:.2f}"
-                             f"（{STAR_POPULARITY}番人気以下で期待値 {STAR_VALUE_LINE:.2f} 以上の馬の中でいちばん高い）")
+            reasons[star] = (f"{odds_words(star, odds, popularity)}で期待値 {values[star]:.2f}"
+                             f"（{LONGSHOT_ODDS_WORDS}で期待値 {STAR_VALUE_LINE:.2f} 以上の馬の中でいちばん高い）")
         elif star is not None:
-            reasons[top] += (f"。{popularity[top]}番人気の大穴だが、単勝・複勝と3連複は見送り" if skip.star_reason
-                             else f"。{popularity[top]}番人気の大穴なので、単勝・複勝と3連複を買う")
+            reasons[top] += (f"。{odds_words(top, odds, popularity)}の大穴だが、単勝・複勝と3連複は見送り" if skip.star_reason
+                             else f"。{odds_words(top, odds, popularity)}の大穴なので、単勝・複勝と3連複を買う")
         mates, notes = _mates_and_notes(view, top, star, fixed, danger)
         reasons.update(_note_reasons(forecast, notes, danger, buys=buys and not skip.top_reason, level=forecast.get(TRIO_UPSET)))
         reasons.update({number: danger.reasons[number] for number in danger.dangers})
@@ -123,11 +126,18 @@ def _value_top(forecast: dict[str, Any], values: dict[int, float], danger: Dange
     return min(capped or found, key=lambda number: (-values[number], number), default=None)
 
 
-def star_of(values: dict[int, float], popularity: dict[int, int], excluded: tuple[int, ...]) -> int | None:
-    """☆ の馬（いなければ None）。同じ期待値なら馬番の小さい馬。"""
-    found = [number for number, place in popularity.items()
-             if place >= STAR_POPULARITY and number not in excluded and values.get(number, 0.0) >= STAR_VALUE_LINE]
+def star_of(values: dict[int, float], odds: dict[int, float], excluded: tuple[int, ...]) -> int | None:
+    """☆ の馬: 大穴（単勝オッズ ``odds`` が ``longshot_odds.LONGSHOT_ODDS`` 倍以上）で期待値 ``values`` が ``STAR_VALUE_LINE`` 以上の馬のうち、期待値が
+    いちばん高い馬（``excluded`` の馬を除く。いなければ None）。同じ期待値なら馬番の小さい馬。"""
+    found = [number for number, price in odds.items()
+             if is_longshot(price) and number not in excluded and values.get(number, 0.0) >= STAR_VALUE_LINE]
     return min(found, key=lambda number: (-values[number], number)) if found else None
+
+
+def odds_words(number: int, odds: dict[int, float], popularity: dict[int, int]) -> str:
+    """大穴の理由に添える、単勝オッズと人気（例 ``単勝 25.3倍（9番人気）``。人気が無ければ倍率だけ）。"""
+    words = f"単勝 {odds[number]:.1f}倍"
+    return f"{words}（{popularity[number]}番人気）" if number in popularity else words
 
 
 def _mates_and_notes(view: list[int], top: int, star: int | None, fixed: list[int], danger: DangerFirst) -> tuple[list[int], list[int]]:
@@ -143,12 +153,23 @@ def _mates_and_notes(view: list[int], top: int, star: int | None, fixed: list[in
 def _note_reasons(forecast: dict[str, Any], notes: list[int], danger: DangerFirst, *, buys: bool = False, level: str | None = None) -> dict[int, str]:
     """注 の理由。疑った馬は、疑った理由（``DangerFirst.reasons``）。ほかは、見立ての順位と、買い目のどこに入るか。"""
     rank = own_win_rank(forecast)
-    uses = [use for use in ("◎ の3連単の3着に入れる" if buys else "",
-                            {BIG_UPSET: f"3連複が{BIG_UPSET}の見込みなので、割安な組なら{BIG_UPSET}の買い目の相手に入れる",
-                             HUGE_UPSET: f"3連複が{HUGE_UPSET}の見込みなので、穴の馬がいれば、{HUGE_UPSET}の買い目の3連複の3頭目に入る"}.get(level or "", "")) if use]
-    use = "。".join(uses) or "このレースの買い目には入れない"
-    plain = {number: f"ひもの候補（見立て {rank[number]}位。{use}）" if number in rank else f"ひもの候補（{use}）" for number in notes}
+    odds = win_odds(forecast)
+    plain = {}
+    for number in notes:
+        uses = [use for use in ("◎ の3連単の3着に入れる" if buys else "", _upset_use(level, odds.get(number))) if use]
+        use = "。".join(uses) or "このレースの買い目には入れない"
+        plain[number] = f"ひもの候補（見立て {rank[number]}位。{use}）" if number in rank else f"ひもの候補（{use}）"
     return {**plain, **{number: danger.reasons[number] for number in notes if number in danger.reasons}}
+
+
+def _upset_use(level: str | None, odds: float | None) -> str:
+    """注 の馬（単勝オッズ ``odds``）が、大荒れ・超荒れの買い目のどこに入るか。入らなければ空。
+    大荒れの買い目は大穴の入る組だけ、超荒れの買い目の3頭目は単勝 20〜100倍の大穴だけ。"""
+    if level == BIG_UPSET:
+        return f"3連複が{BIG_UPSET}の見込みなので、割安で大穴（{LONGSHOT_ODDS_WORDS}の馬）の入る組なら、{BIG_UPSET}の買い目の相手に入れる"
+    if level == HUGE_UPSET and is_third(odds):
+        return f"3連複が{HUGE_UPSET}の見込みで、{THIRD_WORDS}なので、穴の馬がいれば、{HUGE_UPSET}の買い目の3連複の3頭目に入る"
+    return ""
 
 
 def popularities(forecast: dict[str, Any]) -> dict[int, int]:

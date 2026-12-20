@@ -15,7 +15,8 @@ from 今週の予想.bet_shapes import BetShapes
 from 今週の予想.big_upset_pick import BigUpsetPick
 from 今週の予想.corrected_win import corrected_values
 from 今週の予想.danger_first import DangerFirst
-from 今週の予想.huge_upset_pick import HUGE_UPSET, LONGSHOT_WORDS, QUINELLA, HugeUpsetPick
+from 今週の予想.huge_upset_pick import HUGE_UPSET, LONGSHOT_WORDS, THIRD_WORDS, HugeUpsetPick
+from 今週の予想.longshot_odds import LONGSHOT_ODDS_WORDS
 from 今週の予想.race_marks import RaceMarks
 from 今週の予想.race_type import HIT, RaceType
 from 今週の予想.stakes_combo_pick import StakesComboPick
@@ -23,8 +24,7 @@ from 今週の予想.type_skip import TypeSkip
 
 #: ◎ の買い目を買う線（◎ = 期待値1位の馬の、直した1着の確率 × 単勝オッズ）。
 TOP_VALUE_LINE = 1.20
-#: ☆ の線: この人気より下（6番人気以下）で、期待値がこの値以上の馬。
-STAR_POPULARITY = 6
+#: ☆ の線: 大穴（単勝 20倍以上。``longshot_odds.LONGSHOT_ODDS``）で、期待値がこの値以上の馬。
 STAR_VALUE_LINE = 1.10
 #: 1点の金額（円）。当たりやすく回収率の高かった買い目ほど厚くする。◎ の単勝・複勝・馬単の1点・3連単の1点。
 TOP_WIN_YEN, TOP_PLACE_YEN, TOP_EXACTA_YEN, TOP_TRIFECTA_YEN = 1000, 1000, 500, 100
@@ -60,8 +60,9 @@ class TypeBets:
     - 期待値狙い・高配当狙い: ◎ の期待値が ``TOP_VALUE_LINE`` 以上なら、単勝 ◎・複勝 ◎・馬単 ◎→○▲△△・3連単 ◎→○▲△△→○▲△△注。
       ☆ がいれば、単勝 ☆・複勝 ☆・3連複 ☆−◎○▲ の2頭（3点）。☆ の買い方をする大穴が ◎ 自身（◎ の買い目を買わないレース）なら、
       単勝 ◎・複勝 ◎・3連複 ◎−○▲△ の2頭（3点）。
-    - 大荒れ（高配当狙いで、3連複の荒れ具合が大荒れの見込みのレース）: ``BigUpsetPick`` が選んだ3連複の組。``upset_tickets`` に分けて持つ。
-    - 超荒れ（高配当狙いで、超荒れの見込みのレース）: ``HugeUpsetPick`` が選んだ組（馬連 穴−強い人気馬 と、3連複 穴−◎○▲−消を除いた全頭）。
+    - 大荒れ（高配当狙いで、3連複の荒れ具合が大荒れの見込みのレース）: ``BigUpsetPick`` が選んだ3連複の組（◎か○を含む印の組のうち、
+      大穴の入る組）。``upset_tickets`` に分けて持つ。
+    - 超荒れ（高配当狙いで、超荒れの見込みのレース）: ``HugeUpsetPick`` が選んだ組（3連複 穴−◎○▲−単勝 20〜100倍の大穴）。
       穴の馬と3連複の3頭目には印の無い馬も入る。``huge_tickets`` に分けて持ち、いちばん後ろに並べる。
     - 重賞の買い目（平地の重賞。どの型でも）: ``StakesComboPick`` が選んだ組（軸＝重賞特化予想の ◎ と、その相手だけの組のうち、組の期待値が
       線以上の3連複 5点と3連単 10点。消 の馬を含む組は買わない。両方無ければ重賞特化予想で3連複を最大1点）。重賞特化予想の順位の無い予想
@@ -181,8 +182,8 @@ class TypeBets:
 
     @property
     def mark_tickets(self) -> tuple[tuple[str, str, int], ...]:
-        """印から組んだ点（超荒れの買い目と重賞の買い目のほかの点。超荒れの買い目は穴の馬と全頭を使い、重賞の買い目は重賞特化予想の軸と相手の組から選ぶので、
-        どちらも今までの印の無い馬が入る）。"""
+        """印から組んだ点（超荒れの買い目と重賞の買い目のほかの点。超荒れの買い目は穴の馬と印の有無を問わない大穴を使い、重賞の買い目は
+        重賞特化予想の軸と相手の組から選ぶので、どちらも今までの印の無い馬が入る）。"""
         return self.tickets[:len(self.tickets) - len(self.huge_tickets) - len(self.stakes_tickets)]
 
     @property
@@ -253,20 +254,14 @@ def _upset_part(pick: BigUpsetPick) -> BetGroup:
 
 
 def _huge_parts(pick: HugeUpsetPick) -> list[BetGroup]:
-    """超荒れの買い目: 馬連 穴−強い人気馬（強い人気馬がいれば）と、3連複 穴−◎○▲−消を除いた全頭を、それぞれ各 ``UPSET_YEN`` 円の1行。"""
+    """超荒れの買い目: 3連複 穴−◎○▲−大穴（単勝 20〜100倍）を各 ``UPSET_YEN`` 円の1行。買わなければ空。"""
     if not pick.found:
         return []
     longshots = "・".join(str(number) for number in pick.longshots)
-    lines = [(QUINELLA, pick.quinellas, f"3連複は{HUGE_UPSET}の見込み。穴 {longshots}（{LONGSHOT_WORDS}）− 強い人気馬"),
-             (TRIO, pick.trios, f"3連複は{HUGE_UPSET}の見込み。穴 − ◎○▲ − 消を除いた全頭")]
-    parts = []
-    for ticket_type, combos, why in lines:
-        if not combos:
-            continue
-        tickets = tuple((ticket_type, _code(*combo), UPSET_YEN) for combo in combos)
-        rows = _rows(ticket_type, ["-".join(str(number) for number in combo) for combo in combos], UPSET_YEN)
-        parts.append(BetGroup(HUGE_BETS, tickets, rows, why))
-    return parts
+    why = f"3連複は{HUGE_UPSET}の見込み。穴 {longshots}（{LONGSHOT_WORDS}）− ◎○▲ − {THIRD_WORDS}"
+    tickets = tuple((TRIO, _code(*combo), UPSET_YEN) for combo in pick.trios)
+    rows = _rows(TRIO, ["-".join(str(number) for number in combo) for combo in pick.trios], UPSET_YEN)
+    return [BetGroup(HUGE_BETS, tickets, rows, why)]
 
 
 def _stakes_parts(pick: StakesComboPick) -> list[BetGroup]:
@@ -322,7 +317,7 @@ def _no_bet_reason(forecast: dict[str, Any], marks: RaceMarks) -> str:
     value = corrected_values(forecast).get(marks.top)
     top = (f"◎ {marks.top} の期待値 {value:.2f}。{TOP_VALUE_LINE:.2f} 以上で ◎ の買い目を買う" if value is not None
            else "◎ の期待値を出せない（単勝オッズか直した1着の確率が無い）")
-    return f"{top}。☆（{STAR_POPULARITY}番人気以下で期待値 {STAR_VALUE_LINE:.2f} 以上の馬）もいない"
+    return f"{top}。☆（{LONGSHOT_ODDS_WORDS}で期待値 {STAR_VALUE_LINE:.2f} 以上の馬）もいない"
 
 
 def _rows(ticket_type: str, labels: list[str], yen: int) -> tuple[BetRow, ...]:

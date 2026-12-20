@@ -131,7 +131,7 @@ class RaceResult:
         return self._settle(self._stakes(UPSET_GROUP))
 
     def typed_huge(self) -> Settled:
-        """型ごとの買い目のうち、超荒れの買い目（3連複が超荒れの見込みのレースの馬連 穴−強い人気馬 と3連複 穴−◎○▲−全頭）の精算。
+        """型ごとの買い目のうち、超荒れの買い目（3連複が超荒れの見込みのレースの、穴の馬を軸にした買い目）の精算。
         買わないレースは投資 0。"""
         return self._settle(self._stakes(HUGE_GROUP))
 

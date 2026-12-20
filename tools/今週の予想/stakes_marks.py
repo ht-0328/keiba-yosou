@@ -6,11 +6,12 @@ from typing import Any
 
 from 今週の予想.corrected_win import corrected_values
 from 今週の予想.danger_first import DangerFirst
+from 今週の予想.longshot_odds import LONGSHOT_ODDS_WORDS, win_odds
 from 今週の予想.race_marks import RaceMarks
 from 今週の予想.mark_rule import NOTE_MARK, TOP_MARK, VALUE_MARK
 from 今週の予想.stakes_forecast import SIGNS, marked_order
-from 今週の予想.type_bets import STAR_POPULARITY, STAR_VALUE_LINE
-from 今週の予想.type_marks import MATES, popularities, star_of
+from 今週の予想.type_bets import STAR_VALUE_LINE
+from 今週の予想.type_marks import MATES, odds_words, popularities, star_of
 from 今週の予想.unrated_numbers import unrated_numbers
 
 #: 重賞特化予想の1点（3連複）に使う頭数。◎○▲ の3頭。
@@ -25,8 +26,9 @@ class StakesMarks:
 
     - ◎: 順位1位。軸の馬。重賞の買い目は、どの組もこの馬を含む。
     - ○▲: 順位 2・3位。重賞特化予想の3連複の1点は、ふつう ◎○▲ の3頭になる。
-    - ☆: 順位 4〜7位のうち、``STAR_POPULARITY`` 番人気以下で期待値（直した1着の確率 × 単勝オッズ）が ``STAR_VALUE_LINE`` 以上の馬の中で、
-      期待値がいちばん高い馬（今までの印の ☆ と同じ線。疑って 注 止まりにした馬は除く）。相手の中の大穴。いなければ付けない。
+    - ☆: 順位 4〜7位のうち、大穴（単勝 ``longshot_odds.LONGSHOT_ODDS`` 倍以上）で期待値（直した1着の確率 × 単勝オッズ）が
+      ``STAR_VALUE_LINE`` 以上の馬の中で、期待値がいちばん高い馬（今までの印の ☆ と同じ線。疑って 注 止まりにした馬は除く）。
+      相手の中の大穴。いなければ付けない。
     - △△: 順位 4〜7位の、☆ を除いた上から2頭。
     - 注: 順位 4〜7位の残り（☆ がいれば1頭、いなければ2頭）。
     - 消: 先に決めた 消（``DangerFirst.dangers``）。消 の馬と評価できない馬は、順位にも印にも入らない。
@@ -35,7 +37,7 @@ class StakesMarks:
     そのまま写し、消 は型の 消 にする（今までの予想の 消 は使わない）。
     ◎ の意味は「3着以内にいちばん来そうな馬」で、買い目は3連複と3連単（重賞の買い目）。◎ の単勝などの買い目は出さない（``buys_top`` は偽）。
 
-    例: 順位が 4・1・7・2・9・5・3・8 で、9番が 8番人気・期待値 1.30 なら ◎4 ○1 ▲7 △2 △5 ☆9 注3（8番は無印）。
+    例: 順位が 4・1・7・2・9・5・3・8 で、9番が単勝 25倍・期待値 1.30 なら ◎4 ○1 ▲7 △2 △5 ☆9 注3（8番は無印）。
     """
 
     def of(self, forecast: dict[str, Any], danger: DangerFirst | None = None) -> RaceMarks:
@@ -48,14 +50,15 @@ class StakesMarks:
         heads, tail = order[:_HEADS], order[_HEADS:]
         values = corrected_values(forecast)
         popularity = popularities(forecast)
-        star = star_of(values, popularity, (*(number for number in popularity if number not in tail), *danger.held))
+        odds = win_odds(forecast)
+        star = star_of(values, odds, (*(number for number in odds if number not in tail), *danger.held))
         rest = [number for number in tail if number != star]
         spare = MATES + 1 - _HEADS
         notes = rest[spare:]
         places = {number: place for place, number in enumerate(order, 1)}
         reasons = {heads[0]: _top_reason(forecast, heads[0])}
         if star is not None:
-            reasons[star] = (f"{popularity[star]}番人気で期待値 {values[star]:.2f}（◎ の相手のうち、{STAR_POPULARITY}番人気以下・"
+            reasons[star] = (f"{odds_words(star, odds, popularity)}で期待値 {values[star]:.2f}（◎ の相手のうち、{LONGSHOT_ODDS_WORDS}・"
                              f"期待値 {STAR_VALUE_LINE:.2f} 以上の馬の中でいちばん高い）")
         reasons.update({number: f"重賞特化予想の {places[number]}位（◎ の相手）" for number in notes})
         reasons.update({number: danger.reasons[number] for number in danger.dangers})
