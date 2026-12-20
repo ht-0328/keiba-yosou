@@ -309,6 +309,7 @@ def test_forecasts_list_saved_and_detail(card_db: Path, tmp_path: Path):
         store.save(sample_forecast(second))
         listed = json.loads(get(base, "/api/forecasts")[2])
         assert list(listed["saved"]) == [second] and listed["saved"][second]["marks"] == "◎3"
+        assert listed["saved"][second]["stakes_label"] == "" and listed["saved"][second]["grades"] == "期待度 A（点数 0.28）"
         assert listed["legend"]["marks"]["消"].startswith("危険な人気馬") and listed["legend"]["marks"]["－"].startswith("無印")
         assert "能力" in listed["legend"]["categories"]
         detail = json.loads(get(base, "/api/forecast", {"rid": second})[2])
@@ -320,3 +321,34 @@ def test_forecasts_list_saved_and_detail(card_db: Path, tmp_path: Path):
         assert status == 403
     finally:
         next(gen, None)
+
+
+def test_重賞の一覧と詳細で_勝負と単勝の見送りを区別する(card_db: Path, tmp_path: Path):
+    from 今週の予想.forecast_store import ForecastStore
+    from 今週の予想.tests.test_forecast_store import sample_forecast
+
+    store = ForecastStore(tmp_path / "forecasts")
+    gen = serve(card_db, today=lambda: CARD_TODAY, forecasts=store)
+    base = next(gen)
+    try:
+        rid = json.loads(get(base, "/api/cards")[2])["rows"][0][-1]
+        forecast = {**sample_forecast(rid), "timing": "当日", "header": {"クラス": "G1"}, "rank": "見送り"}
+        plan = {"kind": "勝負", "stake_yen": 200, "ticket_yen": 200, "tickets": [{"kind": "勝負（重賞）", "ticket_type": "3連複", "yen": 200}]}
+        store.save({**forecast, "plan": plan})
+        listed = json.loads(get(base, "/api/forecasts")[2])["saved"][rid]
+        detail = json.loads(get(base, "/api/forecast", {"rid": rid})[2])
+        assert listed["stakes_label"] == detail["stakes_label"] == "勝負（重賞）"
+        assert listed["grades"] == detail["grades"] == "◎ の単勝の期待度 見送り（◎ の単勝の期待値が 0.90 未満）"
+        assert listed["plan_yen"] == 200 and detail["forecast"]["plan"] == plan
+    finally:
+        next(gen, None)
+
+
+def test_重賞は計画を作る前も買い目がないときも勝負():
+    forecast = {"timing": "当日", "header": {"クラス": "G2"}}
+    assert server._forecast_heading(forecast)["stakes_label"] == "勝負（重賞）"
+    empty = {**forecast, "plan": {"kind": "勝負", "stake_yen": 0}}
+    assert server._forecast_heading(empty)["stakes_label"] == "勝負（重賞） 買い目なし"
+    assert server._forecast_heading({**empty, "timing": "前日", "header": {"クラス": "G3"}})["stakes_label"] == "勝負（重賞） 買い目未定"
+    for klass in ("オープン", "L", "J・G1", "Jpn1"):
+        assert server._forecast_heading({**empty, "header": {"クラス": klass}})["stakes_label"] == ""

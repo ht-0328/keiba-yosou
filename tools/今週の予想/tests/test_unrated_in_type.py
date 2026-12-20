@@ -129,7 +129,8 @@ def test_消を決める材料は_危険度と複勝オッズの両方がそろ�
 
 def test_型を判定できない重賞でも_消の材料がそろえば重賞の買い目だけを出す() -> None:
     typed = TypedForecast.of(_unjudged_stakes(_materials()))
-    assert not typed.race_type.judged and typed.aim == ""
+    assert not typed.race_type.judged and typed.aim == "勝負"
+    assert typed.type_line().startswith("型: 判定できない → 勝負（重賞。")
     assert [ticket for ticket in typed.stakes()] == [("3連複", "010203", 200), ("3連複", "020304", 200), ("3連単", "010203", 100)]
     assert typed.bets.stakes_tickets == typed.bets.tickets and typed.bets.stakes_state == BOUGHT
     assert "型を判定できない" in typed.bets.skipped and "重賞の買い目だけ" in typed.bets.skipped
@@ -147,7 +148,7 @@ def test_型を判定できない重賞で_消の馬を含む組は買わない(
 
 def test_型を判定できない重賞で_消の材料が足りなければ出さず_足りないものを書く() -> None:
     typed = TypedForecast.of(_unjudged_stakes())
-    assert typed.stakes() == [] and typed.bets.stakes_state == LACK_STATE
+    assert typed.aim == "勝負" and typed.stakes() == [] and typed.bets.stakes_state == LACK_STATE
     assert NO_DANGER_MODEL in typed.bets.reason and "単勝・複勝・馬連のオッズがそろわない" in typed.bets.reason
 
 

@@ -36,13 +36,16 @@ from 今週の予想.feature_labels import CATEGORY_NOTES  # noqa: E402
 from 今週の予想.forecast_store import ForecastStore  # noqa: E402
 from 今週の予想.horse_evaluator import MARK_ROLES  # noqa: E402
 from 今週の予想.race_grades import RaceGrades  # noqa: E402
+from 今週の予想.stakes_forecast import stakes_note  # noqa: E402
+from 今週の予想.ticket_rules import is_graded  # noqa: E402
 from 検索画面.session import DbSession  # noqa: E402
+from yosou.review import names  # noqa: E402
 
 STATIC = Path(__file__).resolve().parent / "static"
 DEFAULT_PORT = 8767
 APP_NAME = "keiba-yosou"
 #: API の版。画面（index.html の PAGE_VERSION）と合わないときは、古いサーバーが動いていると分かる。API を変えたら両方を上げる。
-APP_VERSION = "10"
+APP_VERSION = "11"
 #: 古い版のサーバーを止めて入れ替えるとき、ポートが空くのを待つ上限（秒）。
 _REPLACE_TIMEOUT_SECONDS = 10.0
 #: 画面が1度に出す行数の上限。
@@ -93,6 +96,19 @@ def _race_card(con: Any, query: dict[str, list[str]]) -> card.RaceCard:
 def table_dict(table: render.Table) -> dict[str, Any]:
     """表を JSON にできる辞書にする。"""
     return {"title": table.title, "columns": table.columns, "rows": table.rows, "note": table.note, "meta": table.meta}
+
+
+def _forecast_heading(forecast: dict[str, Any], *, detail: bool = False) -> dict[str, str]:
+    """一覧と詳細で、重賞の勝負と ◎ の単勝の評価を区別する。画面から1レースだけ予想した直後は計画がまだ無い。"""
+    graded = is_graded(forecast.get("header"))
+    grades = RaceGrades.from_dict(forecast)
+    text = grades.text() if detail and "rank" in forecast else grades.text_if_any()
+    if not graded:
+        return {"stakes_label": "", "grades": text}
+    label = names.MATCH_STAKES
+    if (forecast.get("plan") or {}).get("stake_yen") == 0:
+        label += " 買い目なし" if forecast["timing"] == "当日" else " 買い目未定"
+    return {"stakes_label": label, "grades": f"◎ の単勝の{text}" if text else ""}
 
 
 class Backend:
@@ -271,7 +287,7 @@ class Backend:
             if forecast is not None:
                 plan = forecast.get("plan") or {}
                 saved[row[rid_at]] = {"timing": forecast["timing"], "made_at": forecast["made_at"], "marks": ForecastStore.marks_text(forecast),
-                                      "grades": RaceGrades.from_dict(forecast).text_if_any(), "plan_kind": plan.get("kind"), "plan_yen": plan.get("stake_yen"),
+                                      **_forecast_heading(forecast), "plan_kind": plan.get("kind"), "plan_yen": plan.get("stake_yen"),
                                       "plan_ticket_yen": plan.get("ticket_yen")}
         return {"cards": table_dict(cards), "saved": saved, "legend": self._forecast_legend()}
 
@@ -281,7 +297,9 @@ class Backend:
         with self.session.use() as con:
             races = card.same_day_races(con, rid)
             title = card.header_title(card.race_header(con, rid))
-        return {"rid": rid, "title": title, "forecast": self._forecasts.load(rid), "races": races, "legend": self._forecast_legend()}
+        forecast = self._forecasts.load(rid)
+        return {"rid": rid, "title": title, "forecast": forecast, "races": races, "legend": self._forecast_legend(),
+                **_forecast_heading(forecast or {}, detail=True), "stakes_note": stakes_note(forecast or {})}
 
     def forecast_run(self, rid: str, timing: str | None) -> dict[str, Any]:
         """1レースを今のモデルで予想し直して書き、結果を返す（数十秒〜数分かかる）。"""

@@ -128,13 +128,12 @@ def test_組の確率の下限のあるルールは下限より低い組を落�
     assert rule.condition == "全レース・期待値 0.0 以上・1,000倍以下・組の確率 1.0% 以上"
 
 
-def test_重賞の買い目の決まりは_期待値の線と確率の下限と上限で_候補を多めに残す() -> None:
+def test_重賞の候補は消を除く前に点数を絞らず_3連複だけは線未満も残す() -> None:
     from 今週の予想.ticket_rules import NO_TORIGAMI_LABELS, STAKES_POINTS, STAKES_RULES
     trio, trifecta = STAKES_RULES
     assert (trio.label, trifecta.label) == ("3連複（重賞）", "3連単（重賞）")
-    # 期待値 1.0 以上・1,000倍以下。予想に残すのは候補（30点まで）で、買う点数（3連複 5点・3連単 10点）は StakesComboPick が決める
-    assert (trio.value_line, trio.odds_cap, trio.min_probability, trio.max_points) == (1.0, 1000.0, 0.005, 30)
-    assert (trifecta.value_line, trifecta.odds_cap, trifecta.min_probability, trifecta.max_points) == (1.0, 1000.0, 0.002, 30)
+    assert (trio.value_line, trio.odds_cap, trio.min_probability, trio.max_points) == (0.0, 1000.0, 0.005, None)
+    assert (trifecta.value_line, trifecta.odds_cap, trifecta.min_probability, trifecta.max_points) == (1.0, 1000.0, 0.002, None)
     assert STAKES_POINTS == {"3連複（重賞）": 5, "3連単（重賞）": 10}
     # 候補の数でトリガミを確かめると買う組が変わるので、確かめない
     assert set(STAKES_POINTS) <= NO_TORIGAMI_LABELS

@@ -29,16 +29,37 @@ class ReasonDocument:
     発走前の通知に添付するので、通知と同じことを言う。レースの型を判定できる予想（当日の予想。``TypedForecast``）は、頭に 型の行（型と、買わないレースは見送り）・
     印・買い目を通知と同じ形で出し、馬ごとの印・1着の確率・単勝の期待値も通知と同じもの（型ごとの印、直した1着の確率 × 単勝オッズ）にする。
     型を判定できない予想（木曜・前日など）は、前からの形（期待度・前からの印・複勝の買い目）のまま出す。
+    当日の平地の重賞は、重賞特化予想の順位の表を足す（印を重賞特化予想で出すレースも、今までの印のまま出すレースも）。
     """
 
     def markdown(self, forecast: dict[str, Any]) -> str:
         typed = TypedForecast.of(forecast)
         judged = typed.race_type.judged
-        lines = [f"# {forecast['title']} の全頭の予想根拠", "", *(self._typed_head(forecast, typed) if judged else self._head(forecast)), ""]
+        head = self._typed_head(forecast, typed) if typed.decided else self._head(forecast)
+        if typed.graded and not typed.decided:
+            head.insert(0, f"- {typed.type_line()}")
+        lines = [f"# {forecast['title']} の全頭の予想根拠", "", *head, ""]
+        if typed.stakes_note or typed.stakes_led:
+            lines += self._stakes_ranking(forecast)
         fixed = corrected_win(forecast) if judged else {}
         for horse in forecast["horses"]:
             lines += self._horse(self._as_notified(horse, typed, fixed) if judged else horse)
         return "\n".join(lines)
+
+    @staticmethod
+    def _stakes_ranking(forecast: dict[str, Any]) -> list[str]:
+        names = {horse["horse_no"]: horse["horse_name"] for horse in forecast["horses"]}
+        if signs := forecast.get("stakes_signs"):
+            return _sign_ranking(forecast, signs, names)
+        lines = ["## 重賞特化予想", "",
+                 "3着以内の予想に、同じ重賞へ同じ前走から来た馬が過去に市場の予想をどれだけ上回ったかを加味した順位です。"
+                 "補正は順位だけに使い、組の期待値には加えません。", "",
+                 "| 順位 | 馬番 | 馬名 | 同じ前走の延べ頭数 | 補正（ポイント） |", "|---:|---:|---|---:|---:|"]
+        for rank, row in enumerate(forecast["stakes_forecast"], 1):
+            number = row["horse_no"]
+            change = f"{100 * row['adjustment']:+.2f}" if row["starts"] else "補正なし"
+            lines.append(f"| {rank} | {number} | {names[number]} | {row['starts']} | {change} |")
+        return [*lines, ""]
 
     def _head(self, forecast: dict[str, Any]) -> list[str]:
         marks = " ".join(f"{horse['mark']}{horse['horse_no']}" for horse in forecast["horses"] if horse["mark"] != _NO_MARK)
@@ -119,3 +140,18 @@ class ReasonDocument:
             details = "／".join(f"{detail['name']} {detail['value']}" for detail in point["details"])
             texts.append(f"「{point['category']}」{point['effect']:+.1f}ポイント（{details}）")
         return "、".join(texts)
+
+
+def _sign_ranking(forecast: dict[str, Any], signs: dict[str, Any], names: dict[int, str]) -> list[str]:
+    """重賞の型で作った順位（``StakesSignForecast``）の表と、消 にした馬。"""
+    lines = [f"## 重賞特化予想（{signs['name']} の型）", "",
+             f"単勝の市場の確率に、{signs['name']} の過去 {signs['editions']} 開催から学んだ型の補正（勝ち馬の型・危険の合図・穴の型・来ない型）を足した順位です。"
+             "◎ は補正した1着の確率、相手は補正した3着以内の確率で決めます。補正は印と、買い目の馬の絞り込みだけに使い、組の期待値には加えません。", "",
+             "| 順位 | 印 | 馬番 | 馬名 | 1着（市場 → 補正） | 3着以内 | 当てはまった型 |", "|---:|---|---:|---|---|---:|---|"]
+    for rank, row in enumerate(forecast["stakes_forecast"], 1):
+        number = row["horse_no"]
+        lines.append(f"| {rank} | {row['mark'] or _NO_MARK} | {number} | {names[number]} | {row['base_win']:.1%} → {row['win']:.1%} | "
+                     f"{row['score']:.1%} | {row['signs']} |")
+    for row in signs["dropped"]:
+        lines.append(f"- 消 {row['horse_no']} {names[row['horse_no']]}: {row['reason']}")
+    return [*lines, ""]

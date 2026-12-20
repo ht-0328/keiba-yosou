@@ -8,7 +8,6 @@ from typing import Any
 
 from 共通.render import Table, to_markdown
 
-from 今週の予想.day_planner import GRADED_CLASSES
 from 今週の予想.forecast_store import ForecastStore
 from 今週の予想.mark_rule import OUT_MARK, TOP_MARK
 from 今週の予想.plan_store import PlanStore
@@ -96,13 +95,13 @@ class DaySummary:
         first = {mark: number for number, mark in reversed(list(marks.items()))}
         dangers = [number for number, mark in marks.items() if mark == OUT_MARK]
         name, klass = header.get("レース名") or "", header.get("クラス") or ""
-        judged = found.race_type.judged
+        judged = found.decided
         return [f"{header.get('競馬場', '')} {header.get('R', '')}R",
                 f"{name}（{klass}）" if name else klass,
                 f"{header.get('コース', '')} {header.get('距離', '')}m {header.get('頭数', '')}頭",
                 header.get("発走", ""),
                 forecast["timing"],
-                found.type_line().removeprefix("型: ").split("（", 1)[0] if judged else LATER_CELL,
+                found.type_line().removeprefix("型: ").split("（", 1)[0] if judged or found.graded else LATER_CELL,
                 _horse_text(by_number.get(first.get(TOP_MARK))),
                 _horse_text(by_number.get(first.get("○"))),
                 _horse_text(by_number.get(first.get("▲"))),
@@ -137,7 +136,7 @@ class DaySummary:
     @staticmethod
     def _featured(forecast: dict[str, Any], found: TypedForecast) -> bool:
         """短い版に文を載せるレースか（平地の重賞か、型の買い目の出たレース）。"""
-        return bool(found.bets.tickets) or str((forecast.get("header") or {}).get("クラス", "")) in GRADED_CLASSES
+        return bool(found.bets.tickets) or found.graded
 
 
 def _horse_text(horse: dict[str, Any] | None) -> str:

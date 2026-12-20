@@ -7,6 +7,8 @@ from typing import Any
 from 共通.render import Table
 
 from 今週の予想.race_grades import RaceGrades
+from 今週の予想.stakes_forecast import stakes_note
+from 今週の予想.ticket_rules import is_graded
 
 #: 表の見出し。
 HEADERS: tuple[str, ...] = (
@@ -20,6 +22,11 @@ class ForecastTable:
     def table(self, forecast: dict[str, Any]) -> Table:
         rows = [self._row(horse) for horse in forecast["horses"]]
         note = f"時点: {forecast['timing']}（{forecast['timing_reason']}）。予想: {forecast['model']}。"
+        if is_graded(forecast.get("header")):
+            note += " 勝負（重賞）。"
+            if ranking := stakes_note(forecast):
+                note += f"{ranking}。"
+            note += " ◎ の単勝の"
         note += f" {RaceGrades.from_dict(forecast).text()}（{RaceGrades.legend()}）。"
         if forecast.get("pool_free"):
             note += " 券種のオッズが無いので、券種オッズなしのモデルで予想した。"

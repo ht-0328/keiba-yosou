@@ -171,7 +171,8 @@ def test_展開の見送りは本命の買い目だけを外し_クラスの見�
     # 予想に推定脚質が残っていなければ（前の版）、渡された推定脚質で判定する
     assert TypedForecast.of(typed_forecast(EIGHT, EIGHT_ODDS, own=VIEW), slow).bets.yen == 1700
     graded = TypedForecast.of(typed_forecast(EIGHT, EIGHT_ODDS, own=VIEW, klass="G3"))
-    assert graded.stakes() == [] and graded.aim == "見送り"
+    assert graded.stakes() == [] and graded.aim == "勝負"
+    assert graded.type_line().startswith("型: 期待値狙い → 勝負（重賞。")
     assert graded.bets.line() == f"買い目: なし（◎ と ☆ の買い目は見送り（オープン以上のレース（G3）で、◎ が勝ち切りにくい）。{NO_CANDIDATES}）"
 
 
@@ -240,31 +241,33 @@ STAKES = stakes_tickets({(1, 2, 3): 1.30, (2, 3, 4): 1.10}, {(2, 3, 4): 1.50})
 
 def test_平地の重賞は_的中狙いでも_重賞の買い目だけを出す() -> None:
     typed = TypedForecast.of(typed_forecast(EIGHT, EIGHT_ODDS, own=PLAIN, top3={1: 0.72, 2: 0.61}, klass="G3", tickets=STAKES))
-    assert typed.race_type.kind == HIT and typed.aim == "的中狙い"
+    assert typed.race_type.kind == HIT and typed.aim == "勝負"
     assert typed.stakes() == [("3連複", "010203", 200), ("3連複", "020304", 200), ("3連単", "020304", 100)]
     assert typed.bets.graded_stakes() == typed.stakes() and not typed.bets.type_bought and typed.bets.yen == 500
     assert len(typed.bets.parts) == 2 and typed.bets.parts[0].startswith("3連複 ") and typed.bets.parts[1].startswith("3連単 ")
     assert typed.bets.parts[0].endswith("各 200円（2点 400円。重賞の買い目。組の期待値 1.10〜1.30）")
     assert typed.bets.parts[1].endswith("各 100円（1点 100円。重賞の買い目。組の期待値 1.50）")
     # 型の行は「見送り」と言わず、印の買い目を出さないことだけを言う。印の無い馬が入っていても知らせない（組の期待値で選ぶ買い目なので）
-    assert typed.type_line() == ("型: 的中狙い（1・2番人気の 1・2 の3着以内の確率の合計 1.33（1.30 以上）。"
+    assert typed.type_line() == ("型: 的中狙い → 勝負（重賞。1・2番人気の 1・2 の3着以内の確率の合計 1.33（1.30 以上）。"
                                  "人気上位で決まる見込みで、配当が見合わないので印の買い目は出さない）")
     assert typed.bet_note() == f"※ {HIT_STAKES_NOTE}"
     # 重賞でない的中狙いのレースは、候補があっても買い目を出さない。候補の無い重賞は、その理由も添える
     plain = TypedForecast.of(typed_forecast(EIGHT, EIGHT_ODDS, own=PLAIN, top3={1: 0.72, 2: 0.61}, tickets=STAKES))
     assert plain.stakes() == [] and plain.bets.line() == f"買い目: なし（{HIT_REASON}）"
     empty = TypedForecast.of(typed_forecast(EIGHT, EIGHT_ODDS, own=PLAIN, top3={1: 0.72, 2: 0.61}, klass="G3"))
-    assert empty.stakes() == [] and empty.aim == "見送り" and empty.bets.line() == f"買い目: なし（{HIT_REASON}。{NO_CANDIDATES}）"
+    assert empty.stakes() == [] and empty.aim == "勝負" and empty.bets.line() == f"買い目: なし（{HIT_REASON}。{NO_CANDIDATES}）"
+    assert empty.type_line().startswith("型: 的中狙い → 勝負（重賞。")
 
 
 def test_平地の重賞は_期待値狙いと高配当狙いでも_重賞の買い目をいちばん後ろの行で足す() -> None:
     # G1 なので ◎ と ☆ の買い目は見送り（クラスのロジック）。重賞の買い目は見送らない
     graded = TypedForecast.of(typed_forecast(EIGHT, EIGHT_ODDS, own=VIEW, klass="G1", tickets=STAKES))
     assert graded.stakes() == graded.bets.graded_stakes() == [("3連複", "010203", 200), ("3連複", "020304", 200), ("3連単", "020304", 100)]
-    assert graded.aim == "期待値狙い" and not graded.bets.type_bought
+    assert graded.aim == "勝負" and not graded.bets.type_bought
     assert graded.bet_note() == "※ ◎ と ☆ の買い目は見送り（オープン以上のレース（G1）で、◎ が勝ち切りにくい）"
     # 大荒れの買い目も買うレースは、大荒れの買い目のあとに重賞の買い目
     upset = TypedForecast.of(big_upset(typed_forecast(EIGHT, EIGHT_ODDS, own=VIEW, klass="G1", tickets=STAKES)))
+    assert upset.race_type.kind == UPSET and upset.aim == "勝負"
     assert upset.bets.upset_stakes() and upset.stakes() == [*upset.bets.upset_stakes(), *upset.bets.graded_stakes()]
     assert upset.bets.mark_tickets == tuple(upset.bets.upset_stakes())
 

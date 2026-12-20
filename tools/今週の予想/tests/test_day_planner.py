@@ -59,7 +59,7 @@ def test_財布は_初めの額と買い目の記録から残高を数え_予算
     assert wallet.budget(names.MATCH, day) == 4_700 and not wallet.stopped(day)
 
 
-def test_計画は_Eの大きい順に3つまで勝負にし_複勝の買い方に合わない重賞はノルマにせず複勝を買わない(store: ReviewStore, tmp_path: Path, con):
+def test_重賞は複勝の候補がなくても勝負にし_ほかはEの大きい順に3つまで勝負にする(store: ReviewStore, tmp_path: Path, con):
     planner = DayPlanner(Wallet(store, tmp_path / "財布.json"))
     forecasts = [
         _forecast("2026101105040401", "G3", [1.0, 1.0, 1.1]),                 # 複勝の買い方に合う馬がいない重賞 → 勝負レースの複勝は買わない（重賞の買い目で勝負）
@@ -72,7 +72,7 @@ def test_計画は_Eの大きい順に3つまで勝負にし_複勝の買い方�
         _forecast("2026101105040408", "1勝クラス", [1.1, 1.0, 1.0]),          # E = 0
     ]
     plans = {plan.rid[-2:]: plan for plan in planner.plan(con, date(2026, 10, 11), forecasts)}
-    assert plans["01"].kind == NO_BET and plans["01"].graded and not plans["01"].picks and "重賞の買い目で勝負する" in plans["01"].reason
+    assert plans["01"].kind == names.MATCH and plans["01"].graded and not plans["01"].buys
     assert [plans[no].kind for no in ("02", "03", "04")] == [names.MATCH] * 3 and plans["05"].kind == NO_BET and "上位3つ" in plans["05"].reason
     assert plans["06"].kind == NO_BET and plans["07"].kind == NO_BET and plans["08"].kind == NO_BET
     # 勝負レース: 線以上の馬だけ、1.40 以上は 2単位（ケリー基準の4分の1の中）。02 は 1.6（2単位 → 3,200 だがケリーで 1,600 以上に収まる）と 1.3（1単位）
@@ -81,12 +81,36 @@ def test_計画は_Eの大きい順に3つまで勝負にし_複勝の買い方�
     assert plans["02"].stake_yen <= plans["02"].budget_yen == 5_000
 
 
+def test_複勝が一日の上限を超えても重賞は勝負のまま複勝だけを外す(store: ReviewStore, tmp_path: Path, con):
+    wallet = Wallet(store, tmp_path / "財布.json")
+    day = date(2026, 10, 11)
+    forecasts = [_forecast(f"20261011050404{no:02}", klass, [1.6, 1.6, 1.6])
+                 for no, klass in enumerate(("1勝クラス", "2勝クラス", "3勝クラス", "G1"), start=1)]
+    forecasts.append(_forecast("2026101105040405", "G2", [1.3]))
+    plans = DayPlanner(wallet).plan(con, day, forecasts)
+    assert sum(plan.place_yen for plan in plans) == wallet.day_cap(day)
+    assert all(plan.kind == names.MATCH for plan in plans)
+    assert not plans[-1].picks and "上限" in plans[-1].reason
+
+
+def test_オッズが無い重賞も勝負にし_買い目もノルマ日の予備も作らない(store: ReviewStore, tmp_path: Path, con):
+    planner = DayPlanner(Wallet(store, tmp_path / "財布.json"))
+    day = date(2026, 10, 11)
+    graded = {**_stakes_forecast("木曜"), "odds_known": False}
+    pending, = planner.plan(con, day, [graded])
+    assert pending.kind == names.MATCH and pending.graded and "オッズ待ち" in pending.reason
+    assert not pending.buys and not pending.budget_yen
+    other = _forecast("2026101105040401", "1勝クラス", [1.1, 1.0])
+    plans = planner.plan(con, day, [graded, other])
+    assert {plan.rid: plan.kind for plan in plans} == {graded["rid"]: names.MATCH, other["rid"]: NO_BET}
+
+
 def test_勝負も重賞も無い日は_最大の期待値のレースをノルマ日の予備にする(store: ReviewStore, tmp_path: Path, con):
     planner = DayPlanner(Wallet(store, tmp_path / "財布.json"))
     forecasts = [_forecast("2026101105040401", "1勝クラス", [1.2, 1.0]), _forecast("2026101105040402", "2勝クラス", [1.1, 1.0]),
                  _forecast("2026101105040403", "木曜", [1.3, 1.0], odds_known=False)]
     plans = {plan.rid[-2:]: plan for plan in planner.plan(con, date(2026, 10, 11), forecasts)}
-    assert set(plans) == {"01", "02"}   # オッズの無い木曜の予想は計画しない
+    assert set(plans) == {"01", "02"}   # オッズの無い木曜の予想は重賞以外を計画しない
     assert plans["01"].kind == names.POLICY_DAY and len(plans["01"].picks) == 1 and plans["01"].picks[0].yen == 400 and plans["02"].kind == NO_BET
 
 
@@ -262,6 +286,8 @@ def _stakes_forecast(timing: str = "当日") -> dict:
     1点は期待値が線に届かない）。"""
     forecast = _forecast("2026101105040411", "G1", [1.0, 1.0, 1.1])
     forecast["timing"] = timing
+    for horse in forecast["horses"]:
+        horse.update(win_odds=3.0, place_odds_low=1.5, popularity=horse["horse_no"] + 3, danger_score=0.0)
     forecast["tickets"] = [
         {"rule": STAKES_TRIO_LABEL, "ticket_type": "3連複", "combo": "010203", "horses": [1, 2, 3], "label": "1-2-3", "value": 1.3, "odds": 60.0, "dropped": ""},
         {"rule": STAKES_TRIFECTA_LABEL, "ticket_type": "3連単", "combo": "020103", "horses": [2, 1, 3], "label": "2→1→3", "value": 1.2, "odds": 420.0, "dropped": ""},
@@ -280,10 +306,8 @@ def test_当日の予想の重賞は_重賞の買い目を_勝負レースの予
     # 3連複・3連単の順で、それぞれ期待値の高い順。外した組と、期待値が線（1.0）に届かない組は買わない
     assert [(pick.ticket_type, pick.combo, pick.odds, pick.yen) for pick in stakes] == [
         ("3連複", "010203", 60.0, 500), ("3連単", "010203", 350.0, 200), ("3連単", "020103", 420.0, 200)]
-    assert plan.kind == NO_BET and not plan.picks
+    assert plan.kind == names.MATCH and not plan.picks
     assert "組の期待値 1.00 以上の組を期待値の高い順に買う（3連複（重賞） 1点（500円ずつ）・3連単（重賞） 2点（200円ずつ）。" in plan.ticket_reason
-    # 重賞がある日は、ノルマ参加（日）の予備を作らない
-    assert plan.kind != names.POLICY_DAY
     recorded = BetRecorder(store)
     assert recorded.record([plan], "2026-10-11T10:00:00") == 3
     bets = store.read(names.BETS_TABLE)
@@ -293,17 +317,17 @@ def test_当日の予想の重賞は_重賞の買い目を_勝負レースの予
 def test_重賞の買い目は前日の予想では買わず_重賞でなければ買わず_候補が無ければ理由を出し_勝負用の財布が止まりの線を割れば止める(store: ReviewStore, tmp_path: Path, con):
     wallet = Wallet(store, tmp_path / "財布.json")
     before = DayPlanner(wallet).plan(con, date(2026, 10, 11), [_stakes_forecast("前日")])[0]
-    assert not before.tickets and "当日の予想で買う" in before.ticket_reason
+    assert before.kind == names.MATCH and not before.buys and "当日の予想で買う" in before.ticket_reason
     other = _stakes_forecast()
     other["header"]["クラス"] = "3勝クラス"
     assert not [pick for pick in DayPlanner(wallet).plan(con, date(2026, 10, 11), [other])[0].tickets if pick.kind == names.MATCH_STAKES]
     empty = _stakes_forecast()
     empty["tickets"] = []
     none = DayPlanner(wallet).plan(con, date(2026, 10, 11), [empty])[0]
-    assert not none.tickets and "重賞の買い目は、組の期待値 1.00 以上の3連複・3連単が無いので出さない" in none.ticket_reason
+    assert none.kind == names.MATCH and not none.buys and "重賞の買い目は、組の期待値 1.00 以上の3連複・3連単が無いので出さない" in none.ticket_reason
     store.write(names.BETS_TABLE, _lost_bet(names.MATCH, 40_000))
     stopped = DayPlanner(wallet).plan(con, date(2026, 10, 11), [_stakes_forecast()])[0]
-    assert not [pick for pick in stopped.tickets if pick.kind == names.MATCH_STAKES] and "70%" in stopped.ticket_reason
+    assert stopped.kind == names.MATCH and not stopped.buys and "70%" in stopped.ticket_reason
 
 
 def _lost_bet(kind: str, yen: int):

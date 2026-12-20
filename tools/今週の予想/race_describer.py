@@ -36,9 +36,9 @@ class RaceDescriber:
         typed = TypedForecast.of(forecast)
         marks = typed.marks or _old_marks(forecast)
         lines = [f"### {forecast['title']}", f"時点: {forecast['timing']}（{forecast['timing_reason']}）。",
-                 typed.type_line() if typed.race_type.judged else LATER,
+                 typed.type_line() if typed.decided or typed.graded else LATER,
                  *self._mark_lines(forecast, marks, typed.reasons if typed.marks else _old_reasons(forecast))]
-        if typed.race_type.judged:
+        if typed.decided:
             lines += [typed.bets.line(), *([typed.bet_note()] if typed.bet_note() else [])]
         top = next((horse for horse in forecast["horses"] if _number_of(horse) is not None and marks.get(_number_of(horse)) == TOP_MARK), None)
         story = (top or {}).get("story") or {}

@@ -33,9 +33,11 @@ from 今週の予想.danger_finder import DangerFinder
 from 今週の予想.danger_reasons import DangerReasons
 from 今週の予想.forecast_tickets import ForecastTickets
 from 今週の予想.high_payout_picker import HighPayoutPicker
-from 今週の予想.ticket_rules import GRADED_CLASSES
+from 今週の予想.ticket_rules import is_graded
 from 今週の予想.danger_first import DangerFirst
 from 今週の予想.stakes_combo_pick import StakesComboPick
+from 今週の予想.stakes_forecast import SIGNS, SIGNS_ERROR, StakesForecast
+from 今週の予想.stakes_sign_forecast import StakesSignForecast
 from 今週の予想.estimated_styles import EstimatedStyles
 from 今週の予想.forecast_inputs import ForecastInputs
 from 今週の予想.forecast_version import FORECAST_VERSION
@@ -154,6 +156,7 @@ class RaceForecaster:
         grades = self._grader.grade(con, race_id, chosen, horses)
         odds_known = chosen is not PredictionTiming.THURSDAY
         race_day = chosen is PredictionTiming.RACE_DAY
+        graded = is_graded(header)
         reverse = self._reverse.probability(marked) if race_day else None
         table = marked.assign(**{columns.TRIO_UPSET: grades.trio_upset, columns.REVERSE_EXACTA: self._reverse.buys(reverse)})
         forecast = {
@@ -161,18 +164,35 @@ class RaceForecaster:
             "timing": chosen.label, "timing_reason": reason, "pool_free": explained.pool_free,
             columns.WIN_VALUE_BAND: band, **grades.as_dict(), "odds_known": odds_known,
             "made_at": datetime.now().isoformat(timespec="seconds"), "horses": horses,
-            "tickets": self._tickets.build(con, race_id, table, band, odds_known, race_day, graded=str(header.get("クラス", "")) in GRADED_CLASSES),
+            "tickets": self._tickets.build(con, race_id, table, band, odds_known, race_day, graded=graded),
             columns.REVERSE_EXACTA: None if reverse is None else {"probability": reverse, "line": REVERSE_LINE, "buys": self._reverse.buys(reverse)},
             columns.HIGH_PAYOUT: self._tickets.high_payout_conditions() if race_day else None,
             columns.PUBLIC_RULE: self._public.judge(con, race_id, marked) if race_day else None,
             "pace": self._pace(race_id),
             "inputs": ForecastInputs().of(con, race_id),
         }
+        if race_day and graded:
+            forecast["stakes_forecast"] = StakesForecast().build(con, forecast, DangerFirst.of(forecast).dangers)
+            # 型を持つ重賞は、その重賞の型で補正した順位に差し替える（型の無い重賞は、前走の経路で補正した順位のまま）。
+            signed = self._signed(con, forecast)
+            if signed is not None:
+                forecast["stakes_forecast"] = signed.pop("rows")
+                forecast[SIGNS] = signed
         return self._with_stakes_chosen(forecast)
 
     @staticmethod
+    def _signed(con: duckdb.DuckDBPyConnection, forecast: dict[str, Any]) -> dict[str, Any] | None:
+        """重賞の型で補正した順位（型の無い重賞は None）。失敗しても重賞の予想は止めず、前走の経路の順位のまま出す
+        （発走前の通知は1回きりで、やり直す時間が無い）。失敗は隠さず、予想の結果の ``SIGNS_ERROR`` に残して通知の1行に出す。"""
+        try:
+            return StakesSignForecast().build(con, forecast)
+        except Exception as error:  # noqa: BLE001  どの失敗でも、予想そのものは出す
+            forecast[SIGNS_ERROR] = f"{type(error).__name__}: {error}"
+            return None
+
+    @staticmethod
     def _with_stakes_chosen(forecast: dict[str, Any]) -> dict[str, Any]:
-        """平地の重賞の重賞の買い目を、候補から選んだ組（と、消 の馬を含むので飛ばした組）だけにする（``StakesComboPick``）。重賞でなければそのまま。"""
+        """平地重賞の買い目を、候補から選んだ組と、消 の馬を含むので飛ばした組だけにする。"""
         chosen = StakesComboPick.of(forecast, DangerFirst.of(forecast).dangers)
         return {**forecast, "tickets": chosen.kept(forecast["tickets"])} if chosen.graded else forecast
 

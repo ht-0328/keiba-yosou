@@ -73,6 +73,7 @@ def test_まとめは_見出し_一覧_買うレース_競馬場ごとのレー�
     assert _cells(rows[0]) == ["東京 1R", "未勝利", "芝・左 1200m 16頭", "09:50", "前日", "当日に決める", "3 馬A（1番人気）", "7 馬B（1番人気）",
                                "2 馬C（1番人気）", "9 馬D（1番人気）", "当日に決める"]
     assert _cells(rows[1])[1] == "テスト記念（G3）"
+    assert _cells(rows[1])[5] == "勝負" and _cells(rows[1])[-1] == "当日に決める"
     # 買うレースは、型の買い目の出たレースだけ（前からの計画の表は出さない）
     assert NOTHING_BOUGHT_TEXT in text and "| レース | 時点 | 参加の種類 |" not in text and "実際に買う" not in text
     # レースの文は3つ（東京 1R・東京 11R・京都 5R の順）

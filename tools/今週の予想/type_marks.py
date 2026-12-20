@@ -60,7 +60,7 @@ class TypeMarks:
         ranked = by_probability(forecast, left_out)
         view = own or ranked
         values = corrected_values(forecast)
-        popularity = _popularity(forecast)
+        popularity = popularities(forecast)
         fixed: list[int] = []
         buys = False
         skip = TypeSkip()
@@ -79,7 +79,7 @@ class TypeMarks:
             skip = TypeSkip.of(forecast, top, styles)
             shown = _top_words(buys, skip)
             reasons = {top: f"単勝 {TOP_ODDS_LIMIT:.0f}倍以下の馬の中で期待値がいちばん高い（{values[top]:.2f}。{shown}）"}
-        star = None if race_type.kind == HIT else _star(values, popularity, (*left_out, *danger.revived, *((top,) if buys else ())))
+        star = None if race_type.kind == HIT else star_of(values, popularity, (*left_out, *danger.revived, *((top,) if buys else ())))
         if star is not None and star != top:
             reasons[star] = (f"{popularity[star]}番人気で期待値 {values[star]:.2f}"
                              f"（{STAR_POPULARITY}番人気以下で期待値 {STAR_VALUE_LINE:.2f} 以上の馬の中でいちばん高い）")
@@ -123,7 +123,7 @@ def _value_top(forecast: dict[str, Any], values: dict[int, float], danger: Dange
     return min(capped or found, key=lambda number: (-values[number], number), default=None)
 
 
-def _star(values: dict[int, float], popularity: dict[int, int], excluded: tuple[int, ...]) -> int | None:
+def star_of(values: dict[int, float], popularity: dict[int, int], excluded: tuple[int, ...]) -> int | None:
     """☆ の馬（いなければ None）。同じ期待値なら馬番の小さい馬。"""
     found = [number for number, place in popularity.items()
              if place >= STAR_POPULARITY and number not in excluded and values.get(number, 0.0) >= STAR_VALUE_LINE]
@@ -151,7 +151,7 @@ def _note_reasons(forecast: dict[str, Any], notes: list[int], danger: DangerFirs
     return {**plain, **{number: danger.reasons[number] for number in notes if number in danger.reasons}}
 
 
-def _popularity(forecast: dict[str, Any]) -> dict[int, int]:
+def popularities(forecast: dict[str, Any]) -> dict[int, int]:
     """馬番 → 単勝人気（人気の無い馬は入らない）。"""
     found = {}
     for horse in forecast.get("horses") or []:
