@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from 今週の予想.combo_bargain import ComboBargain
 from 今週の予想.race_type import HIT, UPSET, VALUE, RaceType
 from 今週の予想.race_forecaster import RaceForecaster
 from 今週の予想.stakes_combo_pick import DANGER_DROPPED, NO_CANDIDATES, ONLY_DANGERS
 from 今週の予想.tests.typed_sample import big_upset, huge_upset, stakes_tickets, typed_forecast
-from 今週の予想.type_bets import HIT_REASON, HIT_STAKES_NOTE
+from 今週の予想.type_bets import EXACTA_LINE, HIT_REASON, HIT_STAKES_NOTE
 from 今週の予想.type_marks import star_of
 from 今週の予想.typed_forecast import TypedForecast
 
@@ -88,6 +89,21 @@ def test_本命は期待値1位_相手は見立ての順_疑った馬は注_本�
         "単勝 8 300円 ／ 複勝 8 500円 ／ 3連複 軸1頭流し 軸 8 − 相手 4・5・7 各 300円（5点 1,700円。☆ の期待値 1.25）")
     assert typed.bets.yen == 7700 and typed.bets.type_bought and typed.aim == "期待値狙い" and typed.bet_note() == ""
     assert typed.type_line() == "型: 期待値狙い（1・2番人気に 消 か 注 の馬がいる・3連複の荒れ具合の予測が無い）"
+
+
+def test_本命の馬単は_割安さが線に届かない組を除き_理由に書く() -> None:
+    # 単勝オッズから見た勝率（market_win）があるので割安さを出せる。相手 5・4・1・3 のうち、線に届かない組だけを馬単から除く
+    # 1 は、直した確率も見立ても市場よりずっと低い相手
+    base = typed_forecast({**EIGHT, 1: 0.10}, EIGHT_ODDS, own={**VIEW, 7: (0.05, 0.40)})
+    forecast = {**big_upset(base), "trio_upset": None}
+    typed, bargain = TypedForecast.of(forecast), ComboBargain.of(forecast)
+    exactas = [combo for ticket, combo, _ in typed.stakes() if ticket == "馬単"]
+    mates = [number for number, mark in typed.marks.items() if mark in ("○", "▲", "△")]
+    kept = {f"07{mate:02d}" for mate in mates if bargain.ordered_ratio((7, mate)) >= EXACTA_LINE}
+    assert set(exactas) == kept and 0 < len(kept) < len(mates)
+    assert "0701" not in exactas and "7→1" in typed.bets.line() and "割安でないので除く" in typed.bets.line()
+    # 単勝・複勝・3連単は変えない
+    assert typed.stakes()[:2] == TOP_HEAD[:2] and sum(ticket == "3連単" for ticket, _, _ in typed.stakes()) == 20
 
 
 def test_消にした馬は_印にも買い目にも入らない() -> None:
@@ -194,7 +210,7 @@ def test_展開の見送りは本命の買い目だけを外し_クラスの見�
 
 def test_大荒れの見込みで本命の見立てが低ければ_本命か対抗を含む印の3連複を別の行で買う() -> None:
     typed = TypedForecast.of(big_upset(typed_forecast(EIGHT, EIGHT_ODDS, own=VIEW)))
-    # ◎7 は見立て 4位。◎か○（5）を含む、印の7頭（◎○▲△△注注）の3連複のうち、大穴（単勝 20倍以上）が入り、割安でない組を除いて買う。
+    # ◎7 は見立て 4位。◎か○（5）を含む、印の7頭（◎○▲△△注注）の3連複のうち、大穴（単勝 20倍以上）が入り、割安さが 1.3 以上の組を買う。
     # 印の7頭の中の大穴は ◎ の 7（20倍）だけなので、どの組も 7 を含む（○ の 5 を含んでも、7 の無い組は買わない）。☆ の 8 は相手に入れない
     assert typed.race_type.kind == UPSET and typed.aim == "高配当狙い"
     upset = typed.bets.upset_stakes()
@@ -202,7 +218,7 @@ def test_大荒れの見込みで本命の見立てが低ければ_本命か対�
     trios = [{int(combo[index:index + 2]) for index in (0, 2, 4)} for _, combo, _ in upset]
     assert all(ticket == "3連複" and yen == 100 for ticket, _, yen in upset) and all(7 in trio and trio <= {1, 2, 3, 4, 5, 6, 7} for trio in trios)
     assert len(typed.bets.parts) == 3 and typed.bets.parts[2].startswith("3連複 ")
-    assert typed.bets.parts[2].endswith("。3連複は大荒れの見込み。◎ は見立て 4位なので、◎か○を含む印の組のうち、大穴（単勝 20倍以上）が入る組（割安でない組は除く））")
+    assert typed.bets.parts[2].endswith("。3連複は大荒れの見込み。◎ は見立て 4位なので、◎か○を含む印の組のうち、大穴（単勝 20倍以上）が入る組（割安さ 1.3 未満の組は除く））")
     assert typed.type_line() == "型: 高配当狙い（1・2番人気に 消 か 注 の馬がいる・3連複は大荒れの見込み）"
     assert typed.reasons[6] == ("ひもの候補（見立て 7位。◎ の3連単の3着に入れる。3連複が大荒れの見込みなので、割安で大穴（単勝 20倍以上の馬）の入る組なら、"
                                 "大荒れの買い目の相手に入れる）")

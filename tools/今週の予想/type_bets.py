@@ -13,6 +13,7 @@ from 今週の予想.bet_group import BetGroup
 from 今週の予想.bet_row import BetRow
 from 今週の予想.bet_shapes import BetShapes
 from 今週の予想.big_upset_pick import BigUpsetPick
+from 今週の予想.combo_bargain import ComboBargain
 from 今週の予想.corrected_win import corrected_values
 from 今週の予想.danger_first import DangerFirst
 from 今週の予想.huge_upset_pick import HUGE_UPSET, LONGSHOT_WORDS, THIRD_WORDS, HugeUpsetPick
@@ -24,6 +25,8 @@ from 今週の予想.type_skip import TypeSkip
 
 #: ◎ の買い目を買う線（◎ = 期待値1位の馬の、直した1着の確率 × 単勝オッズ）。
 TOP_VALUE_LINE = 1.20
+#: ◎ の馬単で買う組の割安さの線（1.0 未満の組は、予想がオッズより来ないと見ている組）。
+EXACTA_LINE = 1.0
 #: ☆ の線: 大穴（単勝 20倍以上。``longshot_odds.LONGSHOT_ODDS``）で、期待値がこの値以上の馬。
 STAR_VALUE_LINE = 1.10
 #: 1点の金額（円）。当たりやすく回収率の高かった買い目ほど厚くする。◎ の単勝・複勝・馬単の1点・3連単の1点。
@@ -58,6 +61,7 @@ class TypeBets:
 
     - 的中狙い: 印の買い目を出さない（印の形で買うと、過去のどの期間でも回収率が 100% を割った）。平地の重賞なら、重賞の買い目だけを出す。
     - 期待値狙い・高配当狙い: ◎ の期待値が ``TOP_VALUE_LINE`` 以上なら、単勝 ◎・複勝 ◎・馬単 ◎→○▲△△・3連単 ◎→○▲△△→○▲△△注。
+      馬単は、割安さ（``ComboBargain``）が ``EXACTA_LINE`` 以上の組だけ（割安さを出せないレースは全部）。
       ☆ がいれば、単勝 ☆・複勝 ☆・3連複 ☆−◎○▲ の2頭（3点）。☆ の買い方をする大穴が ◎ 自身（◎ の買い目を買わないレース）なら、
       単勝 ◎・複勝 ◎・3連複 ◎−○▲△ の2頭（3点）。
     - 大荒れ（高配当狙いで、3連複の荒れ具合が大荒れの見込みのレース）: ``BigUpsetPick`` が選んだ3連複の組（◎か○を含む印の組のうち、
@@ -220,17 +224,28 @@ class TypeBets:
 
 
 def _top_part(forecast: dict[str, Any], marks: RaceMarks) -> BetGroup:
-    """◎ の買い目: 単勝 ◎・複勝 ◎・馬単 ◎→○▲△△・3連単 ◎→○▲△△→○▲△△注（2着と3着は別の馬）。"""
+    """◎ の買い目: 単勝 ◎・複勝 ◎・馬単 ◎→○▲△△ のうち割安でない組を除いたもの・3連単 ◎→○▲△△→○▲△△注（2着と3着は別の馬）。"""
     top = marks.top
+    exactas = _exacta_mates(forecast, marks)
     thirds = (*marks.mates, *marks.notes)
     trifectas = [(top, second, third) for second in marks.mates for third in thirds if second != third]
     tickets = ((WIN, f"{top:02d}", TOP_WIN_YEN), (PLACE, f"{top:02d}", TOP_PLACE_YEN),
-               *((EXACTA, _code(top, mate), TOP_EXACTA_YEN) for mate in marks.mates),
+               *((EXACTA, _code(top, mate), TOP_EXACTA_YEN) for mate in exactas),
                *((TRIFECTA, _code(*combo), TOP_TRIFECTA_YEN) for combo in trifectas))
     rows = (*_rows(WIN, [str(top)], TOP_WIN_YEN), *_rows(PLACE, [str(top)], TOP_PLACE_YEN),
-            *_rows(EXACTA, [f"{top}→{mate}" for mate in marks.mates], TOP_EXACTA_YEN),
+            *_rows(EXACTA, [f"{top}→{mate}" for mate in exactas], TOP_EXACTA_YEN),
             *_rows(TRIFECTA, ["→".join(str(number) for number in combo) for combo in trifectas], TOP_TRIFECTA_YEN))
-    return BetGroup(TOP_BETS, tickets, rows, f"◎ の期待値 {corrected_values(forecast)[top]:.2f}")
+    cut = [mate for mate in marks.mates if mate not in exactas]
+    note = f"。馬単の {'・'.join(f'{top}→{mate}' for mate in cut)} は割安でないので除く" if cut else ""
+    return BetGroup(TOP_BETS, tickets, rows, f"◎ の期待値 {corrected_values(forecast)[top]:.2f}{note}")
+
+
+def _exacta_mates(forecast: dict[str, Any], marks: RaceMarks) -> tuple[int, ...]:
+    """◎ の馬単で2着に置く馬: ○▲△△ のうち、◎→相手 の割安さが ``EXACTA_LINE`` 以上の馬。割安さを出せないレースは ○▲△△ の全部。"""
+    bargain = ComboBargain.of(forecast, marks.dangers)
+    if bargain is None:
+        return tuple(marks.mates)
+    return tuple(mate for mate in marks.mates if bargain.ordered_ratio((marks.top, mate)) >= EXACTA_LINE)
 
 
 def _star_part(forecast: dict[str, Any], marks: RaceMarks) -> BetGroup:

@@ -1,4 +1,4 @@
-"""組（馬連・3連複の馬の組）の割安さ: 予想から見た組の確率 ÷ 単勝オッズから見た組の確率。"""
+"""組（馬連・3連複・馬単の馬の組）の割安さ: 予想から見た組の確率 ÷ 単勝オッズから見た組の確率。"""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ class ComboBargain:
     - オッズから見た勝つ確率: 単勝オッズから見た勝率（``market_win``）を、合計 1 にそろえたもの。
     - 組の確率: 勝つ確率から順に引いていく近似（1着の確率 × 残りの中での2着の確率 × …）を、着順の並び全部で足したもの。
     馬連・3連複の組のオッズは、発走10分前のものが過去に残っていない。そのため単勝オッズだけで作れるこの形で組を選び、過去の確かめも同じ形で行った。
+    着順の決まった組（馬単）は ``ordered_ratio``。同じ近似で、その並びの1通りだけを比べる。
     ``model``・``market`` は 馬番 → 勝つ確率（合計 1）。``runners`` は単勝オッズのある馬の数（消 の馬も数える）。
 
     例: 予想の組の確率が 2%、オッズから見た組の確率が 1% なら、割安さは 2.0。
@@ -51,6 +52,11 @@ class ComboBargain:
         """組の割安さ（予想の組の確率 ÷ オッズから見た組の確率）。オッズから見た確率が 0 の組は 0。"""
         market = _combo_probability(self.market, combo)
         return _combo_probability(self.model, combo) / market if market > 0 else 0.0
+
+    def ordered_ratio(self, order: tuple[int, ...]) -> float:
+        """着順の決まった組（馬単なら（1着, 2着））の割安さ。オッズから見た確率が 0 の組は 0。"""
+        market = _ordered_probability(self.market, order)
+        return _ordered_probability(self.model, order) / market if market > 0 else 0.0
 
 
 def _values(forecast: dict[str, Any], column: str) -> dict[int, float]:
