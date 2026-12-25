@@ -5,7 +5,7 @@ from __future__ import annotations
 from itertools import combinations
 from typing import Any
 
-from 今週の予想.big_upset_pick import TRIO, BigUpsetPick
+from 今週の予想.big_upset_pick import TRIO, TRIO_LINE, BigUpsetPick
 from 今週の予想.combo_bargain import ComboBargain
 from 今週の予想.race_marks import RaceMarks
 
@@ -40,19 +40,27 @@ def test_本命が見立てでも2位以内なら_大荒れの買い目を買わ
     assert picked.reason == "3連複は大荒れの見込みだが、◎ が見立てでも 1位のレースは、大荒れの買い目を買わない"
 
 
-def test_本命の見立てが3位より下なら_本命か対抗を含み大穴の入る印の3連複のうち割安でない組を買う() -> None:
+def test_本命の見立てが3位より下なら_本命か対抗を含み大穴の入る印の3連複のうち割安さが線以上の組を買う() -> None:
     picked = BigUpsetPick.of(_forecast(LOW_VIEW), MARKS)
     assert picked.ticket_type == TRIO and picked.own_rank == 3
     bargain = ComboBargain.of(_forecast(LOW_VIEW))
     assert bargain is not None and picked.combos
     # 印の7頭だけで、◎ か ○ と、大穴の 7 を含む（印の無い大穴の 8 は入れない）
     assert all(len(trio) == 3 and {1, 2} & set(trio) and 7 in trio and 8 not in trio for trio in picked.combos)
-    assert all(bargain.ratio(trio) >= 1.0 for trio in picked.combos)
+    assert all(bargain.ratio(trio) >= TRIO_LINE for trio in picked.combos)
     assert (3, 4, 5) not in picked.combos   # ◎ も ○ も含まない組は買わない
     # 割安でも、大穴の入らない組（人気馬だけの組）は買わない
-    cheap = [trio for trio in combinations(range(1, 8), 3) if {1, 2} & set(trio) and 7 not in trio and bargain.ratio(trio) >= 1.0]
+    cheap = [trio for trio in combinations(range(1, 8), 3) if {1, 2} & set(trio) and 7 not in trio and bargain.ratio(trio) >= 1.3]
     assert cheap and not set(cheap) & set(picked.combos)
-    assert picked.why == "3連複は大荒れの見込み。◎ は見立て 3位なので、◎か○を含む印の組のうち、大穴（単勝 20倍以上）が入る組（割安でない組は除く）"
+    assert picked.why == "3連複は大荒れの見込み。◎ は見立て 3位なので、◎か○を含む印の組のうち、大穴（単勝 20倍以上）が入る組（割安さ 1.3 未満の組は除く）"
+
+
+def test_オッズより来ると見ている組でも_割安さが線に届かなければ買わない() -> None:
+    view = {**LOW_VIEW, 4: 0.10, 7: 0.06}          # 1-2-7 の割安さが 1.0 と 1.3 の間になる見立て
+    picked, bargain = BigUpsetPick.of(_forecast(view), MARKS), ComboBargain.of(_forecast(view))
+    assert bargain is not None and TRIO_LINE == 1.3 and 1.0 < bargain.ratio((1, 2, 7)) < 1.3
+    wide = [trio for trio in combinations(range(1, 8), 3) if {1, 2} & set(trio) and 7 in trio]
+    assert (1, 2, 7) not in picked.combos and set(picked.combos) == {trio for trio in wide if bargain.ratio(trio) >= 1.3}
 
 
 def test_割安な組に大穴が入らなければ買わず_理由を出す() -> None:

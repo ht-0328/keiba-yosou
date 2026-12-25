@@ -32,6 +32,15 @@ def test_組の確率は_勝つ確率から順に引いていく近似を着順�
     assert bargain.ratio((1, 2, 3)) == pytest.approx(1.0)   # 3頭のレースの3頭の組は、どちらも必ず来る
 
 
+def test_着順の決まった組の割安さは_その並びの1通りだけを比べる() -> None:
+    market = {1: 0.5, 2: 0.3, 3: 0.2}
+    model = {1: 0.2, 2: 0.3, 3: 0.5}
+    bargain = ComboBargain.of(_forecast(market, model, model))
+    assert bargain is not None
+    # 3→2 は 予想 0.5 × 0.3 / 0.5 = 0.3、市場 0.2 × 0.3 / 0.8 = 0.075。2→3 は 予想 0.3 × 0.5 / 0.7、市場 0.3 × 0.2 / 0.7
+    assert bargain.ordered_ratio((3, 2)) == pytest.approx(4.0) and bargain.ordered_ratio((2, 3)) == pytest.approx(2.5)
+
+
 def test_見立てと直した確率は_それぞれ合計1にそろえてから平均する() -> None:
     market = {1: 0.5, 2: 0.5}
     bargain = ComboBargain.of(_forecast(market, {1: 0.6, 2: 0.2}, {1: 0.1, 2: 0.1}))   # 見立ては 0.75・0.25、直した確率は 0.5・0.5
