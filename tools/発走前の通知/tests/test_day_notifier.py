@@ -151,6 +151,19 @@ class _Win5:
         self._calls.append(f"win5 cancel {self._clock.now:%H:%M}")
 
 
+class _AutoBuy:
+    """自動購入の見張りの代わり。始めた開催日を ``calls`` に残す。``fail`` なら始められない。"""
+
+    def __init__(self, calls: list[str], fail: bool = False) -> None:
+        self._calls = calls
+        self._fail = fail
+
+    def start(self, day: str) -> None:
+        if self._fail:
+            raise FileNotFoundError("uv が見つかりません")
+        self._calls.append(f"auto_buy {day}")
+
+
 class _TimedFetcher(_Fetcher):
     """そのレースの取り込みを始めた時刻も残す。"""
 
@@ -169,11 +182,13 @@ WIN5_SLOT = Win5Slot(DAY, ("2025041905010110", "2025041908010110", "202504190301
 
 def _notifier(tmp_path: Path, clock: _Clock, races: list[ScheduledRace], calls: list[str], poster: _Poster, *,
               fetch_fail: str = "", run_fail: str = "", run_silent: str = "", run_locked: int = 0,
-              schedule_locked: tuple[int, ...] = (), win5: _Win5 | None = None, prepared: _Views | None = None) -> DayNotifier:
+              schedule_locked: tuple[int, ...] = (), win5: _Win5 | None = None, prepared: _Views | None = None,
+              auto_buy: _AutoBuy | None = None) -> DayNotifier:
     store = ForecastStore(tmp_path)
     return DayNotifier(minutes_before=10, schedule=_Schedule(races, schedule_locked), fetcher=_Fetcher(calls, fetch_fail),
                        runner=_Runner(store, calls, run_fail, run_silent, run_locked), message=_Message(), poster=poster, store=store,
-                       now=lambda: clock.now, sleep=clock.sleep, log=lambda _: None, win5=win5, win5_minutes=25, prepared=prepared)
+                       now=lambda: clock.now, sleep=clock.sleep, log=lambda _: None, win5=win5, win5_minutes=25, prepared=prepared,
+                       auto_buy=auto_buy)
 
 
 def test_朝の準備のあと発走10分前ごとに取り込んで予想して投稿する(tmp_path: Path) -> None:
@@ -243,6 +258,28 @@ def test_レースが無ければ何も投稿せず1(tmp_path: Path) -> None:
     assert _notifier(tmp_path, clock, [], calls, poster).run(DAY) == 1
     assert calls == ["sync"]
     assert poster.posts == []
+
+
+def test_レースのある日は_朝の準備の前に自動購入の見張りを始める(tmp_path: Path) -> None:
+    clock, calls, poster = _Clock(datetime(2025, 4, 19, 9, 40)), [], _Poster()
+    _notifier(tmp_path, clock, [RACE1], calls, poster, auto_buy=_AutoBuy(calls)).run(DAY)
+    assert calls[:3] == ["sync", f"auto_buy {DAY}", f"fetch_day {DAY}"]
+    assert calls.count(f"auto_buy {DAY}") == 1
+    assert poster.posts == [f"文 {RACE1.rid}"]
+
+
+def test_レースの無い日は_自動購入の見張りを始めない(tmp_path: Path) -> None:
+    clock, calls, poster = _Clock(datetime(2025, 4, 19, 8, 30)), [], _Poster()
+    assert _notifier(tmp_path, clock, [], calls, poster, auto_buy=_AutoBuy(calls)).run(DAY) == 1
+    assert calls == ["sync"]
+
+
+def test_自動購入の見張りを始められなければ_知らせて通知は続ける(tmp_path: Path) -> None:
+    clock, calls, poster = _Clock(datetime(2025, 4, 19, 9, 55)), [], _Poster()
+    _notifier(tmp_path, clock, [RACE1, RACE2], calls, poster, auto_buy=_AutoBuy(calls, fail=True)).run(DAY, prepare=False)
+    assert poster.posts[0].startswith("⚠ 自動購入の見張りを始められませんでした。今日は自動では買いません")
+    assert "uv が見つかりません" in poster.posts[0]
+    assert poster.posts[1:] == [f"文 {RACE1.rid}", f"文 {RACE2.rid}"]
 
 
 def test_予想に失敗したら知らせて次のレースへ(tmp_path: Path) -> None:
