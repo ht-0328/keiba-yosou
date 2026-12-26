@@ -1,4 +1,4 @@
-"""通知の設定（Discord のウェブフック URL・発走の何分前か）。"""
+"""通知の設定（Discord のウェブフック URL・発走の何分前か・自動購入の見張りの道具）。"""
 
 from __future__ import annotations
 
@@ -18,6 +18,8 @@ WEBHOOK_ENV = "KEIBA_DISCORD_WEBHOOK"
 DEFAULT_MINUTES_BEFORE = 10
 #: WIN5 の取り込みと予想を、1レース目の発走の何分前に始めるか（既定）。WIN5 の予想は 3〜6 分かかるので、レースより前に始める。
 DEFAULT_WIN5_MINUTES_BEFORE = 25
+#: 自動購入の見張りを始めるプログラム（既定。``uv run --project <auto_buy_project>`` の後ろ。通知が ``--day <開催日>`` を付ける）。
+DEFAULT_AUTO_BUY_PROGRAM: tuple[str, ...] = ("python", "auto_buy.py", "--buy")
 
 
 @dataclass(frozen=True)
@@ -27,11 +29,17 @@ class NotifySettings:
     設定ファイル ``reports/発走前の通知/設定.json``（``{"webhook_url": "https://discord.com/api/webhooks/…", "minutes_before": 10,
     "win5_minutes_before": 25}``。分の2つは省略できる）から読む。URL は環境変数 ``KEIBA_DISCORD_WEBHOOK`` があればそちら。
     無ければ空（投稿するときに ``require_webhook`` で止める）。
+
+    ``auto_buy_project`` は、買い目の出たレースを自動で買う見張りの道具（このリポジトリの外）のフォルダ。設定ファイルに
+    ``"auto_buy_project": "C:/…/自動投票"`` と書くと、中央の通知がその日の通知を始めるときに見張りを一緒に始める（``AutoBuyWatcher``）。
+    書かなければ空で、自動では買わない。``auto_buy_program`` は始めるプログラム（省略すると ``python auto_buy.py --buy``）。
     """
 
     webhook_url: str = ""
     minutes_before: int = DEFAULT_MINUTES_BEFORE
     win5_minutes_before: int = DEFAULT_WIN5_MINUTES_BEFORE
+    auto_buy_project: str = ""
+    auto_buy_program: tuple[str, ...] = DEFAULT_AUTO_BUY_PROGRAM
 
     @classmethod
     def load(cls, folder: Path = DEFAULT_FOLDER, environ: Mapping[str, str] | None = None) -> NotifySettings:
@@ -40,7 +48,9 @@ class NotifySettings:
         data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
         url = environ.get(WEBHOOK_ENV) or str(data.get("webhook_url") or "")
         return cls(url, int(data.get("minutes_before") or DEFAULT_MINUTES_BEFORE),
-                   int(data.get("win5_minutes_before") or DEFAULT_WIN5_MINUTES_BEFORE))
+                   int(data.get("win5_minutes_before") or DEFAULT_WIN5_MINUTES_BEFORE),
+                   str(data.get("auto_buy_project") or ""),
+                   tuple(str(word) for word in data.get("auto_buy_program") or DEFAULT_AUTO_BUY_PROGRAM))
 
     def require_webhook(self, folder: Path = DEFAULT_FOLDER) -> str:
         """ウェブフック URL。無ければ、どこに書けばよいかを添えて ``FileNotFoundError``。"""

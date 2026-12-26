@@ -1,4 +1,4 @@
-"""NotifySettings（ウェブフック URL と何分前か）のテスト。URL は架空。"""
+"""NotifySettings（ウェブフック URL・何分前か・自動購入の見張りの道具）のテスト。URL とフォルダは架空。"""
 
 from __future__ import annotations
 
@@ -18,6 +18,17 @@ def test_設定ファイルから読む(tmp_path: Path) -> None:
     assert settings.win5_minutes_before == 25
     (tmp_path / SETTINGS_FILE).write_text(json.dumps({"win5_minutes_before": 30}), encoding="utf-8")
     assert NotifySettings.load(tmp_path, environ={}).win5_minutes_before == 30
+
+
+def test_自動購入の見張りの道具は_書いたときだけ入る(tmp_path: Path) -> None:
+    assert NotifySettings.load(tmp_path, environ={}).auto_buy_project == ""
+    (tmp_path / SETTINGS_FILE).write_text(json.dumps({"auto_buy_project": "C:/tools/自動投票"}), encoding="utf-8")
+    settings = NotifySettings.load(tmp_path, environ={})
+    assert settings.auto_buy_project == "C:/tools/自動投票"
+    assert settings.auto_buy_program == ("python", "auto_buy.py", "--buy")
+    body = {"auto_buy_project": "C:/tools/自動投票", "auto_buy_program": ["python", "auto_buy.py", "--dry-run"]}
+    (tmp_path / SETTINGS_FILE).write_text(json.dumps(body), encoding="utf-8")
+    assert NotifySettings.load(tmp_path, environ={}).auto_buy_program == ("python", "auto_buy.py", "--dry-run")
 
 
 def test_環境変数が設定ファイルより優先(tmp_path: Path) -> None:

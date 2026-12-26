@@ -79,6 +79,12 @@ class Win5(Protocol):
     def cancel(self) -> None: ...
 
 
+class AutoBuy(Protocol):
+    """自動購入の見張り（``AutoBuyWatcher``）。``start`` は、その開催日の見張りを裏で始めてすぐ戻る（始められなければ例外）。"""
+
+    def start(self, day: str) -> None: ...
+
+
 class DayResults(Protocol):
     """その日の成績（中央は ``JraDayResults``、地方は ``LocalDayResults``）。``days`` は成績を出せる開催日（``since`` 以上 ``before`` 未満）、
     ``waiting`` は結果のまだ届いていないレースの数、``build`` は成績をファイルに書いて投稿する文を作る（失敗なら例外）。"""

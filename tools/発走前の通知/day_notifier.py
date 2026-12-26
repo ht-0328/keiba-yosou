@@ -10,7 +10,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 
 from 発走前の通知.day_closing import DayClosing
-from 発走前の通知.day_notifier_protocols import DayResults, Fetcher, Message, Poster, Prepared, Runner, SavedAt, Schedule, Win5
+from 発走前の通知.day_notifier_protocols import AutoBuy, DayResults, Fetcher, Message, Poster, Prepared, Runner, SavedAt, Schedule, Win5
 from 発走前の通知.idle_prepare import IdlePrepare
 from 発走前の通知.notice_delivery import LOCK_RETRY, LOCK_WORDS, WARNING, NoticeDelivery
 from 発走前の通知.posted_results import PostedResults
@@ -54,6 +54,9 @@ class DayNotifier:
 
     ``results`` と ``posted`` を渡すと、朝（出馬表の取り込みのあと。レースの無い日も）に、成績を投稿していない前の日を投稿し、
     最後のレースの通知のあとに、結果の速報を待ってその日の成績を投稿する（``DayClosing``）。成績を出せなくても、レースの通知は止めない。
+
+    ``auto_buy`` を渡すと（中央だけ）、レースのある日は、朝の準備の前に自動購入の見張りを裏で始める（``AutoBuyWatcher``。通知の記録に
+    買い目の出たレースを見つけるたびに買う、このリポジトリの外の道具）。始められなければ、その旨を投稿して通知は続ける。
     """
 
     def __init__(self, *, minutes_before: int, schedule: Schedule, fetcher: Fetcher, runner: Runner,
@@ -62,7 +65,7 @@ class DayNotifier:
                  sleep: Callable[[float], None] = time.sleep, log: Callable[[str], None] = _stderr,
                  win5: Win5 | None = None, win5_minutes: int = DEFAULT_WIN5_MINUTES,
                  results: DayResults | None = None, posted: PostedResults | None = None,
-                 prepared: Prepared | None = None) -> None:
+                 prepared: Prepared | None = None, auto_buy: AutoBuy | None = None) -> None:
         self._minutes = minutes_before
         self._schedule = schedule
         self._fetcher = fetcher
@@ -75,6 +78,7 @@ class DayNotifier:
         self._now = now
         self._sleep = sleep
         self._log = log
+        self._auto_buy = auto_buy
         self._delivery = NoticeDelivery(poster, now, sleep, log)
         #: 最後に読めたレースの一覧（元DB が使用中で読み直せないときに使う）。
         self._races: list[ScheduledRace] | None = None
@@ -91,6 +95,7 @@ class DayNotifier:
         if not self._read_schedule(day):
             self._log(f"{day} に予想するレースがありません（出馬表が DB に無ければ、jvstore sync か nvstore sync で取り込む）")
             return 1
+        self._begin_auto_buy(day)
         if prepare:
             self._prepare(day)
         done: set[str] = set()
@@ -127,6 +132,15 @@ class DayNotifier:
             raise RuntimeError("WIN5 の部品がありません（中央の通知だけが WIN5 を扱います）")
         self._win5.begin_day()
         return self._win5.start(slot, deadline=False) and self._win5.wait()
+
+    def _begin_auto_buy(self, day: str) -> None:
+        """自動購入の見張りを裏で始める（``auto_buy`` を渡したときだけ）。始められなければ、その旨を投稿して通知は続ける。"""
+        if self._auto_buy is None:
+            return
+        try:
+            self._auto_buy.start(day)
+        except Exception as error:  # noqa: BLE001 — 見張りを始められなくても、レースの通知は続ける
+            self._delivery.warn("自動購入", f"自動購入の見張りを始められませんでした。今日は自動では買いません（レースの通知は続けます）。\n{error}")
 
     def _catch_up(self, day: str) -> None:
         """成績を投稿していない前の日があれば、先に投稿する（``results`` を渡したときだけ）。"""

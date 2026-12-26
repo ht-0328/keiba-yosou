@@ -7,6 +7,7 @@
     uv run python tools/発走前の通知/notify.py --win5 --date 2026-11-08  # その日の WIN5 だけ今すぐ（取り込み → 元DB の写しで WIN5 の予想 → 投稿）
     uv run python tools/発走前の通知/notify.py --no-win5             # WIN5 を飛ばす（レースの通知だけ）
     uv run python tools/発走前の通知/notify.py --no-results          # その日の成績の投稿を飛ばす（レースの通知だけ）
+    uv run python tools/発走前の通知/notify.py --no-auto-buy         # 自動購入の見張りを始めない（レースの通知だけ）
     uv run python tools/発走前の通知/notify.py --test                # 短い文を投稿して、ウェブフックがつながるかを確かめる
     uv run python tools/発走前の通知/notify.py --dry-run             # Discord に投稿せず標準出力に出す
     uv run python tools/発走前の通知/notify.py --no-prepare          # 朝の準備を飛ばす（週末の予想を済ませてあるとき）
@@ -35,6 +36,11 @@ WIN5 の予算と線は、予想のパッケージの formation/buying_defaults.
 発走の 70 分後には届いた分だけで投稿する）。中央は道具「その日の結果」と同じ表（reports/その日の結果/<開催日>.md を添付）の合計、地方は勝負のレースの買い目の
 その日と通算の成績（reports/地方の直前の買い目/results.md を添付）。朝には、予想はあるのに成績を投稿していない前の日（7 日前まで。パソコンを切るなどで
 最後のレースまで動かなかった日）を先に投稿する。投稿した日は reports/発走前の通知/成績の投稿/ に残す。成績を出せなくても、レースの通知は続ける。
+設定ファイルに ``"auto_buy_project": "<買い目の出たレースを自動で買う見張りの道具のフォルダ>"`` があると、中央の通知は、レースのある日に朝の準備の前に
+その見張りを裏で始める（そのフォルダで ``uv run --project <フォルダ> python auto_buy.py --buy --day <開催日>``。始めるプログラムは ``auto_buy_program`` で変えられる。
+記録は reports/発走前の通知/logs/自動購入-<開催日>.log）。見張りは通知の記録（reports/発走前の通知/通知の記録/中央/<開催日>/）に買い目の出たレースを見つけるたびに買う。
+買う金額の上限・締め切り・二重に買わない決まりは見張りの道具の側にあり、このリポジトリには入っていない。設定が無い・地方（--local）・--dry-run・--no-auto-buy・
+1レースだけ（--rid）・WIN5 だけ（--win5）のときは始めない。始められなくても、レースの通知は続ける。
 ダブルクリックなら同じフォルダの run.bat。毎日自動で動かすなら register_task.bat（中央は 8:30、地方は 8:35 の2つのタスク。解除は unregister_task.bat）。
 """
 
@@ -48,6 +54,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parents[0])]
 
+from 発走前の通知.auto_buy_watcher import AutoBuyWatcher  # noqa: E402
 from 発走前の通知.console_poster import ConsolePoster  # noqa: E402
 from 発走前の通知.day_notifier import DayNotifier, Schedule, Win5  # noqa: E402
 from 発走前の通知.discord_webhook import DiscordWebhook  # noqa: E402
@@ -75,6 +82,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--win5", action="store_true", help="その日の WIN5 だけを今すぐ通知する（中央だけ）")
     parser.add_argument("--no-win5", action="store_true", help="WIN5 を飛ばす（レースの通知だけ）")
     parser.add_argument("--no-results", action="store_true", help="その日の成績の投稿（最後のレースのあとと、朝のさかのぼり）を飛ばす")
+    parser.add_argument("--no-auto-buy", action="store_true", help="自動購入の見張り（設定ファイルの auto_buy_project）を始めない")
     return parser
 
 
@@ -94,11 +102,13 @@ def main() -> int:
     parts = NotifierParts.local() if args.local else NotifierParts.jra()
     win5 = None if args.no_win5 else parts.win5
     results = None if args.no_results else parts.results
+    # 自動購入の見張りは、中央の本番の通知（投稿する・その日を通して動かす）だけが始める
+    auto_buy = None if args.local or args.dry_run or args.no_auto_buy else AutoBuyWatcher.from_settings(settings)
     posted = PostedResults(POSTED_RESULTS_FOLDER, LOCAL_LOG_NAME if args.local else CENTRAL_LOG_NAME, keep=not args.dry_run)
     notifier = DayNotifier(minutes_before=args.minutes or settings.minutes_before, schedule=parts.schedule, fetcher=parts.fetcher,
                            runner=parts.runner, message=parts.message, poster=poster, store=parts.store, sync=not args.no_sync,
                            win5=win5, win5_minutes=settings.win5_minutes_before, results=results, posted=posted,
-                           prepared=parts.prepared)
+                           prepared=parts.prepared, auto_buy=auto_buy)
     if args.win5:
         return _notify_win5(notifier, win5, day)
     if args.rid:
