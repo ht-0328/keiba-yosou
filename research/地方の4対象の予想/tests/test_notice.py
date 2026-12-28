@@ -1,0 +1,111 @@
+"""通知の文と、必ず買い目を出す守りのテスト（作り物のレースだけを使う）。"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+ANALYSIS = Path(__file__).resolve().parents[1] / "analysis"
+for folder in (ANALYSIS, ANALYSIS / "notice"):
+    if str(folder) not in sys.path:
+        sys.path.insert(0, str(folder))
+
+import base  # noqa: E402
+import always_bets  # noqa: E402
+import decision  # noqa: E402
+import notice_text  # noqa: E402
+import roughness  # noqa: E402
+from sheet import RaceSheet  # noqa: E402
+
+SOLD = ("単勝", "複勝", "枠連", "馬連", "馬単", "ワイド", "3連複", "3連単")
+MARKS = {3: "◎", 1: "○", 5: "▲", 7: "☆", 2: "消"}
+
+
+def horses(odds: bool = True) -> pd.DataFrame:
+    size = 8
+    price = np.arange(1, size + 1) * 2.0 if odds else np.full(size, np.nan)
+    rank = np.arange(1, size + 1) * (1.0 if odds else np.nan)
+    return pd.DataFrame({"horse_no": range(1, size + 1), "frame": range(1, size + 1), "name": [f"ウマ{at}" for at in range(1, size + 1)], "jockey": [f"騎手{at}" for at in range(1, size + 1)],
+                         "rank": rank, "odds": price, "p_win": 1 / size, "p_top2": 2 / size, "p_top3": 3 / size})
+
+
+def made(bets: list, kind: str = decision.NORMAL, target: str = base.KOCHI_FINAL, reasons: tuple[str, ...] = ("理由の文",)) -> decision.Decision:
+    return decision.Decision("202601015411", target, dict(MARKS), bets, kind, "B", list(reasons))
+
+
+def sheet(judged: decision.Decision, table: pd.DataFrame | None = None) -> RaceSheet:
+    return RaceSheet("高知", 12, "架空の競走", "20:50", judged, horses() if table is None else table, SOLD, "20:36", roughness.judge(0.5, (0.2, 0.4)), "過去の成績の行")
+
+
+TRIFECTA = [("3連単", 3, 1, 5, 100), ("3連単", 3, 5, 1, 100), ("3連単", 1, 3, 5, 100), ("3連単", 1, 5, 3, 100)]
+
+
+def test_指示の項目が全部載る() -> None:
+    out = notice_text.text(sheet(made([*TRIFECTA, ("ワイド", 1, 3, 0, 200)])))
+    for word in ("高知 12R 架空の競走", "20:50 発走", base.KOCHI_FINAL, "推奨度 B（当たりやすさ）", "高知ファイナルの中では荒れやすい", "20:36 の発表分", "◎ 3番（3枠）ウマ3 騎手3", "3番人気 6.0倍", "勝率 12%", "連対率 25%", "3着以内率 38%",
+                 "3連単・ワイド・5点・合計 600円", "根拠: 理由の文", "注意する人気馬: 2番 ウマ2", "注目の穴馬: 7番 ウマ7", "過去の成績の行"):
+        assert word in out, word
+
+
+def test_印の順に並ぶ() -> None:
+    lines = notice_text.horse_lines(sheet(made(TRIFECTA)))
+    assert [line[0] for line in lines] == ["◎", "○", "▲", "☆", "消"]
+
+
+@pytest.mark.parametrize("target", base.ALWAYS)
+def test_必ず買い目を出す対象は買い目なしの通知を作れない(target: str) -> None:
+    for bad in (made([], target=target), made([], decision.SKIP, target)):
+        with pytest.raises(notice_text.BadSheet):
+            notice_text.text(sheet(bad))
+
+
+def test_見送りは理由を出す() -> None:
+    out = notice_text.text(sheet(made([], decision.SKIP, base.SOUTH, ("期待値が足りない",))))
+    assert "買い目: 見送り" in out and "理由: 期待値が足りない" in out and "推奨度 見送り" in out
+
+
+def test_枠の券種は枠番と分かる() -> None:
+    out = notice_text.text(sheet(made([("枠連", 1, 3, 0, 300)], target=base.SOUTH)))
+    assert "枠連（枠番）: 1-3 300円" in out
+
+
+def test_消の馬を買う通知は作れない() -> None:
+    with pytest.raises(notice_text.BadSheet):
+        notice_text.text(sheet(made([("ワイド", 2, 3, 0, 100)])))
+
+
+def test_オッズが無ければ作らずに線で書く() -> None:
+    out = notice_text.text(RaceSheet("高知", 12, "架空の競走", "20:50", made(TRIFECTA, decision.FALLBACK), horses(odds=False), SOLD))
+    assert "人気－ オッズ－" in out and "オッズ なし" in out and "代わりの買い目" in out
+
+
+def frames() -> dict[int, int]:
+    return {number: number for number in range(1, 9)}
+
+
+def broken() -> decision.Decision:
+    raise RuntimeError("モデルが読めない")
+
+
+def test_ふだんの方式がこわれても代わりの買い目が出る() -> None:
+    result = always_bets.decide([("ふだん", broken), ("空", lambda: made([])), ("代わり", lambda: made([("複勝", 3, 0, 0, 100)]))], frames(), SOLD)
+    assert result.kind == decision.FALLBACK and result.bets and "代わり" in result.reasons[0]
+
+
+def test_ふだんの方式が通ればそのまま() -> None:
+    assert always_bets.decide([("ふだん", lambda: made(TRIFECTA)), ("代わり", broken)], frames(), SOLD).kind == decision.NORMAL
+
+
+def test_全部だめなら理由を全部付けて止まる() -> None:
+    with pytest.raises(always_bets.NoValidBet, match="モデルが読めない.*買い目が無い"):
+        always_bets.decide([("ふだん", broken), ("空", lambda: made([]))], frames(), SOLD)
+
+
+def test_荒れやすさは4番人気以下の勝つ見込みで決まる() -> None:
+    chance = roughness.outsider_chance(pd.Series([1, 2, 3, 4, 5]), pd.Series([0.4, 0.2, 0.2, 0.1, 0.1]))
+    assert chance == pytest.approx(0.2)
+    assert [roughness.judge(value, (0.2, 0.4)).name for value in (0.1, 0.2, 0.4)] == ["堅い", "ふつう", "荒れやすい"]
