@@ -2,17 +2,15 @@
 
 from __future__ import annotations
 
-import json
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from 地方の直前の買い目.replaced_notices import FAILURE, OTHER, TARGET, TEXT, ReplacedNotices
+
 from 発走前の通知.folders import LOCAL4_FOLDER
 
-#: 記録の項目の名前（書くのは研究「地方の4対象の予想」の analysis/live/decide.py）。
-TARGET, TEXT, FAILURE = "対象", "文", "失敗"
-#: 4対象でないレースの「対象」の値。
-OTHER = "対象外"
+__all__ = ["FAILURE", "OTHER", "TARGET", "TEXT", "Local4Store"]
 
 
 class Local4Store:
@@ -21,9 +19,10 @@ class Local4Store:
 
     def __init__(self, folder: Path = LOCAL4_FOLDER) -> None:
         self._folder = folder
+        self._records = ReplacedNotices(folder)
 
     def path(self, rid: str) -> Path:
-        return self._folder / f"{rid[:4]}-{rid[4:6]}-{rid[6:8]}" / f"{rid}.json"
+        return self._records.path(rid)
 
     def clear(self, rid: str) -> None:
         """前に作った記録を消す（作り直しに失敗したとき、古い判断を通知しないように）。"""
@@ -35,13 +34,7 @@ class Local4Store:
 
     def load(self, rid: str) -> dict[str, Any] | None:
         """記録（無いか、書きかけで読めなければ None）。"""
-        path = self.path(rid)
-        if not path.is_file():
-            return None
-        try:
-            return json.loads(path.read_text(encoding="utf-8"))
-        except ValueError:
-            return None
+        return self._records.load(rid)
 
     def ready(self, rid: str) -> bool:
         """4対象のレースで、通知の文までできているか。"""
