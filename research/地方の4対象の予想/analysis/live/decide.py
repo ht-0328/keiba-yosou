@@ -102,6 +102,8 @@ def decide(args: argparse.Namespace, head: dict) -> int:
     body = head | {
         "形": f"K{model}", "買う時刻（分前）": buy, "確かめ（過去のレース）": replay,
         "オッズの発表": None if found is None else {"時刻": f"{found.at // 60:02d}:{found.at % 60:02d}", "発走の何分前": found.minutes_before, "0時からの分": found.at},
+        "見出し": {"場": sheet.venue, "R": int(sheet.number), "レース名": sheet.name, "発走": sheet.post},
+        "買い目の行": [line.removeprefix("- ") for line in notice_text.bet_lines(sheet)],
         "種類": made.kind, "推奨度": made.confidence, "印": {str(number): mark for number, mark in sorted(made.marks.items())},
         "買い目": [[bet[0], *map(int, bet[1:])] for bet in made.bets], "根拠": list(made.reasons), "発売": sorted(material.sold),
         "馬": json.loads(sheet.horses.to_json(orient="records", force_ascii=False)),

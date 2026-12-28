@@ -103,6 +103,6 @@ class NotifierParts:
         return cls(schedule=schedule, fetcher=StoreFetcher.local(history=store.odds_history_path),
                    runner=Local4Runner(VenueRoutedRunner(LocalForecastRunner(store=store, facts_cache=FACTS_CACHE_FOLDER), BaneiForecastRunner(store=banei_store)),
                                        store=local4),
-                   message=Local4Message(VenueRoutedMessage(message, BaneiRaceMessage(banei_store)), local4),
+                   message=Local4Message(VenueRoutedMessage(message, BaneiRaceMessage(banei_store)), local4, styles=RaceStyles.local()),
                    store=Local4SavedAt(VenueRoutedStore(store, banei_store), local4),
                    results=Local4DayResults(LocalDayResults(), store=local4))

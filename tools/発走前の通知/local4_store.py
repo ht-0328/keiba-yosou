@@ -25,6 +25,10 @@ class Local4Store:
     def path(self, rid: str) -> Path:
         return self._records.path(rid)
 
+    def image_path(self, rid: str) -> Path:
+        """全頭の表の画像の場所（記録の隣）。"""
+        return self.path(rid).with_suffix(".png")
+
     def clear(self, rid: str) -> None:
         """前に作った記録を消す（作り直しに失敗したとき、古い判断を通知しないように）。"""
         self.path(rid).unlink(missing_ok=True)
