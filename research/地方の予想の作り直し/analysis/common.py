@@ -24,8 +24,15 @@ def parallel_end() -> str | None:
     return date.fromisoformat(text).isoformat() if text else None
 
 
-#: 並行記録の計算だけが使う、写しの置き場。
-PARALLEL_WORK = PROJECT / "reports" / "地方の4対象の予想" / "並行記録" / "作業"
+def live_run() -> bool:
+    """本番の通知のための計算か（環境変数 ``LOCAL4_LIVE``）。並行記録と同じ道すじを、別の置き場（本番/作業）で動かす。"""
+    return bool(os.environ.get("LOCAL4_LIVE", ""))
+
+
+#: 並行記録の計算だけが使う、写しの置き場。本番の通知のための計算（``LOCAL4_LIVE``）は、並行記録の置き場と混ざらないように「本番/作業」を使う。
+#: 環境変数 ``LOCAL4_LIVE_WORK`` は、本番の計算の段取りを、本番の表を壊さずに確かめるときだけ使う（本番/作業 の写しの場所。名前は「…/本番/作業」にする）。
+PARALLEL_WORK = (Path(os.environ["LOCAL4_LIVE_WORK"]) if live_run() and os.environ.get("LOCAL4_LIVE_WORK")
+                 else PROJECT / "reports" / "地方の4対象の予想" / ("本番" if live_run() else "並行記録") / "作業")
 REPORTS = PARALLEL_WORK / "前の研究" if parallel_end() else _ORIGINAL
 DATA = REPORTS / "data"
 #: 見張り（gate.py）が読む一覧の置き場。並行記録の計算も通知のために止まるように、ここだけは移さない。
@@ -57,7 +64,7 @@ def lower_priority() -> None:
 
     優先度を下げるだけでは、発走前の通知の速報の取り込みが遅くなった（2026-12-27）。通知が動いている時間は、見張りを先に起動しておく。
     """
-    if sys.platform != "win32":
+    if sys.platform != "win32" or live_run():          # 本番の通知のための計算は、通知そのものなので、下げない・見張りに止めさせない
         return
     register_gate()
     try:

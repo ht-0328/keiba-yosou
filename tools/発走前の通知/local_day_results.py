@@ -23,6 +23,7 @@ _FIRST_DAY = "0000-00-00"
 class LocalDayResults:
     """1日の終わりの段（``DayClosing``）に差し込む、地方の成績。読むのは通知が書いた直前の買い目（``<開催日>/<rid>.直前.json``）と、
     地方の元DB の払戻。数えるのは、今の決まり（荒れそうなレースで、1番人気以外の軸から 6つの券種を買う）で書いた買い目だけ（``SavedLateBets``。前の決まりで書いた日は選び方が違うので出さない）。
+    通知の文を 4対象の決めた方式のものに差し替えたレースの買い目は、通知していないので数えない（``SavedLateBets.notified``）。
     ``build`` は通算の表を ``reports/地方の直前の買い目/results.md`` に書き、文（その日と通算。``LateDigest``）にそのファイルを添付する。"""
 
     def __init__(self, folder: Path = DEFAULT_FOLDER, db_path: Path | None = None, out: Path = DEFAULT_OUT) -> None:
@@ -34,7 +35,7 @@ class LocalDayResults:
     def days(self, since: str, before: str) -> list[str]:
         """``since`` 以上 ``before`` 未満（YYYY-MM-DD）で、今の決まりで書いた直前の買い目のある開催日を早い順に。"""
         folders = sorted(path for path in self._folder.glob(_DAY_GLOB) if path.is_dir() and since <= path.name < before)
-        return [folder.name for folder in folders if any(folder.glob(_BETS_GLOB)) and self._saved.read(folder.name, folder.name)]
+        return [folder.name for folder in folders if any(folder.glob(_BETS_GLOB)) and self._saved.notified(folder.name, folder.name)]
 
     def waiting(self, day: str) -> int:
         """その日の、買う馬がいたのに払戻のまだ届いていないレースの数。"""

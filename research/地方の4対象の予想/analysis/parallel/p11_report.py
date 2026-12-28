@@ -17,6 +17,7 @@ import arrived
 import base
 import common
 import live_candidates
+import live_notice
 import money
 import p09_compare
 import pandas as pd
@@ -73,9 +74,9 @@ def line(title: list[object], rows: pd.DataFrame, races: pd.DataFrame, book: mon
 
 
 def order(key: tuple[str, int]) -> tuple[int, str, int]:
-    """決めた方式・今の方式・候補の順。同じ方式は、買う時刻の主なもの（14 分前）から。"""
+    """決めた方式・本番の通知・今の方式・候補の順。同じ方式は、買う時刻の主なもの（14 分前）から。"""
     method, minutes = key
-    rank = {places.MAIN_METHOD: 0, arrived.METHOD: 1, places.CURRENT_METHOD: 2}.get(method, 3)
+    rank = {places.MAIN_METHOD: 0, arrived.METHOD: 1, live_notice.NAME: 2, places.CURRENT_METHOD: 3}.get(method, 4)
     return rank, method, -minutes
 
 
@@ -200,7 +201,8 @@ def notes(gaps: pd.DataFrame, unsold: int = 0) -> list[str]:
 def text(table: pd.DataFrame, races: pd.DataFrame, book: money.Book, end: str, extra: tuple[str, ...] = (), sheet: pd.DataFrame | None = None) -> str:
     head = [f"# 並行記録の成績（{places.START}〜{end} の前日）", "", "- 本番の通知・購入とは別に、買い目を記録だけしたもの。馬券は買っていない。",
             "- 決めた方式と候補の買い目は、買う時刻までに発表されたオッズと、前の日までの成績だけで作る。ただし、計算したのは開催のあと（台帳の「記録した時刻」）。",
-            f"- {places.CURRENT_METHOD}は、本番の通知が発走の 10 分ほど前に実際に出した買い目（1点 100 円として数える）。通知の記録の無いレースは「作れない」に数える。",
+            f"- {live_notice.NAME}は、{live_notice.START} から、発走の 10 分ほど前に決めた方式で作って、実際に通知した買い目。通知の記録の無いレースは「作れない」に数える。",
+            f"- {places.CURRENT_METHOD}は、これまでの予想の買い目（1点 100 円として数える）。{live_notice.START} より前は実際に通知した買い目、それからあとは通知に出さずに記録だけしたもの。記録の無いレースは「作れない」に数える。",
             "- 日数の少ないうちは、回収率の良し悪しを言えない（1〜3年の単位で見る）。", *extra, ""]
     if table.empty:
         return "\n".join([*head, "台帳に、まだレースがありません。", ""])
@@ -212,7 +214,7 @@ def text(table: pd.DataFrame, races: pd.DataFrame, book: money.Book, end: str, e
     for minutes, rows in sorted(main.groupby("分前"), key=lambda item: -item[0]):
         whole += totals(rows, races, book, minutes)
         detail += [f"### {minutes}分前", "", common.table(SMALL, [cell for target in base.TARGETS for cell in groups_of(rows[rows["対象"] == target], target, book)]), ""]
-    for method in (arrived.METHOD, places.CURRENT_METHOD):
+    for method in (arrived.METHOD, live_notice.NAME, places.CURRENT_METHOD):
         whole += [line([f"{method}・4対象合計", int(minutes)], rows, races, book) for minutes, rows in sorted(table[table["方式"] == method].groupby("分前"), key=lambda item: -item[0])]
     compared = arrived_text(table, races, book, sheet) if sheet is not None else []
     return "\n".join([*head, "## 対象ごと（決めた方式・今の方式・候補を、同じレースで）", "", *by_target, "## 4対象の合計", "", common.table(HEAD, whole), "", *compared,

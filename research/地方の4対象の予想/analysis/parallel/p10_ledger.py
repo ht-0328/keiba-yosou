@@ -15,6 +15,7 @@ import pandas as pd
 
 import places
 import arrived
+import live_notice
 import record_files
 from ledger import Ledger
 
@@ -33,6 +34,8 @@ def first_day(method: str, target: str, before: pd.DataFrame, saved: dict[str, s
     """その方式を記録し始める開催日。``before`` は今回の分を足す前の台帳、``saved`` は前に決めた初日（決めたら足す）。"""
     if method in (places.MAIN_METHOD, places.CURRENT_METHOD, arrived.METHOD):
         return places.START
+    if method == live_notice.NAME:
+        return live_notice.START
     if method.endswith(arrived.SUFFIX):
         return first_day(method.removesuffix(arrived.SUFFIX), target, before, saved)
     key = f"{method}|{target}"

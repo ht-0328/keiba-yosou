@@ -24,6 +24,11 @@ from 発走前の通知.figure_cache_copy import FigureCacheCopy
 from 発走前の通知.folders import FACTS_CACHE_FOLDER, WIN5_LOG_NAME, WIN5_PROGRAM
 from 発走前の通知.forecast_runner import ForecastRunner
 from 発走前の通知.jra_day_results import JraDayResults
+from 発走前の通知.local4_day_results import Local4DayResults
+from 発走前の通知.local4_message import Local4Message
+from 発走前の通知.local4_runner import Local4Runner
+from 発走前の通知.local4_saved_at import Local4SavedAt
+from 発走前の通知.local4_store import Local4Store
 from 発走前の通知.local_day_results import LocalDayResults
 from 発走前の通知.local_forecast_runner import LocalForecastRunner
 from 発走前の通知.local_forecast_store import LocalForecastStore
@@ -85,13 +90,19 @@ class NotifierParts:
         """地方: 地方の元DB のレース一覧、nvstore、地方の予想（predict と荒れ具合と直前の買い目。朝に事実表の写しを作り、予想はそれを使う）、
         馬場の傾向と印と買い目の文と表の画像、予想の JSON の保存。発走前に、そのレースの時系列オッズ（直前の買い目の材料）も取る。
         ばんえい（帯広）のレースも同じ一覧に入れ、予想・文・保存先だけを道具「ばんえいの予想」のものに振り分ける（取り込みは地方と同じ nvstore）。
-        その日の成績は、勝負のレースの買い目（直前の買い目）の成績（``LocalDayResults``。その日と通算）。"""
+        その日の成績は、勝負のレースの買い目（直前の買い目）の成績（``LocalDayResults``。その日と通算）。
+        4対象（ばんえい・交流重賞・高知ファイナル・南関東）のレースは、研究「地方の4対象の予想」の決めた方式の判断を、これまでの予想と同時に作り
+        （``Local4Runner``。朝にその準備もする）、通知の文をその判断のものに差し替える（``Local4Message``）。これまでの予想は記録に残すだけになる。
+        その日の成績には、4対象の通知した買い目の成績を足す（``Local4DayResults``）。"""
         store = LocalForecastStore()
+        local4 = Local4Store()
         schedule = LocalRaceSchedule(banei=True)
         banei_store = BaneiForecastStore()
         message = LocalRaceMessage(store, schedule,
                                    tendencies=TrackTendencies(default=db.LOCAL), styles=RaceStyles.local())
         return cls(schedule=schedule, fetcher=StoreFetcher.local(history=store.odds_history_path),
-                   runner=VenueRoutedRunner(LocalForecastRunner(store=store, facts_cache=FACTS_CACHE_FOLDER), BaneiForecastRunner(store=banei_store)),
-                   message=VenueRoutedMessage(message, BaneiRaceMessage(banei_store)), store=VenueRoutedStore(store, banei_store),
-                   results=LocalDayResults())
+                   runner=Local4Runner(VenueRoutedRunner(LocalForecastRunner(store=store, facts_cache=FACTS_CACHE_FOLDER), BaneiForecastRunner(store=banei_store)),
+                                       store=local4),
+                   message=Local4Message(VenueRoutedMessage(message, BaneiRaceMessage(banei_store)), local4),
+                   store=Local4SavedAt(VenueRoutedStore(store, banei_store), local4),
+                   results=Local4DayResults(LocalDayResults(), store=local4))

@@ -54,3 +54,12 @@ BANEI_LOG_NAME = "ばんえい-"
 POSTED_RESULTS_FOLDER = DEFAULT_FOLDER / "成績の投稿"
 #: 中央の成績の記録のファイル名の頭（地方は ``LOCAL_LOG_NAME``）。
 CENTRAL_LOG_NAME = "中央-"
+#: 地方の4対象（ばんえい・交流重賞・高知ファイナル・南関東）の、決めた方式の判断と通知の文（``<開催日>/<rid>.json``）を置く場所。
+LOCAL4_FOLDER = DEFAULT_FOLDER / "地方4対象"
+#: 4対象の予想の部品（研究「地方の4対象の予想」の本番の入口。どれも別プロセスで動かす）。発走前の1レースの判断・朝の準備・その日の成績。
+LOCAL4_LIVE_FOLDER = PROJECT / "research" / "地方の4対象の予想" / "analysis" / "live"
+LOCAL4_DECIDE_SCRIPT = LOCAL4_LIVE_FOLDER / "decide.py"
+LOCAL4_PREPARE_SCRIPT = LOCAL4_LIVE_FOLDER / "prepare.py"
+LOCAL4_RESULTS_SCRIPT = LOCAL4_LIVE_FOLDER / "results.py"
+#: 4対象の記録のファイル名の頭。
+LOCAL4_LOG_NAME = "地方4対象-"

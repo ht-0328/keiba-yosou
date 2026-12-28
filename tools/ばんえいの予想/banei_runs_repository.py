@@ -29,6 +29,12 @@ SELECT {_COLUMNS}
 FROM se s JOIN ra r USING ({_RACE_KEY})
 WHERE s.競馬場コード = '{BANEI_VENUE_CODE}' AND s.データ区分 = '7' AND r.データ区分 = '7'
 """
+#: その日の、全馬の着順がそろった成績（速報の 5・6 と確定の 7）。確定（7）は翌日以後に入るので、当日の前のレースの結果は速報で読む。
+_DAY_RESULTS_SQL = f"""
+SELECT {_COLUMNS}
+FROM se s JOIN ra r USING ({_RACE_KEY})
+WHERE s.競馬場コード = '{BANEI_VENUE_CODE}' AND s.開催年 || s.開催月日 = ? AND s.データ区分 IN ('5', '6', '7') AND r.データ区分 IN ('5', '6', '7')
+"""
 #: 1レースの出馬表。同じ馬の行が複数あれば（出馬表 → 成績）データ区分の新しい方だけ。
 _CARD_SQL = f"""
 SELECT {_COLUMNS}
@@ -39,7 +45,8 @@ QUALIFY row_number() OVER (PARTITION BY s.馬番 ORDER BY s.データ区分 DESC
 _RACE_WHERE = '開催年 || 開催月日 || 競馬場コード || "開催回[第N回]" || "開催日目[N日目]" || レース番号 = ?'
 _DAY_WHERE = "開催年 || 開催月日 || 競馬場コード = ?"
 _SCRATCH_SQL = f"SELECT 馬番 FROM av WHERE {_RACE_WHERE}"
-_JOCKEY_SQL = f"SELECT 馬番, 騎手コード FROM jc WHERE {_RACE_WHERE} ORDER BY 発表月日時分"
+#: 騎手変更の速報は、開催回が「00」で入っている（race_id では一致しない）ので、開催日・競馬場・レース番号で探す。
+_JOCKEY_SQL = "SELECT 馬番, 騎手コード FROM jc WHERE 開催年 || 開催月日 || 競馬場コード || レース番号 = ? ORDER BY 発表月日時分"
 _WEIGHT_SQL = f'SELECT 馬番, 馬体重, 増減符号, 増減差 FROM "wh__馬体重情報" WHERE {_RACE_WHERE} ORDER BY _連番'
 _TRACK_SQL = f'SELECT 天候状態, "馬場状態・芝", "馬場状態・ダート" FROM we WHERE {_DAY_WHERE} ORDER BY データ作成年月日, 発表月日時分'
 #: 馬体重として読む範囲（kg）。外れた値（未発表の 000・FFF など）は欠損にする。
@@ -54,6 +61,10 @@ class BaneiRunsRepository:
         """確定した出走の全部（1行 = 1頭）。``exclude_rid`` のレースは入れない（予想するレースが確定済みでも、答えを材料にしない）。"""
         frame = self._decode(self._con.execute(_CONFIRMED_SQL).df())
         return frame[frame["rid"] != exclude_rid].reset_index(drop=True)
+
+    def finished_on(self, ymd: str) -> pd.DataFrame:
+        """その日（YYYYMMDD）の、全馬の着順がそろったレースの出走（速報の成績も入る）。当日の前のレースの結果を材料にするときに使う。"""
+        return self._decode(self._con.execute(_DAY_RESULTS_SQL, [ymd]).df())
 
     def card(self, rid: str) -> pd.DataFrame:
         """これから走る1レースの出走馬（結果の列は欠損にする）。取消の馬を除き、騎手変更・馬体重・馬場水分・天候の速報を重ねる。"""
@@ -78,7 +89,7 @@ class BaneiRunsRepository:
             return []
 
     def _overlay_jockeys(self, frame: pd.DataFrame, rid: str) -> None:
-        for number, jockey in self._rows(_JOCKEY_SQL, [rid]):
+        for number, jockey in self._rows(_JOCKEY_SQL, [rid[:10] + rid[14:16]]):
             if str(number).strip().isdigit() and str(jockey).strip():
                 frame.loc[frame["umaban"] == int(number), "jockey"] = str(jockey)
 

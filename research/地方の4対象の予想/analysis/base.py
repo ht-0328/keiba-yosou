@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -27,7 +28,10 @@ PARALLEL_END = common.parallel_end()
 REPORTS = common.PARALLEL_WORK if PARALLEL_END else PROJECT / "reports" / "地方の4対象の予想"
 DATA = REPORTS / "data"
 #: 元DB の写し（2026-12-27 夜に作った、この研究用のもの）。元DB そのものは開かない。
-NV_COPY = common.DATA / "nvdata-copy.duckdb"
+#: 本番の通知のための計算（LOCAL4_LIVE）だけは、地方の元DB そのものを読み取り専用で開く（通知の予想の段は、取り込みが終わってから動くので、取り込みとぶつからない。
+#: その日の出馬表・馬体重・前のレースの結果は、元DB にしか無い）。
+#: 環境変数 LOCAL4_LIVE_DB は、通知が動いている時間に、過去のレースで確かめるときだけ使う（元DB の代わりに読む写しの場所。通知の取り込みを止めないため）。
+NV_COPY = Path(os.environ.get("LOCAL4_LIVE_DB") or PROJECT.parent / "nvdata-store" / "nvdata.duckdb") if common.live_run() else common.DATA / "nvdata-copy.duckdb"
 
 GRADED, KOCHI_FINAL, BANEI, SOUTH, OTHER = "交流重賞", "高知ファイナル", "ばんえい", "南関東", "対象外"
 #: 4対象。前から順に見て、最初に当てはまったものに入れる（どのレースも1つだけ。二重に数えない）。

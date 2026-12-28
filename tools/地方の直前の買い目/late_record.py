@@ -30,7 +30,7 @@ class LateRecord:
     @classmethod
     def read(cls, day_from: str, day_to: str, *, folder: Path = DEFAULT_FOLDER, db_path: Path | None = None) -> LateRecord:
         """``day_from``〜``day_to``（YYYY-MM-DD。両端を含む）。買い目のファイルが無ければ、元DB を開かずに空を返す。"""
-        saved = SavedLateBets(folder).read(day_from, day_to)
+        saved = SavedLateBets(folder).notified(day_from, day_to)
         if not saved:
             return cls([], pd.DataFrame(columns=list(COLUMNS)))
         first, last = saved[0][0][:8], saved[-1][0][:8]

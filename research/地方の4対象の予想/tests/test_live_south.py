@@ -1,0 +1,122 @@
+"""本番の南関東の部品（analysis/live/south_*.py）。作り物のデータだけで確かめる。"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+ANALYSIS = Path(__file__).resolve().parents[1] / "analysis"
+for folder in (ANALYSIS, ANALYSIS / "parallel", ANALYSIS / "live"):
+    sys.path.insert(0, str(folder))
+
+import numpy as np  # noqa: E402
+import pandas as pd  # noqa: E402
+import pyarrow as pa  # noqa: E402
+import pyarrow.parquet as pq  # noqa: E402
+
+import base  # noqa: E402, F401  前の研究の部品（a01_features）の置き場を、検索の順番に足す
+import a01_features  # noqa: E402
+import south_day_bias  # noqa: E402
+import south_materials  # noqa: E402
+
+
+def day_rows() -> pd.DataFrame:
+    """同じ日・同じ競馬場の3レース（4頭ずつ。2R の3番は出走取消）と、別の競馬場の1レース。"""
+    rows = []
+    for venue, race_no, winner, corner in (("44", 1, 2, 1), ("44", 2, 4, 3), ("44", 3, 1, 2), ("45", 1, 3, 4)):
+        for horse_no in range(1, 5):
+            gone = venue == "44" and race_no == 2 and horse_no == 3
+            rows.append({"race_id": f"r{venue}{race_no}", "race_date": "2026-12-29", "venue_code": venue, "race_no": race_no, "horse_no": horse_no, "abnormal": "1" if gone else "0",
+                         "ran": not gone, "finish": np.nan if gone else 1.0 if horse_no == winner else 2.0, "corner4": np.nan if gone else float(corner) if horse_no == winner else 4.0})
+    return pd.DataFrame(rows)
+
+
+def research_values(rows: pd.DataFrame, early: float, post_share: np.ndarray) -> dict[str, np.ndarray]:
+    """前の研究の a01_features.day_bias が、全部のレースが終わったあとの表に付ける値。"""
+    frame = rows[rows["abnormal"] != "1"].reset_index(drop=True)
+    frame["field"] = frame.groupby("race_id")["horse_no"].transform("size")
+    out = {"early_share_mean3": np.full(len(frame), early), "post_share": post_share}
+    a01_features.day_bias(frame, out)
+    return {name: values[(frame["race_id"] == "r443").to_numpy()] for name, values in out.items()}
+
+
+def test_これから走るレースの当日の傾向は_走ったあとの表と同じ値になる():
+    rows = day_rows()
+    kept = rows[rows["abnormal"] != "1"]
+    post_share = np.linspace(0.1, 0.9, len(kept))
+    wanted = research_values(rows, 0.3, post_share)
+    before_race = rows.copy()
+    before_race.loc[before_race["race_id"] == "r443", ["finish", "corner4"]] = np.nan          # 3R は、まだ走っていない
+    mine = (kept["race_id"] == "r443").to_numpy()
+    target = pd.DataFrame({"venue_code": "44", "f_early_share_mean3": np.float32(0.3), "f_post_share": post_share[mine].astype("float32")})
+    found = south_day_bias.filled(target, before_race, 3)
+    for name in ("winner_corner4", "winner_post", "races_before", "front_fit", "post_fit"):
+        assert np.allclose(found[f"f_today_{name}"].to_numpy(float), wanted[f"today_{name}"], atol=1e-6), name
+    assert found["f_today_races_before"].tolist() == [2.0] * 4          # 別の競馬場のレースと、自分のレースは数えない
+
+
+def test_その日の最初のレースは_前のレースの数が0で_平均は欠損():
+    found = south_day_bias.filled(pd.DataFrame({"venue_code": ["44"], "f_early_share_mean3": [np.float32(0.3)], "f_post_share": [np.float32(0.5)]}), day_rows(), 1)
+    assert found["f_today_races_before"].tolist() == [0.0]
+    assert found[["f_today_winner_corner4", "f_today_winner_post", "f_today_front_fit", "f_today_post_fit"]].isna().all().all()
+
+
+def test_確かめのときは_確定した行の結果の列を_発走前の行と同じ値に消す():
+    rows = pd.DataFrame({"horse_no": [1, 2], "body_weight": [470, 480], "finish": [1, 2], "finish_time": [72.1, 72.5], "time_diff": [0.0, 0.4], "win_odds": [2.1, 5.0], "popularity": [1, 2],
+                         "corner4": [1, 3], "win_payout": [210, 0], "place_payout": [110, 150], "style": ["逃げ", "差し"], "style_order": [0, 2], "last3f_count": [2, 2]})
+    found = south_materials.blanked(rows)
+    assert found[["finish", "finish_time", "win_odds", "popularity", "corner4"]].isna().all().all()
+    assert found["win_payout"].tolist() == [0, 0] and found["place_payout"].tolist() == [0, 0] and found["time_diff"].tolist() == [0.0, 0.0]
+    assert found["style"].tolist() == ["不明", "不明"] and found["last3f_count"].tolist() == [0, 0]
+    assert found["body_weight"].tolist() == [470, 480]          # 発走前に発表される値は残す
+    assert rows["finish"].tolist() == [1, 2]                    # もとの表は変えない
+
+
+def test_その日の行は_前の日までの事実表と同じ型にして_1つの表として読める(tmp_path):
+    schema = pa.schema([("race_id", pa.string()), ("race_date", pa.string()), ("horse_no", pa.int32()), ("finish", pa.int32()), ("win_odds", pa.float64()), ("ran", pa.bool_())])
+    past = pa.Table.from_pydict({"race_id": ["a"], "race_date": ["2026-12-28"], "horse_no": [1], "finish": [1], "win_odds": [2.5], "ran": [True]}, schema=schema)
+    pq.write_table(past, tmp_path / "0-past.parquet")
+    today = pd.DataFrame({"race_id": ["b"], "race_date": [pd.Timestamp("2026-12-29")], "horse_no": [3.0], "finish": [None], "win_odds": [np.nan], "ran": [True], "extra": ["x"]})
+    pq.write_table(south_materials.as_schema(today, schema), tmp_path / "1-today.parquet")
+    table = pd.read_parquet(tmp_path)
+    assert table["race_id"].tolist() == ["a", "b"] and table["race_date"].tolist() == ["2026-12-28", "2026-12-29"]
+    assert table["horse_no"].tolist() == [1, 3] and table["finish"].isna().tolist() == [False, True]
+
+
+def test_前の日までの事実表は_開催日より前の行だけにして_1回だけ作る(tmp_path, monkeypatch):
+    monkeypatch.setattr(south_materials, "FOLDER", tmp_path / "live")
+    source = tmp_path / "facts.parquet"
+    pd.DataFrame({"race_id": ["a", "b", "c"], "race_date": ["2026-12-27", "2026-12-28", "2026-12-29"]}).to_parquet(source, index=False)
+    path = south_materials.past_file("2026-12-28", source)
+    assert pd.read_parquet(path)["race_id"].tolist() == ["a"]
+    assert south_materials.past_file("2026-12-28", source) == path
+    assert [one.name for one in path.parent.iterdir()] == [path.name]          # 書きかけのファイルを残さない
+
+
+def test_レースの中での位置を1レースだけで計算しても_そのレースの値は同じ():
+    frame = pd.DataFrame({"race_id": ["a", "b", "a", "b", "a"]})
+    values = {"x": np.array([1.0, 3.0, 2.0, 5.0, 4.0])}
+    wanted, original = dict(values), a01_features.relative
+    a01_features.relative(frame, wanted, ["x"])
+    with south_materials.only_this_race("a"):
+        found = dict(values)
+        a01_features.relative(frame, found, ["x"])
+    mine = (frame["race_id"] == "a").to_numpy()
+    for name in ("x_z", "x_rank", "x_gap_top"):
+        assert np.array_equal(found[name][mine], wanted[name][mine]), name
+        assert np.isnan(found[name][~mine]).all()          # ほかのレースの行は使わないので、欠損のまま
+    assert a01_features.relative is original                 # 終わったら、もとの関数に戻す
+    assert np.array_equal(found["x"], values["x"])
+
+
+def test_速報の出走取消は顔ぶれから除く印に_競走除外は残す印にする():
+    import duckdb
+    from 共通 import keys
+
+    con = duckdb.connect()
+    names = (*keys.RACE_KEY, "データ区分", "馬番")
+    con.execute(f"CREATE TABLE av ({', '.join(keys.q(name) + ' VARCHAR' for name in names)})")
+    race, other = ("2026", "1229", "44", "14", "04", "01"), ("2026", "1229", "44", "14", "04", "02")
+    con.executemany(f"INSERT INTO av VALUES ({', '.join('?' * len(names))})", [(*race, "1", "03"), (*race, "2", "10"), (*other, "1", "05")])
+    assert south_materials.scratches(con, "".join(race)) == {3: "1", 10: "3"}          # 1 は出走取消（特徴量の表から除く）・3 は競走除外（残す）
+    assert south_materials.scratches(duckdb.connect(), "".join(race)) == {}             # 速報の表が無い DB でも止まらない
