@@ -6,16 +6,17 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from 地方の直前の買い目.replaced_notices import FAILURE, OTHER, TARGET, TEXT, ReplacedNotices
+from 地方の直前の買い目.replaced_notices import FAILURE, OTHER, TARGET, TEXT, UNKNOWN, ReplacedNotices
 
 from 発走前の通知.folders import LOCAL4_FOLDER
 
-__all__ = ["FAILURE", "OTHER", "TARGET", "TEXT", "Local4Store"]
+__all__ = ["FAILURE", "OTHER", "TARGET", "TEXT", "UNKNOWN", "Local4Store"]
 
 
 class Local4Store:
     """``reports/発走前の通知/地方4対象/<開催日>/<rid>.json``。書くのは 4対象の予想（decide.py の ``--out``）で、ここは場所と読み出しだけ。
-    4対象でないレースの記録は「対象外」とだけ書いてある。途中で失敗したレースの記録には「失敗」と理由が入る。"""
+    4対象でないレースの記録は「対象外」とだけ書いてある。途中で失敗したレースの記録には「失敗」と理由が入る
+    （4対象のレースと分かった時点で、「失敗」の入った書きかけを先に置くので、時間切れで止めたレースにも残る。対象を調べる前に失敗したら「不明」）。"""
 
     def __init__(self, folder: Path = LOCAL4_FOLDER) -> None:
         self._folder = folder
@@ -39,7 +40,7 @@ class Local4Store:
     def ready(self, rid: str) -> bool:
         """4対象のレースで、通知の文までできているか。"""
         record = self.load(rid)
-        return bool(record) and record.get(TARGET) not in (None, OTHER) and bool(record.get(TEXT)) and not record.get(FAILURE)
+        return bool(record) and record.get(TARGET) not in (None, OTHER, UNKNOWN) and bool(record.get(TEXT)) and not record.get(FAILURE)
 
     def days(self, since: str, before: str) -> list[str]:
         """``since`` 以上 ``before`` 未満（YYYY-MM-DD）で、4対象のレースの判断がある開催日を早い順に。"""

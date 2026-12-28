@@ -82,6 +82,7 @@ def decide(args: argparse.Namespace, head: dict) -> int:
     race = races.loc[race_id]
     target, post, replay = str(race["target"]), post_minute(race["post_time"]), args.until is not None
     head["対象"] = target
+    save(args.out, head | {"失敗": "判断の途中で止まった（時間切れ）"})   # 書きかけ。最後まで進めば上書きする。途中で止められたレースは、通知がこれまでの文に切り替える
     buy = args.buy or (args.until if replay else live_places.BUY_MINUTES)
     model = live_places.MODEL_MINUTES
     found = arrival.read(race_id, post, post - args.until if replay else None)

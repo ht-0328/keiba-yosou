@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from 発走前の通知.local4_day_results import Local4DayResults
+from 発走前の通知.local4_day_results import FAILED_TEXT, Local4DayResults
 from 発走前の通知.local4_message import FAILED_NOTE, Local4Message
-from 発走前の通知.local4_runner import Local4Runner
+from 発走前の通知.local4_runner import PREPARE_GRACE, PREPARE_SECONDS, Local4Runner
 from 発走前の通知.local4_saved_at import Local4SavedAt
 from 発走前の通知.local4_store import Local4Store
 from 発走前の通知.race_notice import RaceNotice
@@ -31,6 +31,8 @@ class _Inner:
 
     def run_day(self, day: str, until: datetime | None = None) -> None:
         self.calls.append(f"day {day}")
+        if self._fail:
+            raise RuntimeError("これまでの朝の準備の失敗")
 
     def run_race(self, rid: str, day: str) -> None:
         self.calls.append(rid)
@@ -126,6 +128,28 @@ def test_朝は_これまでの準備のあとに4対象の準備_失敗は知�
     broken = Local4Runner(_Inner(), store=Local4Store(tmp_path), decide=_Process(), prepare=_Process(error=RuntimeError("段の失敗")), log=lambda text: None)
     with pytest.raises(RuntimeError, match="4対象の朝の準備ができませんでした"):
         broken.run_day(_DAY)
+    after_failure = _Process()
+    with pytest.raises(RuntimeError, match="これまでの朝の準備の失敗"):
+        Local4Runner(_Inner(fail=True), store=Local4Store(tmp_path), decide=_Process(), prepare=after_failure, log=lambda text: None).run_day(_DAY)
+    assert after_failure.calls == [["--day", _DAY]]                              # これまでの準備が失敗しても、4対象の準備は動かす
+
+
+def test_朝の準備を待つ長さは_打ち切りの時刻の少しあとまで(tmp_path: Path) -> None:
+    runner = Local4Runner(_Inner(), store=Local4Store(tmp_path), log=lambda text: None, now=lambda: datetime(2026, 12, 29, 8, 40))
+    assert runner.prepare_seconds(None) == PREPARE_SECONDS
+    assert runner.prepare_seconds(datetime(2026, 12, 29, 9, 0)) == 20 * 60 + PREPARE_GRACE
+    assert runner.prepare_seconds(datetime(2026, 12, 29, 12, 0)) == PREPARE_SECONDS    # 上限
+    assert runner.prepare_seconds(datetime(2026, 12, 29, 8, 30)) == PREPARE_GRACE      # 過ぎていても、少しは待つ
+
+
+def test_前の記録を消せなくても_予想は続ける(tmp_path: Path) -> None:
+    class _Locked(Local4Store):
+        def clear(self, rid: str) -> None:
+            raise PermissionError("使用中")
+
+    inner, said = _Inner(), []
+    Local4Runner(inner, store=_Locked(tmp_path), decide=_Process(write={"対象": "対象外"}), prepare=_Process(), log=said.append).run_race(_OTHER, _DAY)
+    assert inner.calls == [_OTHER] and "消せませんでした" in said[0]
 
 
 def test_文は_4対象のレースだけ差し替える(tmp_path: Path) -> None:
@@ -140,6 +164,10 @@ def test_文は_4対象のレースだけ差し替える(tmp_path: Path) -> None
     _save(store, _SOUTH, {"対象": "南関東", "失敗": "ValueError: 何か"})
     failed = message.build(_SOUTH)
     assert failed.text == f"これまで {_SOUTH}\n{FAILED_NOTE}" and failed.attachments == (Path("前.md"),)
+    _save(store, _SOUTH, {"対象": "南関東", "失敗": "判断の途中で止まった（時間切れ）"})   # 時間切れで止めたレースに残る書きかけ
+    assert message.build(_SOUTH).text.endswith(FAILED_NOTE)
+    _save(store, _OTHER, {"対象": "不明", "失敗": "IOException: 元DB を開けない"})          # 4対象かどうか分からないレースには、注意書きを付けない
+    assert message.build(_OTHER).text == f"これまで {_OTHER}"
 
 
 def test_作られた時刻は_新しい方(tmp_path: Path) -> None:
@@ -172,7 +200,9 @@ def test_成績は_片方が出せなくても_もう片方を出す(tmp_path: P
     only_new = Local4DayResults(_Inner(fail=True), store=store, process=_Process(write={"結果待ち": 0, "文": "4対象の成績", "添付": None}), folder=tmp_path / "成績", log=lambda text: None)
     assert only_new.build(_DAY).text == "4対象の成績"
     only_old = Local4DayResults(_Inner(), store=store, process=_Process(error=RuntimeError("数えられない")), folder=tmp_path / "成績", log=lambda text: None)
-    assert only_old.build(_DAY).text == f"これまで {_DAY}" and only_old.waiting(_DAY) == 1
+    assert only_old.build(_DAY).text == f"これまで {_DAY}\n\n{FAILED_TEXT}" and only_old.waiting(_DAY) == 1   # 数えられなかったことを書く
+    no_local4 = Local4DayResults(_Inner(), store=Local4Store(tmp_path / "空"), process=_Process(), folder=tmp_path / "成績", log=lambda text: None)
+    assert no_local4.build(_DAY).text == f"これまで {_DAY}"                       # 4対象の通知の無い日は、これまでの成績だけ
     nothing = Local4DayResults(_Inner(fail=True), store=Local4Store(tmp_path / "空"), process=_Process(), folder=tmp_path / "成績", log=lambda text: None)
     with pytest.raises(LookupError):
         nothing.build(_DAY)

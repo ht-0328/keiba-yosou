@@ -10,8 +10,8 @@ from typing import Any
 FOLDER_NAME = "地方4対象"
 #: 記録の項目の名前（書くのは研究「地方の4対象の予想」の analysis/live/decide.py）。
 TARGET, TEXT, FAILURE, REPLAY = "対象", "文", "失敗", "確かめ（過去のレース）"
-#: 4対象でないレースの「対象」の値。
-OTHER = "対象外"
+#: 4対象でないレースの「対象」の値と、対象を調べる前に失敗したときの値。
+OTHER, UNKNOWN = "対象外", "不明"
 
 
 class ReplacedNotices:
@@ -43,6 +43,6 @@ class ReplacedNotices:
     def has(self, rid: str) -> bool:
         """4対象のレースで、通知の文までできているか（その文を通知したレース）。過去のレースの確かめの記録は入れない。"""
         record = self.load(rid)
-        if not record or record.get(TARGET) in (None, OTHER):
+        if not record or record.get(TARGET) in (None, OTHER, UNKNOWN):
             return False
         return bool(record.get(TEXT)) and not record.get(FAILURE) and not record.get(REPLAY)
