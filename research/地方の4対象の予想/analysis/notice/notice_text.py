@@ -1,0 +1,92 @@
+"""RaceSheet から通知の文を作る。検査に通らない判断（買い目の無い交流重賞・高知ファイナルなど）は、文にせずに止める。
+
+載せるもの: 競馬場・レース番号・レース名・発走時刻・レースの分類・推奨度・荒れやすさ・印の馬（馬番・枠番・馬名・騎手・人気・オッズ・勝率・連対率・3着以内率）・
+券種・買い目・点数・合計の金額・根拠・注意する人気馬・注目の穴馬。買い目は流しやフォーメーションの形にまとめる。
+買い目を見せるだけで、購入はしない。
+"""
+
+from __future__ import annotations
+
+import base
+import decision
+from sheet import RaceSheet
+
+from 今週の予想.bet_shapes import BetShapes
+
+#: 推奨度が表しているもの。対象ごとの strategy.py の決め方に合わせる。
+GRADE_MEANS = {base.GRADED: "当たりやすさ", base.KOCHI_FINAL: "当たりやすさ", base.BANEI: "当たりやすさ", base.SOUTH: "期待の利益"}
+ORDERED = ("枠単", "馬単", "3連単")
+#: 買い目の種類ごとの見出し。
+KIND_NOTE = {decision.NORMAL: "", decision.FALLBACK: "（代わりの買い目。ふだんの条件を満たさないとき用）"}
+
+
+class BadSheet(ValueError):
+    """出してはいけない通知。理由は文に入れる。"""
+
+
+def percent(value: float) -> str:
+    return "－" if value != value else f"{value:.0%}"
+
+
+def horse_line(mark: str, row) -> str:
+    rank = "人気－" if row.rank != row.rank else f"{int(row.rank)}番人気"
+    odds = "オッズ－" if row.odds != row.odds else f"{row.odds:.1f}倍"
+    return (f"{mark} {int(row.horse_no)}番（{int(row.frame)}枠）{row.name} {row.jockey}｜{rank} {odds}｜"
+            f"勝率 {percent(row.p_win)}・連対率 {percent(row.p_top2)}・3着以内率 {percent(row.p_top3)}")
+
+
+def horse_lines(sheet: RaceSheet) -> list[str]:
+    """印の付いた馬を、印の順に1頭1行。"""
+    rows = {int(row.horse_no): row for row in sheet.horses.itertuples(index=False)}
+    order = sorted(sheet.decision.marks.items(), key=lambda item: (decision.MARKS.index(item[1]), item[0]))
+    return [horse_line(mark, rows[number]) for number, mark in order]
+
+
+def combo(bet: tuple[str, int, int, int, int]) -> str:
+    numbers = [str(number) for number in bet[1:4] if number]
+    return ("→" if bet[0] in ORDERED else "-").join(numbers)
+
+
+def bet_lines(sheet: RaceSheet) -> list[str]:
+    """券種ごとに1行。例「- 3連単: フォーメーション 1着 2 → … 各 100円（8点）」。枠連・枠単は「枠番」と添える。"""
+    bets = sheet.decision.bets
+    out = []
+    for ticket in dict.fromkeys(bet[0] for bet in bets):
+        staked = [(combo(bet), bet[4]) for bet in bets if bet[0] == ticket]
+        out.append(f"- {ticket}{'（枠番）' if ticket in base.FRAME_TICKETS else ''}: {BetShapes().staked_text(staked)}")
+    return out
+
+
+def bet_part(sheet: RaceSheet) -> list[str]:
+    made = sheet.decision
+    if made.kind == decision.SKIP:
+        return ["買い目: 見送り", *(f"- 理由: {reason}" for reason in made.reasons)]
+    total = sum(bet[4] for bet in made.bets)
+    kinds = "・".join(dict.fromkeys(bet[0] for bet in made.bets))
+    return [f"買い目{KIND_NOTE[made.kind]}: {kinds}・{len(made.bets)}点・合計 {total:,}円", *bet_lines(sheet), *(f"- 根拠: {reason}" for reason in made.reasons)]
+
+
+def named(sheet: RaceSheet, mark: str) -> str:
+    names = sheet.horses.set_index("horse_no")["name"]
+    return "・".join(f"{number}番 {names[number]}" for number, given in sorted(sheet.decision.marks.items()) if given == mark)
+
+
+def grade_text(made: decision.Decision) -> str:
+    """推奨度と、それが表しているもの。代わりの買い目の推奨度は、いちばん下の段に固定されている。"""
+    if made.kind == decision.SKIP:
+        return decision.SKIP
+    return f"{made.confidence}（{'代わりの買い目' if made.kind == decision.FALLBACK else GRADE_MEANS[made.target]}）"
+
+
+def text(sheet: RaceSheet) -> str:
+    """通知の文。検査に通らなければ BadSheet。"""
+    found = sheet.problems()
+    if found:
+        raise BadSheet(f"{sheet.venue} {sheet.number}R: {'／'.join(found)}")
+    made = sheet.decision
+    grade = grade_text(made)
+    rough = f"{made.target}の中では{sheet.roughness.text()}" if sheet.roughness else "－（オッズが無い）"
+    head = [f"**{sheet.venue} {sheet.number}R {sheet.name}** {sheet.post} 発走｜{made.target}",
+            f"推奨度 {grade}・荒れやすさ {rough}・オッズ {sheet.odds_time + ' の発表分' if sheet.odds_time else 'なし'}"]
+    tail = [f"{title}: {named(sheet, mark) or 'なし'}" for title, mark in (("注意する人気馬", "消"), ("注目の穴馬", "☆"))]
+    return "\n".join([*head, *horse_lines(sheet), *bet_part(sheet), *tail, *([sheet.record] if sheet.record else [])])
