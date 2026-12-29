@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection
-from dataclasses import dataclass
+from collections.abc import Collection, Mapping
+from dataclasses import dataclass, field
 
 import pandas as pd
 
@@ -28,6 +28,7 @@ class RaceSheet:
     odds_time: str = ""                        # 使ったオッズの発表時刻（「15:26」。無ければ空）
     roughness: Roughness | None = None         # オッズも確率も無いときは None
     record: str = ""                           # この買い方の過去の成績の1行（reports/ から読む）
+    single_records: Mapping[str, str] = field(default_factory=dict)   # ◎ の単勝の過去の成績の1行（top_single.key → 文。reports/ から読む）
 
     def __post_init__(self) -> None:
         missing = set(COLUMNS) - set(self.horses.columns)

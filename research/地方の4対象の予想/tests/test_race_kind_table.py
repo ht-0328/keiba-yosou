@@ -66,6 +66,17 @@ def test_型ごとの成績は_同じレースで比べる() -> None:
     assert rows.loc[(race_kind.FIRM, top_pick.LIVE, top_pick.ALL), "勝率"] == 0.0                     # 固いレースで、決めた方式の ◎（2番）は2着
 
 
+def test_本命の単勝の成績は_型と単勝を買ったかで分ける() -> None:
+    table = s04_race_kind.prepared(races(), {"a", "b"}, True, {("b", 2), ("a", 2)})
+    assert set(zip(table.loc[table["single"], "race_id"], table.loc[table["single"], "horse_no"])) == {("a", 2), ("b", 2)}
+    found = s04_race_kind.single_records(s04_race_kind.picks(table))
+    with_single, without = found["混戦・単勝も買う"], found["混戦・単勝は買わない"]
+    assert [span["name"] for span in with_single] == ["線を決めた期間", "確かめの期間"]
+    assert (with_single[0]["count"], with_single[0]["rate"], with_single[1]["count"]) == (1, 3.5, 0)          # b の ◎（2番）は単勝も買った馬
+    assert (without[0]["count"], without[1]["count"], without[1]["rate"]) == (0, 1, 5.0)                       # c は見送りで、◎ は期待値で選んだ 3番
+    assert found["固い・単勝は買わない"][0]["count"] == 1 and found["固い・単勝も買う"][0]["count"] == 0     # a の ◎ は勝つ確率1位の 1番（単勝を買ったのは 2番）
+
+
 def test_線を動かすと_型の割合が変わる() -> None:
     rows = s04_race_kind.moved(s04_race_kind.prepared(races(), {"a", "b"}, True)).set_index(["線", "期間"])
     assert rows.loc[("固い 0.30", s04_race_kind.DECIDED), "固いの割合"] == 1.0 and rows.loc[("固い 0.40", s04_race_kind.DECIDED), "固いの割合"] == 0.5

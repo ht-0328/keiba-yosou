@@ -109,7 +109,8 @@ def decide(args: argparse.Namespace, head: dict) -> int:
         "種類": made.kind, "推奨度": made.confidence, "印": {str(number): mark for number, mark in sorted(made.marks.items())},
         "見立ての印": {str(number): mark for number, mark in sorted(sheet.shown_marks.items())},
         "レースの型": None if kind is None else {"名前": kind.name, "◎": kind.top, "勝つ見込み1位": round(kind.chance, 4), "4番人気以下の勝つ見込みの合計": round(kind.outsiders, 4),
-                                             "◎の単勝の期待値": round(kind.value, 4), "文": f"レースの型: {kind.text()}"},
+                                             "◎の単勝の期待値": round(kind.value, 4), "文": f"レースの型: {kind.text()}",
+                                             "単勝の文": next(iter(notice_text.single_lines(sheet)), None)},   # ◎ の単勝の過去の成績の1行（数えた値が無ければ None）
         "注意する人気馬": sheet.marked("消"), "注目の穴馬": sheet.marked("☆"),   # 通知の文の最後の2行と同じ馬（別の印になった馬も入る）
         "買い目": [[bet[0], *map(int, bet[1:])] for bet in made.bets], "根拠": list(made.reasons), "発売": sorted(material.sold),
         "馬": json.loads(sheet.horses.to_json(orient="records", force_ascii=False)),

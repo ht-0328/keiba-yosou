@@ -83,6 +83,17 @@ def test_穴馬と外した人気馬は_上の印になっても行から落と�
         assert word in out, word
 
 
+def test_本命の単勝の過去の成績は_型と単勝を買うかで選んで_型の行の下に出す() -> None:
+    table = horses().assign(p_win=[0.30, 0.25, 0.15, 0.10, 0.08, 0.06, 0.04, 0.02])          # 混戦で、◎ は買う馬の 3番
+    records = {"混戦・単勝も買う": "単勝も買う ◎ の成績", "混戦・単勝は買わない": "単勝は買わない ◎ の成績", "固い・単勝は買わない": "固い ◎ の成績"}
+    for bets, word in (([*TRIFECTA, ("単勝", 3, 0, 0, 100)], "単勝も買う ◎ の成績"), (TRIFECTA, "単勝は買わない ◎ の成績")):
+        one = RaceSheet("高知", 12, "架空の競走", "20:50", made(bets), table, SOLD, "20:36", roughness.judge(0.5, (0.2, 0.4)), "過去の成績の行", records)
+        lines = notice_text.text(one).split("\n")
+        at = next(index for index, line in enumerate(lines) if line.startswith("レースの型: 混戦"))
+        assert lines[at + 1] == word and lines[at + 2] == notice_text.MARK_NOTE
+    assert notice_text.single_lines(sheet(made(TRIFECTA), table)) == []          # 数えた値が無ければ出さない
+
+
 def test_勝つ見込みが無ければ_型を決めずに買い目の印を出す() -> None:
     out = notice_text.text(sheet(made(TRIFECTA), horses().assign(p_win=np.nan)))
     assert notice_text.NO_CHANCE in out and notice_text.MARK_NOTE not in out and "◎ 3番（3枠）ウマ3" in out

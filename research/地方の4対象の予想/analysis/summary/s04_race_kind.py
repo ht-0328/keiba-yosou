@@ -3,13 +3,15 @@
     PYTHONUTF8=1 .venv/Scripts/python.exe -W ignore "research/地方の4対象の予想/analysis/summary/s04_race_kind.py" < /dev/null
 
 対象ごとの馬の表（印の比べ/horses-<対象>.parquet。作るのは top_pick_<対象>.py）と、保存済みの決めた方式の買い目（data/bets-<対象>-<期間>-K14.parquet。買ったレースを知るためだけに読む）から、
-型の決まり（notice/race_kind.py。通知と同じ部品）で ◎ を1頭ずつ選び、成績を 印の比べ/レースの型.md に書く。学習しない・元DB を読まない・研究の表を作り直さない。
+型の決まり（notice/race_kind.py。通知と同じ部品）で ◎ を1頭ずつ選び、成績を 印の比べ/レースの型.md に書く。
+通知に添える「◎ の単勝の過去の成績」（型 × 単勝も買ったか）は data/notice-top-single.json に書く（読むのは notice/top_single.py）。学習しない・元DB を読まない・研究の表を作り直さない。
 
 線（固いの線・高配当狙いの線）は「作る」「選ぶ」の期間の成績で決めた。「最後」の期間は確かめにだけ使う。
 """
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -24,6 +26,7 @@ import base  # noqa: E402
 import race_kind  # noqa: E402
 import s03_top_pick  # noqa: E402
 import top_pick  # noqa: E402
+import top_single  # noqa: E402
 
 FOLDER = base.REPORTS / "印の比べ"
 OUT = FOLDER / "レースの型.md"
@@ -46,11 +49,19 @@ def bought(target: str) -> set[str]:
     return set(pd.concat([pd.read_parquet(path, columns=["race_id"]) for path in paths])["race_id"])
 
 
-def prepared(horses: pd.DataFrame, races: set[str], by_value: bool) -> pd.DataFrame:
-    """馬の表に、型の決まりに渡す列（rank・p・own）を足す。own は、決めた方式が買ったレースの ◎（買う馬）。``by_value`` が偽の対象には無い。"""
+def singles(target: str) -> set[tuple[str, int]]:
+    """決めた方式が単勝を買った馬（race_id, 馬番）。保存済みの買い目から。"""
+    paths = [base.DATA / f"bets-{target}-{name}-K{MINUTES}.parquet" for name in base.PERIODS[target]]
+    bets = pd.concat([pd.read_parquet(path, columns=["race_id", "ticket", "a"]) for path in paths])
+    return {(race, int(number)) for race, number in bets.loc[bets["ticket"] == top_single.SINGLE, ["race_id", "a"]].itertuples(index=False)}
+
+
+def prepared(horses: pd.DataFrame, races: set[str], by_value: bool, single: frozenset[tuple[str, int]] | set[tuple[str, int]] = frozenset()) -> pd.DataFrame:
+    """馬の表に、型の決まりに渡す列（rank・p・own）と、単勝を買った馬か（single）を足す。own は、決めた方式が買ったレースの ◎（買う馬）。``by_value`` が偽の対象には無い。"""
     table = top_pick.usable(top_pick.ranked(horses))
     own = (table["live_mark"] == top_pick.TOP_MARK) & table["race_id"].isin(races) & by_value
-    return table.assign(rank=table["pop"], p=table["p_mix"], own=own)
+    marked = [(race, int(number)) in single for race, number in zip(table["race_id"], table["horse_no"])]
+    return table.assign(rank=table["pop"], p=table["p_mix"], own=own, single=marked)
 
 
 def typed(table: pd.DataFrame, firm: float = race_kind.FIRM_LINE, big: float = race_kind.BIG_LINE) -> pd.DataFrame:
@@ -111,6 +122,35 @@ def moved(table: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(out)
 
 
+#: 通知に出す期間の名前（線を決めた期間と、確かめにだけ使った期間）。
+SPAN_NAMES = {DECIDED: "線を決めた期間", LAST: "確かめの期間"}
+
+
+def single_records(picked: pd.DataFrame) -> dict[str, list[dict[str, float | str]]]:
+    """◎ の単勝の過去の成績（通知に添える値）。型 × 決めた方式がその馬の単勝を買ったか、で分ける。"""
+    mine, out = picked[picked["way"] == BY_TYPE], {}
+    for name in race_kind.NAMES:
+        for with_single in (True, False):
+            rows = mine[(mine["type"] == name) & (mine["single"] == with_single)]
+            spans = []
+            for span, periods in SPANS[:2]:
+                scored = top_pick.score(rows[rows["period"].isin(periods)])
+                spans.append({"name": SPAN_NAMES[span], "count": int(scored["レース"]), "rate": scored.get("単勝の回収率", float("nan")), "hit": scored.get("勝率", float("nan")),
+                              "without5": scored.get("単勝の回収率（高い払戻の上位5件を除く）", float("nan"))})
+            out[top_single.key(name, with_single)] = spans
+    return out
+
+
+def single_table(records: dict[str, list[dict[str, float | str]]]) -> list[str]:
+    lines = ["| ◎ | 期間 | 頭数 | 勝率 | 単勝の回収率 | 高い払戻の上位5件を除く | 言えること |", "|---|---|---|---|---|---|---|"]
+    for name, spans in records.items():
+        if not all(span["count"] for span in spans):
+            continue
+        for span in spans:
+            lines.append(f"| {name} | {span['name']} | {span['count']:,} | {s03_top_pick.percent(span['hit'])} | {s03_top_pick.percent(span['rate'])} | {s03_top_pick.percent(span['without5'])} | {top_single.verdict(spans)} |")
+    return lines
+
+
 def cell(name: str, row: pd.Series) -> str:
     return s03_top_pick.percent(row[name]) if name in ("固いの割合", "高配当狙いの割合") else s03_top_pick.cell(name, row)
 
@@ -122,6 +162,7 @@ def table_of(rows: pd.DataFrame, head: list[str]) -> list[str]:
 
 def section(target: str, table: pd.DataFrame, picked: pd.DataFrame) -> list[str]:
     return [f"## {target}", "", f"数えたレース {table['race_id'].nunique():,}。", "", "### 型ごとのレースの数", "", *shares(picked, table), "",
+            "### ◎ の単勝を買ってよいか（型 × 決めた方式がその馬の単勝も買ったか）", "", *single_table(single_records(picked)), "",
             "### 通しの成績", "", *table_of(through(picked), HEAD), "", "### 型ごとの成績（同じレースで比べる）", "", *table_of(by_type(picked), TYPE_HEAD), "",
             "### 線を動かしたとき（レースごとに変える選び方の、通しの成績）", "", *table_of(moved(table), LINE_HEAD), ""]
 
@@ -139,18 +180,20 @@ def rules() -> list[str]:
 
 
 def main() -> None:
-    lines, whole = rules(), []
+    lines, whole, saved = rules(), [], {}
     for target in base.TARGETS:
         path = FOLDER / f"horses-{target}.parquet"
         if not path.exists():
             continue
-        table = prepared(pd.read_parquet(path), bought(target), target not in race_kind.NOT_BY_VALUE)
+        table = prepared(pd.read_parquet(path), bought(target), target not in race_kind.NOT_BY_VALUE, singles(target))
         picked = picks(table)
+        saved[target] = single_records(picked)
         whole.append(through(picked).assign(対象=target))
         lines += section(target, table, picked)
     if whole:
         lines += ["## 4対象を並べる（通しの成績）", "", *table_of(pd.concat(whole, ignore_index=True), ALL_HEAD), ""]
     OUT.write_text("\n".join(lines), encoding="utf-8", newline="\n")
+    top_single.FILE.write_text(json.dumps(saved, ensure_ascii=False, indent=1), encoding="utf-8", newline="\n")
     print(f"書いた: {OUT}")
 
 

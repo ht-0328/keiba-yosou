@@ -1,6 +1,6 @@
 """RaceSheet から通知の文を作る。検査に通らない判断（買い目の無い交流重賞・高知ファイナルなど）は、文にせずに止める。
 
-載せるもの: 競馬場・レース番号・レース名・発走時刻・レースの分類・推奨度・荒れやすさ・レースの型・印の馬（馬番・枠番・馬名・騎手・人気・オッズ・勝率・連対率・3着以内率）・
+載せるもの: 競馬場・レース番号・レース名・発走時刻・レースの分類・推奨度・荒れやすさ・レースの型・◎ の単勝の過去の成績・印の馬（馬番・枠番・馬名・騎手・人気・オッズ・勝率・連対率・3着以内率）・
 券種・買い目・点数・合計の金額・根拠・注意する人気馬・注目の穴馬。買い目は流しやフォーメーションの形にまとめる。
 印は見立ての印（outlook_marks。◎ はレースの型で決め、○▲△△ は勝つ確率の順）で、買い目は決めた方式のまま。
 注意する人気馬（決めた方式が買い目から外した人気馬）と注目の穴馬は、通知で別の印になった馬も載せる（RaceSheet.marked）。
@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base
 import decision
+import top_single
 from sheet import RaceSheet
 
 from 今週の予想.bet_shapes import BetShapes
@@ -78,7 +79,18 @@ def type_lines(sheet: RaceSheet) -> list[str]:
     if sheet.horses["p_win"].isna().any():
         return [NO_CHANCE]
     found = sheet.race_kind
-    return [NO_TYPE if found is None else f"レースの型: {found.text()}", MARK_NOTE]
+    if found is None:
+        return [NO_TYPE, MARK_NOTE]
+    return [f"レースの型: {found.text()}", *single_lines(sheet), MARK_NOTE]
+
+
+def single_lines(sheet: RaceSheet) -> list[str]:
+    """◎ の単勝の過去の成績の1行（同じ型で、単勝も買った ◎ か、買わなかった ◎ か）。数えた値が無ければ出さない。"""
+    found = sheet.race_kind
+    if found is None:
+        return []
+    record = sheet.single_records.get(top_single.key(found.name, top_single.bought(sheet.decision, found.top)))
+    return [record] if record else []
 
 
 def named(sheet: RaceSheet, mark: str) -> str:

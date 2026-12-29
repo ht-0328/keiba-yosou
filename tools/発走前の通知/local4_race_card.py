@@ -21,6 +21,8 @@ HEAD, HORSES, MARKS, LINES, BETS, REASONS, GRADE, KIND, ODDS, TARGET = "見出�
 SHOWN_MARKS = "見立ての印"
 #: レースの型（固い・高配当狙い・混戦）と ◎ の決め方の1行（``文``）。型を決められなかった記録・前の形の記録には無い。買い目の欄のいちばん上に出す。
 RACE_TYPE, TYPE_TEXT = "レースの型", "文"
+#: 同じ項目の中の、◎ の単勝の過去の成績の1行（数えた値の無い記録には無い）。型の行のすぐ下に出す。
+SINGLE_TEXT = "単勝の文"
 #: 決めた方式が買い目から外した人気馬（馬番の一覧）。通知の印が 消 でなくなることがあるので、買い目の欄に1行で出す。
 LEFT_OUT = "注意する人気馬"
 #: 記録の、馬番 → 複勝オッズの低い方（届いていた発表のもの。無ければ項目ごと無いか空）。
@@ -89,8 +91,8 @@ class Local4RaceCard:
     def _footer(record: Mapping[str, Any], skip: bool) -> BetFooter:
         """買い目の行・合計・根拠。見送りは「なし」と理由。"""
         reasons = tuple(str(reason) for reason in record.get(REASONS, ()))
-        if (record.get(RACE_TYPE) or {}).get(TYPE_TEXT):
-            reasons = (str(record[RACE_TYPE][TYPE_TEXT]), *reasons)
+        kind = record.get(RACE_TYPE) or {}
+        reasons = (*(str(kind[name]) for name in (TYPE_TEXT, SINGLE_TEXT) if kind.get(name)), *reasons)
         if record.get(LEFT_OUT):
             reasons += (f"{LEFT_OUT}（買い目から外した）: " + "・".join(f"{int(number)}番" for number in record[LEFT_OUT]),)
         if skip or not record.get(LINES):

@@ -1,0 +1,47 @@
+"""◎ の単勝の過去の成績の行（notice/top_single.py）のテスト。数字は架空。"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+ANALYSIS = Path(__file__).resolve().parents[1] / "analysis"
+for folder in (ANALYSIS, ANALYSIS / "notice"):
+    if str(folder) not in sys.path:
+        sys.path.insert(0, str(folder))
+
+import base  # noqa: E402
+import decision  # noqa: E402
+import top_single  # noqa: E402
+
+
+def spans(first: float, second: float, counts: tuple[int, int] = (200, 50)) -> list[dict]:
+    return [{"name": "線を決めた期間", "count": counts[0], "rate": first, "hit": 0.2, "without5": first - 0.5},
+            {"name": "確かめの期間", "count": counts[1], "rate": second, "hit": 0.2, "without5": second - 0.6}]
+
+
+def test_言えることは_どの期間も線を超えたときだけ() -> None:
+    assert top_single.verdict(spans(1.8, 1.6)) == "単勝で勝負できる（どの期間も 150% 以上）"
+    assert top_single.verdict(spans(1.8, 1.3)) == "単勝を買える（どの期間も 120% 以上）"
+    assert top_single.verdict(spans(1.8, 1.1)) == "単勝は割に合わない（120% に届かない期間がある）"
+    assert top_single.verdict(spans(2.5, 2.5, (200, 29))) == "頭数が少なくて、良し悪しは言えない"
+
+
+def test_1行の文は_大きい当たりを除いた回収率も並べる() -> None:
+    text = top_single.line("高配当狙い・単勝も買う", spans(1.8, 1.6))
+    assert text == ("◎ の単勝の過去の成績（高配当狙い・単勝も買うの ◎）: 線を決めた期間 180%（大きい5件を除くと 130%・200頭）・確かめの期間 160%（大きい5件を除くと 100%・50頭）"
+                    " → 単勝で勝負できる（どの期間も 150% 以上）")
+
+
+def test_数えた値を読む_無い対象と_頭数の無い分け方は出さない(tmp_path: Path) -> None:
+    file = tmp_path / "single.json"
+    file.write_text(json.dumps({base.BANEI: {"混戦・単勝も買う": spans(1.3, 1.2), "固い・単勝も買う": spans(1.3, 1.2, (10, 0))}}, ensure_ascii=False), encoding="utf-8")
+    assert list(top_single.texts(base.BANEI, file)) == ["混戦・単勝も買う"]
+    assert top_single.texts(base.SOUTH, file) == {} and top_single.texts(base.BANEI, tmp_path / "無い.json") == {}
+
+
+def test_その馬の単勝が買い目にあるか() -> None:
+    made = decision.Decision("2026010183190101", base.BANEI, {7: "◎", 1: "○"}, [("単勝", 7, 0, 0, 100), ("3連複", 1, 4, 7, 100)], decision.NORMAL, "B", ["理由"])
+    assert top_single.bought(made, 7) and not top_single.bought(made, 1)
+    assert top_single.key("混戦", True) == "混戦・単勝も買う" and top_single.key("固い", False) == "固い・単勝は買わない"
