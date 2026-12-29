@@ -19,6 +19,7 @@ import always_bets  # noqa: E402
 import decision  # noqa: E402
 import notice_text  # noqa: E402
 import roughness  # noqa: E402
+import top_single  # noqa: E402
 from sheet import RaceSheet  # noqa: E402
 
 SOLD = ("単勝", "複勝", "枠連", "馬連", "馬単", "ワイド", "3連複", "3連単")
@@ -92,6 +93,21 @@ def test_本命の単勝の過去の成績は_型と単勝を買うかで選ん�
         at = next(index for index, line in enumerate(lines) if line.startswith("レースの型: 混戦"))
         assert lines[at + 1] == word and lines[at + 2] == notice_text.MARK_NOTE
     assert notice_text.single_lines(sheet(made(TRIFECTA), table)) == []          # 数えた値が無ければ出さない
+
+
+def test_単勝の狙い馬がいれば_型の行の下に_その馬と選び方の成績を出す() -> None:
+    chances = [0.30, 0.25, 0.15, 0.10, 0.08, 0.06, 0.04, 0.02]          # 混戦
+    table = horses().assign(p_win=chances, ev_close=[0.8, 0.9, 1.0, 1.1, 1.0, 1.4, 1.2, np.nan])          # 狙い馬は 6番。◎ になる
+    records = {top_single.AIMED: "狙い馬の成績", "混戦・単勝は買わない": "単勝は買わない ◎ の成績", "固い・単勝は買わない": "固い ◎ の成績"}
+    one = RaceSheet("大井", 12, "架空の競走", "20:50", made(TRIFECTA, target=base.SOUTH), table, SOLD, "20:36", roughness.judge(0.5, (0.2, 0.4)), "過去の成績の行", records)
+    lines = notice_text.text(one).split("\n")
+    at = next(index for index, line in enumerate(lines) if line.startswith("レースの型: 混戦"))
+    assert lines[at].endswith("◎ は期待値で選んだ馬（6番）") and lines[at + 1] == f"単勝の狙い馬: 6番（{notice_text.AIMED_MEANS}）"
+    assert lines[at + 2] == "狙い馬の成績" and lines[at + 3] == notice_text.MARK_NOTE          # ◎ が狙い馬なら、型ごとの ◎ の成績の行は出さない
+    firm = RaceSheet("大井", 12, "架空の競走", "20:50", made(TRIFECTA, target=base.SOUTH), table.assign(p_win=[0.45, 0.17, 0.12, 0.10, 0.07, 0.05, 0.03, 0.01]), SOLD, "20:36",
+                     roughness.judge(0.5, (0.2, 0.4)), "過去の成績の行", records)
+    assert notice_text.type_lines(firm)[1:4] == [f"単勝の狙い馬: 6番（{notice_text.AIMED_MEANS}）", "狙い馬の成績", "固い ◎ の成績"]          # 固い型の ◎ は別の馬。両方の行を出す
+    assert notice_text.aimed_lines(sheet(made(TRIFECTA))) == []          # 締め切りの見立ての期待値の無い対象には出さない
 
 
 def test_勝つ見込みが無ければ_型を決めずに買い目の印を出す() -> None:

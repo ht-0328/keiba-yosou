@@ -5,6 +5,8 @@
 対象ごとの馬の表（印の比べ/horses-<対象>.parquet。作るのは top_pick_<対象>.py）と、保存済みの決めた方式の買い目（data/bets-<対象>-<期間>-K14.parquet。買ったレースを知るためだけに読む）から、
 型の決まり（notice/race_kind.py。通知と同じ部品）で ◎ を1頭ずつ選び、成績を 印の比べ/レースの型.md に書く。
 通知に添える「◎ の単勝の過去の成績」（型 × 単勝も買ったか）は data/notice-top-single.json に書く（読むのは notice/top_single.py）。学習しない・元DB を読まない・研究の表を作り直さない。
+南関東は、通知と同じく、単勝の狙い馬（notice/close_value.py。決めた方式が保存した盤から選ぶ）のいるレースでは、その馬を「期待値で選んだ馬」にする。
+狙い馬の選び方そのものの成績（single/aimed_record.py）も、同じファイルに書く。型ごとの ◎ の成績には、狙い馬でない ◎ だけを数える。
 
 線（固いの線・高配当狙いの線）は「作る」「選ぶ」の期間の成績で決めた。「最後」の期間は確かめにだけ使う。
 """
@@ -18,13 +20,16 @@ from pathlib import Path
 import pandas as pd
 
 ANALYSIS = Path(__file__).resolve().parents[1]
-for folder in (ANALYSIS, ANALYSIS / "notice", Path(__file__).resolve().parent):
+for folder in (ANALYSIS, ANALYSIS / "notice", ANALYSIS / "single", Path(__file__).resolve().parent):
     if str(folder) not in sys.path:
         sys.path.insert(0, str(folder))
 
+import aimed_record  # noqa: E402
 import base  # noqa: E402
+import close_value  # noqa: E402
 import race_kind  # noqa: E402
 import s03_top_pick  # noqa: E402
+import south_seen  # noqa: E402
 import top_pick  # noqa: E402
 import top_single  # noqa: E402
 
@@ -56,12 +61,24 @@ def singles(target: str) -> set[tuple[str, int]]:
     return {(race, int(number)) for race, number in bets.loc[bets["ticket"] == top_single.SINGLE, ["race_id", "a"]].itertuples(index=False)}
 
 
-def prepared(horses: pd.DataFrame, races: set[str], by_value: bool, single: frozenset[tuple[str, int]] | set[tuple[str, int]] = frozenset()) -> pd.DataFrame:
-    """馬の表に、型の決まりに渡す列（rank・p・own）と、単勝を買った馬か（single）を足す。own は、決めた方式が買ったレースの ◎（買う馬）。``by_value`` が偽の対象には無い。"""
+def aimed_picks(target: str) -> dict[str, int]:
+    """単勝の狙い馬（race_id → 馬番）。南関東だけ（通知の計算と同じ値 = 決めた方式が保存した盤から選ぶ）。"""
+    return close_value.picks(south_seen.board()).to_dict() if target == base.SOUTH else {}
+
+
+def prepared(horses: pd.DataFrame, races: set[str], by_value: bool, single: frozenset[tuple[str, int]] | set[tuple[str, int]] = frozenset(),
+             aimed: dict[str, int] | None = None) -> pd.DataFrame:
+    """馬の表に、型の決まりに渡す列（rank・p・own）と、単勝を買った馬か（single）・単勝の狙い馬か（aimed）を足す。
+
+    own は「期待値で選んだ馬」。単勝の狙い馬のいるレースではその馬、いないレースでは、決めた方式が買ったレースの ◎（買う馬。``by_value`` が偽の対象には無い）。
+    狙い馬が走らなかったレース（馬の表に、その馬がいない）は、狙い馬のいないレースとして扱う。
+    """
     table = top_pick.usable(top_pick.ranked(horses))
-    own = (table["live_mark"] == top_pick.TOP_MARK) & table["race_id"].isin(races) & by_value
+    is_aimed = table["race_id"].map(aimed or {}) == table["horse_no"]
+    live = (table["live_mark"] == top_pick.TOP_MARK) & table["race_id"].isin(races) & by_value
+    own = is_aimed | (live & ~is_aimed.groupby(table["race_id"]).transform("any"))
     marked = [(race, int(number)) in single for race, number in zip(table["race_id"], table["horse_no"])]
-    return table.assign(rank=table["pop"], p=table["p_mix"], own=own, single=marked)
+    return table.assign(rank=table["pop"], p=table["p_mix"], own=own, single=marked, aimed=is_aimed)
 
 
 def typed(table: pd.DataFrame, firm: float = race_kind.FIRM_LINE, big: float = race_kind.BIG_LINE) -> pd.DataFrame:
@@ -127,11 +144,11 @@ SPAN_NAMES = {DECIDED: "線を決めた期間", LAST: "確かめの期間"}
 
 
 def single_records(picked: pd.DataFrame) -> dict[str, list[dict[str, float | str]]]:
-    """◎ の単勝の過去の成績（通知に添える値）。型 × 決めた方式がその馬の単勝を買ったか、で分ける。"""
+    """◎ の単勝の過去の成績（通知に添える値）。型 × 決めた方式がその馬の単勝を買ったか、で分ける。単勝の狙い馬の ◎ は数えない（その成績は、狙い馬の行が言う）。"""
     mine, out = picked[picked["way"] == BY_TYPE], {}
     for name in race_kind.NAMES:
         for with_single in (True, False):
-            rows = mine[(mine["type"] == name) & (mine["single"] == with_single)]
+            rows = mine[(mine["type"] == name) & (mine["single"] == with_single) & ~mine["aimed"]]
             spans = []
             for span, periods in SPANS[:2]:
                 scored = top_pick.score(rows[rows["period"].isin(periods)])
@@ -176,7 +193,9 @@ def rules() -> list[str]:
             "（決めた方式の買う馬が穴馬ならその馬。そうでなければ、勝てそうな穴馬のうち期待値がいちばん高い馬）。",
             f"- 混戦 … 残り。◎ は期待値で選ぶ（決めた方式の買う馬。買う馬が無ければ、勝つ確率が1位の馬の {race_kind.NEAR:g} 倍以上の馬のうち、期待値がいちばん高い馬）。", "",
             f"勝つ確率は、市場と独自の予想を合わせたもの（馬の表の p_mix）。期待値は 勝つ確率 × 単勝オッズ。買う馬を期待値で選ばない{'・'.join(race_kind.NOT_BY_VALUE)}は、「買う馬」を使わずに期待値で選ぶ。",
-            f"線は「{DECIDED}」の期間の成績で決めた。「{LAST}」の期間は確かめにだけ使う。回収率は 100 円ずつ買ったとき。", ""]
+            f"線は「{DECIDED}」の期間の成績で決めた。「{LAST}」の期間は確かめにだけ使う。回収率は 100 円ずつ買ったとき。",
+            f"{base.SOUTH}は、{close_value.NAME}（単勝の狙い馬。締め切りの見立ての期待値が {close_value.LINE:g} 以上で、いちばん高い馬）のいるレースでは、その馬を「期待値で選んだ馬」にする"
+            "（確かめは 単勝の探索/単勝の狙い馬.md）。「◎ の単勝を買ってよいか」の表の型ごとの行は、狙い馬でない ◎ だけを数えたもの。", ""]
 
 
 def main() -> None:
@@ -185,9 +204,9 @@ def main() -> None:
         path = FOLDER / f"horses-{target}.parquet"
         if not path.exists():
             continue
-        table = prepared(pd.read_parquet(path), bought(target), target not in race_kind.NOT_BY_VALUE, singles(target))
+        table = prepared(pd.read_parquet(path), bought(target), target not in race_kind.NOT_BY_VALUE, singles(target), aimed_picks(target))
         picked = picks(table)
-        saved[target] = single_records(picked)
+        saved[target] = single_records(picked) | ({top_single.AIMED: aimed_record.spans()} if target == base.SOUTH else {})
         whole.append(through(picked).assign(対象=target))
         lines += section(target, table, picked)
     if whole:

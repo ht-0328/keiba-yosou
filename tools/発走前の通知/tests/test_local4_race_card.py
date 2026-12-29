@@ -64,6 +64,10 @@ def test_レースの型は_買い目の欄のいちばん上に出す() -> None
     single = "◎ の単勝の過去の成績（混戦・単勝は買わないの ◎）: …"
     card = Local4RaceCard.from_record(_record(レースの型={"名前": "混戦", "◎": 3, "文": line, "単勝の文": single}))
     assert card.footer.notes == (line, single, "複勝 3番: 当たる確率の見込み 80%")          # 単勝の過去の成績は、型の行のすぐ下
+    aimed = {"馬番": 2, "文": ["単勝の狙い馬: 2番（…）", "単勝の狙い馬の単勝の過去の成績: …"]}
+    card = Local4RaceCard.from_record(_record(レースの型={"名前": "固い", "◎": 3, "文": line, "単勝の文": single}, 単勝の狙い馬=aimed))
+    assert card.footer.notes == (line, *aimed["文"], single, "複勝 3番: 当たる確率の見込み 80%")          # 単勝の狙い馬の行は、型の行と ◎ の成績の行の間
+    assert Local4RaceCard.from_record(_record(レースの型={"名前": "混戦", "◎": 3, "文": line}, 単勝の狙い馬=None)).footer.notes == (line, "複勝 3番: 当たる確率の見込み 80%")
     assert Local4RaceCard.from_record(_record(レースの型=None)).footer.notes == ("複勝 3番: 当たる確率の見込み 80%",)          # 型を決められなかった記録
 
 

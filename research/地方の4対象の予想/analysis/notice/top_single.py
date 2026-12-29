@@ -2,7 +2,8 @@
 
 ◎ を、レースの型（race_kind.py）と、決めた方式がその馬の単勝を買ったかで分けて、単勝を 100 円ずつ買ったときの回収率を数えたもの。
 数字は reports/地方の4対象の予想/data/notice-top-single.json から読む（summary/s04_race_kind.py が、通知と同じ型の決まりで数えて書く）。
-単勝で買ってよい ◎ かどうかを、レースごとに見分けるための行。線（``FLOOR``・``STRONG``）は、どの期間も超えているときだけ言う。
+単勝で買ってよい ◎ かどうかを、レースごとに見分けるための行。「買える」「勝負できる」は、線（``FLOOR``・``STRONG``）をどの期間も超えているときだけ言う。
+南関東には、単勝の狙い馬（close_value.py）の選び方の成績の行もある（``AIMED``。数えるのは single/s02_notice_record.py）。
 """
 
 from __future__ import annotations
@@ -19,6 +20,8 @@ import decision
 FILE = base.PROJECT / "reports" / "地方の4対象の予想" / "data" / "notice-top-single.json"
 SINGLE = "単勝"
 BUY, NO_BUY = "単勝も買う", "単勝は買わない"
+#: 単勝の狙い馬の選び方の成績の、置き場の中の名前。
+AIMED = "単勝の狙い馬"
 #: 「単勝を買える」「単勝で勝負できる」と言う線（回収率。数えた期間のどれも超えていること）。
 FLOOR, STRONG = 1.2, 1.5
 #: これより頭数の少ない期間があれば、良し悪しを言わない。
@@ -34,7 +37,13 @@ def key(kind: str, with_single: bool) -> str:
     return f"{kind}・{BUY if with_single else NO_BUY}"
 
 
+def through(spans: list[Mapping[str, float]]) -> float:
+    """全部の期間を通した回収率（頭数の重みで平均する）。"""
+    return sum(span["rate"] * span["count"] for span in spans) / sum(span["count"] for span in spans)
+
+
 def verdict(spans: list[Mapping[str, float]]) -> str:
+    """言えること。通しで線を超えていても、線に届かない期間があれば「買える」とは言わず、そのまま両方を言う。"""
     if min(span["count"] for span in spans) < FEW:
         return "頭数が少なくて、良し悪しは言えない"
     low = min(span["rate"] for span in spans)
@@ -42,13 +51,21 @@ def verdict(spans: list[Mapping[str, float]]) -> str:
         return f"単勝で勝負できる（どの期間も {STRONG:.0%} 以上）"
     if low >= FLOOR:
         return f"単勝を買える（どの期間も {FLOOR:.0%} 以上）"
+    if through(spans) >= FLOOR and low >= 1.0:
+        return f"通しでは {through(spans):.0%}。ただし {FLOOR:.0%} に届かない期間がある（どの期間も 100% 以上）"
     return f"単勝は割に合わない（{FLOOR:.0%} に届かない期間がある）"
+
+
+def percent(value: float) -> str:
+    """値が無ければ（5頭以下の期間の「大きい5件を除く」など）「－」。"""
+    return "－" if value != value else f"{value:.0%}"
 
 
 def line(name: str, spans: list[Mapping[str, float]]) -> str:
     """1行の文。払戻の大きい5件を除いた回収率を、必ず並べる（大きい当たり頼みの成績を、良く見せないため）。"""
-    parts = [f"{span['name']} {span['rate']:.0%}（大きい5件を除くと {span['without5']:.0%}・{int(span['count']):,}頭）" for span in spans]
-    return f"◎ の単勝の過去の成績（{name}の ◎）: {'・'.join(parts)} → {verdict(spans)}"
+    parts = [f"{span['name']} {span['rate']:.0%}（大きい5件を除くと {percent(span['without5'])}・{int(span['count']):,}頭）" for span in spans]
+    head = f"{AIMED}の単勝の過去の成績" if name == AIMED else f"◎ の単勝の過去の成績（{name}の ◎）"
+    return f"{head}: {'・'.join(parts)} → {verdict(spans)}"
 
 
 def texts(target: str, path: Path = FILE) -> dict[str, str]:

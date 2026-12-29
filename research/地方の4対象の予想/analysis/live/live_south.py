@@ -6,6 +6,7 @@
 - 期間の全レースの表を作り直さない。判断する1レースの行だけを作り、学び直しの要らないもの（月ごとのモデルと係数）は置いたものを使う（south_models）。
 - 結果の列（着順・確定オッズ・払戻）は、どの段にも空で渡す。
 - 印の空きを埋める（south_marks）。決めた方式の印は買う組の馬にだけ付くので、使っていない ○▲△△ を、印の無い馬に勝つ確率の高い順に付ける。買い目は変えない。
+通知に渡す馬の表には、盤から出した締め切りの見立ての期待値（notice/close_value.py）を足す。通知の ◎ と単勝の狙い馬に使うだけで、買い目には使わない。
 オッズの発表が1つも届いていないレースは、市場の見立てから作る予想が作れないので、買い目は出さず、オッズを使わない能力の予想の順に印だけを付ける。
 """
 
@@ -27,6 +28,7 @@ import a05_snapshots
 import a08_deck
 import a21_softmax
 import a32_transfer
+import close_value
 import decide_south
 import p07_fragments
 import south_deck
@@ -169,6 +171,13 @@ def without_odds(race: LiveRace, facts: pd.DataFrame, reason: str) -> Material:
     return sheet_south.material(horses, made, frozenset(sold.loc[sold["sold"] == 1, "ticket"]))
 
 
+def with_close_value(horses: pd.DataFrame, now: pd.DataFrame) -> pd.DataFrame:
+    """判断に渡した馬の表に、締め切りの見立ての期待値を足す。``now`` は盤（断面が古くない馬だけ）。盤に無い馬（オッズが古いレースの馬）は空。"""
+    value = close_value.values(now["p_close"], now["win"], now["drift_all"])
+    found = dict(zip(now["horse_no"].astype(int), value))
+    return horses.assign(**{close_value.COLUMN: horses["horse_no"].astype(int).map(found).astype(float)})
+
+
 def timed(name: str, started: float) -> float:
     NOTES.setdefault("秒", {})[name] = round(time.perf_counter() - started, 1)
     return time.perf_counter()
@@ -191,19 +200,19 @@ def decide(race: LiveRace) -> Material:
             return without_odds(race, facts, NO_ODDS)
         moved = moves_of(deck, race.day[:7])
         at = timed("オッズの動き", at)
-        horses, old = boards(race, deck, moved, raw_of(deck, moved, facts))
+        now, old = boards(race, deck, moved, raw_of(deck, moved, facts))
         at = timed("先生と盤", at)
-        options = options_of(race, horses)
+        options = options_of(race, now)
         at = timed("値付け", at)
         races = pipeline.races_of(ahead.LAST)
-        given = backtest.inputs(horses, options, races[races["race_id"] == race.race_id], old)
+        given = backtest.inputs(now, options, races[races["race_id"] == race.race_id], old)
         made, missing = backtest.decisions(given, races[races["race_id"] == race.race_id], decide_south.rule_at(MINUTES, pd.Series(dtype=float)))
     timed("判断", at)
     if missing or not made:
         return without_odds(race, facts, NO_PRICE)
     if made[0].kind != decision.NORMAL:
         NOTES["見送りの理由"] = made[0].reasons[0]
-    horses = given.horses[race.race_id]
+    horses = with_close_value(given.horses[race.race_id], now)
     shown = dataclasses.replace(made[0], marks=south_marks.filled(made[0].marks, horses))
     return sheet_south.material(horses, shown, given.sold.get(race.race_id, frozenset()))
 

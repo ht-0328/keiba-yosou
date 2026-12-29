@@ -14,6 +14,7 @@ for folder in (ANALYSIS, ANALYSIS / "notice"):
         sys.path.insert(0, str(folder))
 
 import base  # noqa: E402
+import close_value  # noqa: E402
 import decision  # noqa: E402
 import outlook_marks  # noqa: E402
 
@@ -50,6 +51,29 @@ def test_混戦で見送りなら_勝てそうな馬のうち期待値の高い�
     skipped = decision.Decision("2026010183190101", base.BANEI, {1: "◎", 2: "○"}, [], decision.SKIP, "", ["理由"])
     odds = (2.0, 6.0, 5.0, 30.0, 9.0, 12.0, 16.0, 40.0)                # 4番は期待値がいちばん高いが、勝つ確率が1番の半分に届かない
     assert outlook_marks.shown(skipped, horses(EVEN, odds=odds)) == {2: "◎", 1: "○", 3: "▲", 4: "△", 5: "△"}
+
+
+def test_混戦で単勝の狙い馬がいれば_買う馬でなくその馬が本命_買う馬は星() -> None:
+    table = horses(EVEN).assign(**{close_value.COLUMN: [0.8, 0.9, 1.1, 1.2, 1.0, 1.5, 1.35, np.nan]})          # 狙い馬は 6番
+    judged = made({8: "◎", 1: "○"}, [("単勝", 8, 0, 0, 100)], base.SOUTH)
+    assert outlook_marks.own_pick(judged, table) == 6
+    assert outlook_marks.shown(judged, table) == {6: "◎", 1: "○", 2: "▲", 3: "△", 4: "△", 8: "☆"}
+    skipped = decision.Decision("2026010144190101", base.SOUTH, {1: "◎"}, [], decision.SKIP, "", ["理由"])          # 見送りのレースでも、狙い馬がいれば本命
+    assert outlook_marks.shown(skipped, table)[6] == "◎"
+
+
+def test_固いレースの単勝の狙い馬は_本命にせず_上の5頭にいなければ星() -> None:
+    table = horses().assign(**{close_value.COLUMN: [0.8, 0.9, 1.1, 1.2, 1.0, 1.5, 1.35, np.nan]})
+    found = outlook_marks.shown(made({4: "◎"}, [("単勝", 4, 0, 0, 100)], base.SOUTH), table)
+    assert found == {1: "◎", 2: "○", 3: "▲", 4: "△", 5: "△", 6: "☆"}
+    near = table.assign(**{close_value.COLUMN: [0.8, 0.9, 1.6, 1.2, 1.0, 1.5, 1.35, np.nan]})          # 狙い馬（3番）が上の5頭にいれば、勝つ確率の印のまま
+    assert outlook_marks.shown(made({4: "◎"}, [("単勝", 4, 0, 0, 100)], base.SOUTH), near) == {1: "◎", 2: "○", 3: "▲", 4: "△", 5: "△"}
+
+
+def test_線を超える馬がいなければ_決めた方式の買う馬のまま() -> None:
+    table = horses(EVEN).assign(**{close_value.COLUMN: [0.8, 0.9, 1.1, 1.2, 1.0, 1.29, 1.0, np.nan]})
+    judged = made({4: "◎", 1: "○"}, [("単勝", 4, 0, 0, 100)], base.SOUTH)
+    assert outlook_marks.own_pick(judged, table) == 4 and outlook_marks.shown(judged, table) == outlook_marks.shown(judged, horses(EVEN))
 
 
 def test_交流重賞は_買う馬でなく期待値で本命を選ぶ() -> None:

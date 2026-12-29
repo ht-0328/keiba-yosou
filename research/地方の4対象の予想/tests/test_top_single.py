@@ -24,7 +24,9 @@ def spans(first: float, second: float, counts: tuple[int, int] = (200, 50)) -> l
 def test_言えることは_どの期間も線を超えたときだけ() -> None:
     assert top_single.verdict(spans(1.8, 1.6)) == "単勝で勝負できる（どの期間も 150% 以上）"
     assert top_single.verdict(spans(1.8, 1.3)) == "単勝を買える（どの期間も 120% 以上）"
-    assert top_single.verdict(spans(1.8, 1.1)) == "単勝は割に合わない（120% に届かない期間がある）"
+    assert top_single.verdict(spans(1.8, 1.1)) == "通しでは 166%。ただし 120% に届かない期間がある（どの期間も 100% 以上）"
+    assert top_single.verdict(spans(1.8, 0.9)) == "単勝は割に合わない（120% に届かない期間がある）"          # 100% を割る期間があれば、通しが良くても言わない
+    assert top_single.verdict(spans(1.15, 1.1)) == "単勝は割に合わない（120% に届かない期間がある）"
     assert top_single.verdict(spans(2.5, 2.5, (200, 29))) == "頭数が少なくて、良し悪しは言えない"
 
 
@@ -32,6 +34,16 @@ def test_1行の文は_大きい当たりを除いた回収率も並べる() -> 
     text = top_single.line("高配当狙い・単勝も買う", spans(1.8, 1.6))
     assert text == ("◎ の単勝の過去の成績（高配当狙い・単勝も買うの ◎）: 線を決めた期間 180%（大きい5件を除くと 130%・200頭）・確かめの期間 160%（大きい5件を除くと 100%・50頭）"
                     " → 単勝で勝負できる（どの期間も 150% 以上）")
+
+
+def test_値の無い回収率は_線で書く() -> None:
+    few = [{"name": "確かめの期間", "count": 5, "rate": 1.4, "hit": 0.2, "without5": float("nan")}]
+    assert "大きい5件を除くと －・5頭" in top_single.line("高配当狙い・単勝も買う", few)
+
+
+def test_単勝の狙い馬の成績の行は_見出しが変わる() -> None:
+    text = top_single.line(top_single.AIMED, spans(1.3, 1.25))
+    assert text.startswith("単勝の狙い馬の単勝の過去の成績: 線を決めた期間 130%") and text.endswith("→ 単勝を買える（どの期間も 120% 以上）")
 
 
 def test_数えた値を読む_無い対象と_頭数の無い分け方は出さない(tmp_path: Path) -> None:
