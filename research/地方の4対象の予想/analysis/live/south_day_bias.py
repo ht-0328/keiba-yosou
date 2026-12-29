@@ -13,17 +13,23 @@ SCRATCHED = "1"
 NAMES = ("f_today_winner_corner4", "f_today_winner_post", "f_today_races_before", "f_today_front_fit", "f_today_post_fit")
 
 
+def _number(column: pd.Series) -> pd.Series:
+    """数の列にする。値の無い所（pd.NA・None・空）は欠損（NaN）にする。"""
+    return pd.to_numeric(column, errors="coerce").astype(float)
+
+
 def before(today: pd.DataFrame, venue: str, race_no: int) -> tuple[float, float, float]:
-    """（前のレースの勝ち馬の、4コーナーの位置 ÷ 頭数の平均, 馬番 ÷ 頭数の平均, 前のレースの数）。``today`` はその日の事実表の行。前のレースが無ければ、平均は欠損。"""
+    """（前のレースの勝ち馬の、4コーナーの位置 ÷ 頭数の平均, 馬番 ÷ 頭数の平均, 前のレースの数）。``today`` はその日の事実表の行。前のレースが無ければ、平均は欠損。
+    当日の速報には、勝ち馬の4コーナーの位置がまだ入っていないレースがある。そのレースは位置取りの平均から外す（どのレースにも無ければ、位置取りの平均は欠損）。"""
     rows = today[(today["venue_code"] == venue) & (today["race_no"] < race_no) & (today["abnormal"] != SCRATCHED)]
     field = rows.groupby("race_id")["horse_no"].transform("size").astype(float)
     won = (rows["finish"] == 1).fillna(False).to_numpy(bool) & rows["ran"].fillna(False).to_numpy(bool)
-    winners = pd.DataFrame({"race_no": rows["race_no"], "w_corner": rows["corner4"].astype(float) / field, "w_post": rows["horse_no"].astype(float) / field})[won]
+    winners = pd.DataFrame({"race_no": rows["race_no"], "w_corner": _number(rows["corner4"]) / field, "w_post": _number(rows["horse_no"]) / field})[won]
     races = winners.groupby("race_no")[["w_corner", "w_post"]].mean()
     count = len(races)
     if not count:
         return float("nan"), float("nan"), 0.0
-    return float(races["w_corner"].sum()) / count, float(races["w_post"].sum()) / count, float(count)
+    return float(races["w_corner"].mean()), float(races["w_post"].mean()), float(count)
 
 
 def filled(rows: pd.DataFrame, today: pd.DataFrame, race_no: int) -> pd.DataFrame:

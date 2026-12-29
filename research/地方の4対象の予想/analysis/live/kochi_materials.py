@@ -62,7 +62,7 @@ def tool_rows(runs: pd.DataFrame, race_id: str, win: Mapping[int, float]) -> pd.
     rates = features.popularity_rates(runs[runs["race_date"].astype(str) < RATES_UNTIL])
     runs = runs.copy()
     mine = runs["race_id"] == race_id
-    runs["win_odds"] = runs["win_odds"].astype(float)
+    runs["win_odds"] = pd.to_numeric(runs["win_odds"], errors="coerce").astype(float)          # 当日の速報の行は、値の無い所が pd.NA のことがある
     runs.loc[mine, "win_odds"] = runs.loc[mine, "horse_no"].astype(int).map(dict(win)).to_numpy() if win else NO_ODDS
     table = features.build(runs, rates, focus=race_id)
     table["ran"] = True

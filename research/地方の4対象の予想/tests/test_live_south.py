@@ -61,6 +61,22 @@ def test_その日の最初のレースは_前のレースの数が0で_平均�
     assert found[["f_today_winner_corner4", "f_today_winner_post", "f_today_front_fit", "f_today_post_fit"]].isna().all().all()
 
 
+def test_前のレースの勝ち馬の4コーナーの位置が速報にまだ無くても_止まらずに_あるレースだけで平均する():
+    rows = day_rows().astype({"corner4": object})
+    rows.loc[rows["race_id"] == "r441", "corner4"] = pd.NA          # 1R は着順だけ届いていて、コーナーの順位がまだ無い
+    corner, post, count = south_day_bias.before(rows, "44", 3)
+    assert count == 2.0                                              # 前のレースの数は、位置の無いレースも数える
+    assert np.isclose(corner, 3 / 3)                                 # 2R（3頭立て・勝ち馬は3番手）だけの平均
+    assert np.isclose(post, (2 / 4 + 4 / 3) / 2)                     # 枠は両方のレースの平均
+
+
+def test_前のレースの勝ち馬の位置がどのレースにも無ければ_位置取りの平均だけが欠損():
+    rows = day_rows().astype({"corner4": object})
+    rows["corner4"] = pd.NA
+    corner, post, count = south_day_bias.before(rows, "44", 3)
+    assert np.isnan(corner) and np.isclose(post, (2 / 4 + 4 / 3) / 2) and count == 2.0
+
+
 def test_確かめのときは_確定した行の結果の列を_発走前の行と同じ値に消す():
     rows = pd.DataFrame({"horse_no": [1, 2], "body_weight": [470, 480], "finish": [1, 2], "finish_time": [72.1, 72.5], "time_diff": [0.0, 0.4], "win_odds": [2.1, 5.0], "popularity": [1, 2],
                          "corner4": [1, 3], "win_payout": [210, 0], "place_payout": [110, 150], "style": ["逃げ", "差し"], "style_order": [0, 2], "last3f_count": [2, 2]})
