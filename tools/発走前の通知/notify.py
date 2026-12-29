@@ -17,6 +17,11 @@
 
 ウェブフック URL は reports/発走前の通知/設定.json（{"webhook_url": "https://discord.com/api/webhooks/…"}）か、
 環境変数 KEIBA_DISCORD_WEBHOOK に置く（Git には入れない）。
+同じ置き場所に bot_token.txt（ボットの合言葉だけを書いたファイル。環境変数 KEIBA_DISCORD_BOT_TOKEN でもよい）があると、通知はチャンネルに
+1日1つのスレッド（「12/29（火）地方競馬」の形。中央と地方は別）を作って、その日の投稿（レースの通知・WIN5・その日の成績・失敗の知らせ）を
+全部その中に出す。スレッドはその日の最初の投稿のときに作り、サーバーの持ち主（設定ファイルの thread_member_ids があればその人たち）を参加させる
+（参加していないと、スレッドの中の投稿の知らせが届かない）。ボットには、そのチャンネルで「公開スレッドを作る」「メッセージを送る」権限が要る。
+スレッドを作れない・スレッドに出せないときは、チャンネルにそのまま出す。設定ファイルに "day_thread": false と書くと、スレッドにしない。--test はいつもチャンネルに出す。
 速報の取り込みは隣の jvdata-store（jvstore）、予想は tools/今週の予想/forecast.py を別プロセスで動かす。
 地方（--local）は nvdata-store（nvstore）と地方の予想モデル（yosou.local_form_aptitude_top3 の predict）。型・印・買い目は道具「地方の直前の買い目」
 （2つのモデルと物差し reports/地方の直前の買い目/models/ が要る。無ければ tools/地方の直前の買い目/fit.py で作る）。朝の全レースの予想は無く、
@@ -60,15 +65,20 @@ sys.path[:0] = [str(HERE.parents[0])]
 
 from 発走前の通知.auto_buy_watcher import AutoBuyWatcher  # noqa: E402
 from 発走前の通知.console_poster import ConsolePoster  # noqa: E402
-from 発走前の通知.day_notifier import DayNotifier, Schedule, Win5  # noqa: E402
+from 発走前の通知.day_notifier import DayNotifier, Poster, Schedule, Win5  # noqa: E402
+from 発走前の通知.day_thread_poster import DayThreadPoster  # noqa: E402
+from 発走前の通知.day_thread_store import DayThreadStore  # noqa: E402
+from 発走前の通知.discord_bot import DiscordBot  # noqa: E402
 from 発走前の通知.discord_webhook import DiscordWebhook  # noqa: E402
 from 発走前の通知.notifier_parts import NotifierParts  # noqa: E402
 from 発走前の通知.notify_settings import NotifySettings  # noqa: E402
-from 発走前の通知.folders import CENTRAL_LOG_NAME, LOCAL_LOG_NAME, LOG_FOLDER, POSTED_RESULTS_FOLDER, PROGRESS_LOG_NAME  # noqa: E402
+from 発走前の通知.folders import CENTRAL_LOG_NAME, LOCAL_LOG_NAME, LOG_FOLDER, POSTED_RESULTS_FOLDER, PROGRESS_LOG_NAME, THREAD_FOLDER  # noqa: E402
 from 発走前の通知.posted_results import PostedResults  # noqa: E402
 from 発走前の通知.process_priority import ProcessPriority  # noqa: E402
 from 発走前の通知.progress_record import ProgressRecord  # noqa: E402
 
+#: その日のスレッドの名前に付ける種類（中央と地方は別のスレッド）。
+CENTRAL_THREAD_KIND, LOCAL_THREAD_KIND = "中央競馬", "地方競馬"
 #: --test で投稿する文。
 TEST_MESSAGE = "keiba-yosou 発走前の通知: つながりました。開催日は発走の10分前に予想を投稿します。"
 
@@ -93,7 +103,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main() -> int:
     args = build_parser().parse_args()
     settings = NotifySettings.load()
-    poster = ConsolePoster() if args.dry_run else DiscordWebhook(settings.require_webhook())
+    poster = _poster(args, settings)
     if args.test:
         poster.post(TEST_MESSAGE)
         print("投稿しました", file=sys.stderr)
@@ -118,6 +128,17 @@ def main() -> int:
     if args.rid:
         return _notify_one(notifier, parts.schedule, day, args.rid)
     return notifier.run(day, prepare=not args.no_prepare)
+
+
+def _poster(args: argparse.Namespace, settings: NotifySettings) -> Poster:
+    """投稿先。ボットの合言葉があれば、その日のスレッドの中（``DayThreadPoster``）。無ければ、チャンネルにそのまま。--test はいつもチャンネル。"""
+    if args.dry_run:
+        return ConsolePoster()
+    webhook = DiscordWebhook(settings.require_webhook())
+    if args.test or not settings.bot_token or not settings.day_thread:
+        return webhook
+    kind = LOCAL_THREAD_KIND if args.local else CENTRAL_THREAD_KIND
+    return DayThreadPoster(webhook, DiscordBot(settings.bot_token), DayThreadStore(THREAD_FOLDER), kind, members=settings.thread_member_ids)
 
 
 def _notify_win5(notifier: DayNotifier, win5: Win5 | None, day: str) -> int:

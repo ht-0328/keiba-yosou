@@ -95,3 +95,37 @@ def test_それ以外の失敗は理由つきで止まる() -> None:
     opener = _Opener([_http_error(400)])
     with pytest.raises(RuntimeError, match="HTTP 400"):
         DiscordWebhook(URL, opener=opener).post("文")
+
+
+class _Place:
+    """投稿先を聞かれたら、決めた返事を返す。"""
+
+    def __init__(self) -> None:
+        self.requests: list[urllib.request.Request] = []
+
+    def __call__(self, request: urllib.request.Request, timeout: int):
+        self.requests.append(request)
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def read(self) -> bytes:
+        return b'{"channel_id": "555", "guild_id": "111", "token": "x"}'
+
+
+def test_スレッドの中に投稿するときは_URLにスレッドのIDを付ける() -> None:
+    opener = _Opener()
+    DiscordWebhook(URL, opener=opener).in_thread("777").post("印の文")
+    (request,) = opener.requests
+    assert request.full_url == f"{URL}?thread_id=777"
+    assert json.loads(request.data.decode("utf-8"))["content"] == "印の文"
+
+
+def test_投稿先のチャンネルとサーバーを読む() -> None:
+    opener = _Place()
+    assert DiscordWebhook(URL, opener=opener).place() == ("555", "111")
+    assert (opener.requests[0].get_method(), opener.requests[0].full_url) == ("GET", URL)
