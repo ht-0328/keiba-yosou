@@ -48,8 +48,16 @@ def test_全頭を載せる_印の無い馬も_印の順に() -> None:
     assert first[WIN_ODDS] == 2.0 and first[PROBABILITY] == 0.80 and first[WIN_VALUE] == pytest.approx(0.90)
     last = card.table.iloc[-1]
     assert last[WIN_ODDS] != last[WIN_ODDS] and last[PROBABILITY] == 0.0 and last[WIN_VALUE] != last[WIN_VALUE]   # 値の無い馬は欠損（確率は 0 で描く）
-    assert card.table[PLACE_VALUE].isna().all()
+    assert card.table[PLACE_VALUE].isna().all()                                  # 複勝オッズの無い記録は、複勝の期待値が欠損
     assert card.footer.lines == ("複勝: 3 100円",) and card.footer.total == "合計 1点 100円" and card.footer.notes == ("複勝 3番: 当たる確率の見込み 80%",)
+
+
+def test_複勝の期待値は_3着以内の確率に複勝オッズの低い方を掛ける() -> None:
+    card = Local4RaceCard.from_record(_record(複勝オッズ={"1": 1.6, "3": 1.1, "5": 9.9}))
+    values = dict(zip(card.table[HORSE_NO], card.table[PLACE_VALUE]))
+    assert values[3] == pytest.approx(0.88) and values[1] == pytest.approx(0.80)
+    assert values[2] != values[2] and values[5] != values[5]                     # 複勝オッズの無い馬と、確率の無い馬は欠損
+    RaceImage().draw(card)                                                       # 描ける
 
 
 def test_見送りとオッズの無いレース() -> None:

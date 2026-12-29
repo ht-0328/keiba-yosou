@@ -19,6 +19,7 @@ import live_odds  # noqa: E402
 import live_places  # noqa: E402
 import prepare  # noqa: E402
 import results  # noqa: E402
+import place_odds  # noqa: E402
 import today  # noqa: E402
 from live_race import LiveRace  # noqa: E402
 
@@ -45,6 +46,14 @@ def test_前日発売の締めの断面は_開催日の日付と前の晩の時�
     assert (found.at, found.minutes_before, found.raw[-1:]) == (10 * 60 + 30, 20, b"a")
     assert len(found.records) == 2                                                                # オッズの動きを見る断面にも入れない
     assert arrival.latest(RACE, POST, [record("1", "12292051")]) is None                          # それしか無ければ、届いた発表は無い
+
+
+def test_複勝オッズの低い方は_届いていた発表の断面から読む() -> None:
+    body = bytearray(b" " * 962)
+    for index, (number, low, high) in enumerate(((1, 11, 14), (2, 0, 0), (3, 125, 310))):          # 2番はオッズなし（取消など）
+        body[267 + index * 12:267 + index * 12 + 10] = f"{number:02d}{low:04d}{high:04d}".encode()
+    assert place_odds.lows(bytes(body)) == {1: 1.1, 3: 12.5}
+    assert place_odds.lows(None) == {}
 
 
 def test_過去のレースで確かめるときは_その時刻までの発表だけ() -> None:

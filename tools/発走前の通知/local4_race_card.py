@@ -17,6 +17,8 @@ from 発走前の通知.bet_footer import BetFooter
 FOOTER_LABEL = "買い目"
 #: 記録の項目の名前（書くのは研究「地方の4対象の予想」の analysis/live/decide.py）。
 HEAD, HORSES, MARKS, LINES, BETS, REASONS, GRADE, KIND, ODDS, TARGET = "見出し", "馬", "印", "買い目の行", "買い目", "根拠", "推奨度", "種類", "オッズの発表", "対象"
+#: 記録の、馬番 → 複勝オッズの低い方（届いていた発表のもの。無ければ項目ごと無いか空）。
+PLACE_ODDS = "複勝オッズ"
 #: 買い目の無い判断の「種類」。
 SKIP = "見送り"
 
@@ -25,7 +27,7 @@ SKIP = "見送り"
 class Local4RaceCard:
     """表の画像（``RaceImage``）に描く中身。これまでの地方の通知（``LocalRaceCard``）と同じ列の表で、印は決めた方式のもの。
     走る馬を全頭載せる（印の無い馬は「－」）。推定脚質は、これまでの通知と同じ部品（``RaceStyles``）が読んだものを受け取る。
-    複勝の期待値は、決めた方式が持たないので「-」。"""
+    複勝の期待値は、これまでの表と同じ式（3着以内の確率 × 複勝オッズの低い方）。複勝オッズが届いていなければ「-」。"""
 
     #: 場と R（例 ``大井 9R``）。
     heading: str
@@ -58,20 +60,22 @@ class Local4RaceCard:
         skip = record.get(KIND) == SKIP
         return cls(heading=f"{head['場']} {head['R']}R", name=str(head.get("レース名") or ""), post=f"{head['発走']} 発走",
                    timing=f"{record[TARGET]}・" + (f"オッズ {found['時刻']} の発表分" if found else "オッズなし"), race_day=bool(found),
-                   table=cls._table(horses, {int(number): mark for number, mark in record[MARKS].items()}),
+                   table=cls._table(horses, {int(number): mark for number, mark in record[MARKS].items()},
+                                    {int(number): float(low) for number, low in (record.get(PLACE_ODDS) or {}).items()}),
                    frames=dict(zip(horses["horse_no"].astype(int), horses["frame"].astype(int))) if len(horses) else {},
                    jockeys=dict(zip(horses["horse_no"].astype(int), horses["jockey"].astype(str))) if len(horses) else {},
                    badge=SKIP if skip else f"推奨度 {record[GRADE]}", footer=cls._footer(record, skip), styles=dict(styles or {}))
 
     @staticmethod
-    def _table(horses: pd.DataFrame, marks: Mapping[int, str]) -> pd.DataFrame:
-        """全頭の表。印の順、同じ印の中は 3着以内の確率の高い順。単勝の期待値は 勝つ確率 × 単勝オッズ（オッズが無ければ欠損）。"""
+    def _table(horses: pd.DataFrame, marks: Mapping[int, str], place: Mapping[int, float]) -> pd.DataFrame:
+        """全頭の表。印の順、同じ印の中は 3着以内の確率の高い順。単勝の期待値は 勝つ確率 × 単勝オッズ、複勝の期待値は 3着以内の確率 × 複勝オッズの低い方
+        （``place``。これまでの表と同じ式）。オッズが無ければ欠損。"""
         if horses.empty:
             return pd.DataFrame(columns=[HORSE_NO, HORSE_NAME, MARK, WIN_ODDS, PROBABILITY, WIN_VALUE, PLACE_VALUE])
         number = horses["horse_no"].astype(int)
-        odds, win = pd.to_numeric(horses["odds"], errors="coerce"), pd.to_numeric(horses["p_win"], errors="coerce")
+        odds, win, top3 = (pd.to_numeric(horses[name], errors="coerce") for name in ("odds", "p_win", "p_top3"))
         table = pd.DataFrame({HORSE_NO: number, HORSE_NAME: horses["name"].astype(str), MARK: number.map(marks).fillna(NO_MARK), WIN_ODDS: odds,
-                              PROBABILITY: pd.to_numeric(horses["p_top3"], errors="coerce").fillna(0.0), WIN_VALUE: win * odds, PLACE_VALUE: float("nan")})
+                              PROBABILITY: top3.fillna(0.0), WIN_VALUE: win * odds, PLACE_VALUE: top3 * number.map(dict(place)).astype(float)})
         order = table[MARK].map({mark: at for at, mark in enumerate(MARK_ORDER)}).fillna(len(MARK_ORDER))
         return table.assign(_order=order).sort_values(["_order", PROBABILITY], ascending=[True, False], kind="stable").drop(columns="_order").reset_index(drop=True)
 
