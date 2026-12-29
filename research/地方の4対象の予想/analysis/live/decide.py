@@ -92,6 +92,7 @@ def decide(args: argparse.Namespace, head: dict) -> int:
     material = module.decide(LiveRace(race_id, day, target, post, found, replay))
 
     import notice_text
+    import place_odds
     from race_facts import RaceFacts
 
     facts = RaceFacts.read(target, "最後", model if not replay or args.buy else buy)
@@ -107,6 +108,7 @@ def decide(args: argparse.Namespace, head: dict) -> int:
         "種類": made.kind, "推奨度": made.confidence, "印": {str(number): mark for number, mark in sorted(made.marks.items())},
         "買い目": [[bet[0], *map(int, bet[1:])] for bet in made.bets], "根拠": list(made.reasons), "発売": sorted(material.sold),
         "馬": json.loads(sheet.horses.to_json(orient="records", force_ascii=False)),
+        "複勝オッズ": {str(number): low for number, low in place_odds.lows(None if found is None else found.raw).items()},   # 低い方。全頭の表の「複勝の期待値」の列に使う（判断には使わない）
         "部品の記録": getattr(module, "NOTES", {}), "文": notice_text.text(sheet), "秒": round(time.perf_counter() - started, 1),
     }
     save(args.out, body)

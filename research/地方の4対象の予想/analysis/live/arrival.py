@@ -41,9 +41,14 @@ def file_of(race_id: str, folder: Path | None = None) -> Path:
 
 
 def latest(race_id: str, post: int, records: list[bytes], until: int | None = None) -> Arrival | None:
-    """``records``（届いた順）のうち、いちばん新しい発売中の発表。``until`` を渡すと、その時刻までの発表だけを見る。無ければ None。"""
+    """``records``（届いた順）のうち、いちばん新しい発売中の発表。``until`` を渡すと、その時刻までの発表だけを見る。無ければ None。
+
+    発走より後の時刻の発表は見ない。前日発売のあるレースは、前の晩の締めの断面が、開催日の日付と前の晩の時刻（20:51 など）で入っている。
+    そのまま「いちばん新しい発表」にすると、前の晩のオッズで判断してしまう（決めた方式の表を作る raw_odds.choose も、発走より後の時刻の断面は選ばない）。
+    """
+    limit = post if until is None else min(until, post)
     timed = [(raw_odds.minute(record), record) for record in records]
-    seen = [(minute, record) for minute, record in timed if minute is not None and (until is None or minute <= until)]
+    seen = [(minute, record) for minute, record in timed if minute is not None and minute <= limit]
     middles = [(minute, record) for minute, record in seen if chr(record[2]) == raw_odds.MIDDLE]
     if not middles:
         return None

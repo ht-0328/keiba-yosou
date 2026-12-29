@@ -2,15 +2,17 @@
 
 道すじ: オッズを使わない材料（south_materials）→ 買う時刻の表（parallel/south_deck.py の one_race。届いていた発表までの断面）→ オッズの動き（月ごとのモデル）
 → 先生のずれ（south/forecast.py と同じ）→ 盤（south/board.py と同じ）→ 単勝と枠連の値付け（south/pipeline.py の last と同じ）→ south/backtest.py の decisions（strategy.decide と検査）。
-決めた方式との違いは2つだけ。
+決めた方式との違いは3つだけ。
 - 期間の全レースの表を作り直さない。判断する1レースの行だけを作り、学び直しの要らないもの（月ごとのモデルと係数）は置いたものを使う（south_models）。
 - 結果の列（着順・確定オッズ・払戻）は、どの段にも空で渡す。
+- 印の空きを埋める（south_marks）。決めた方式の印は買う組の馬にだけ付くので、使っていない ○▲△△ を、印の無い馬に勝つ確率の高い順に付ける。買い目は変えない。
 オッズの発表が1つも届いていないレースは、市場の見立てから作る予想が作れないので、買い目は出さず、オッズを使わない能力の予想の順に印だけを付ける。
 """
 
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import sys
 import time
 
@@ -28,6 +30,7 @@ import a32_transfer
 import decide_south
 import p07_fragments
 import south_deck
+import south_marks
 import south_materials
 import south_models
 from arrival import key_of
@@ -200,7 +203,9 @@ def decide(race: LiveRace) -> Material:
         return without_odds(race, facts, NO_PRICE)
     if made[0].kind != decision.NORMAL:
         NOTES["見送りの理由"] = made[0].reasons[0]
-    return sheet_south.material(given.horses[race.race_id], made[0], given.sold.get(race.race_id, frozenset()))
+    horses = given.horses[race.race_id]
+    shown = dataclasses.replace(made[0], marks=south_marks.filled(made[0].marks, horses))
+    return sheet_south.material(horses, shown, given.sold.get(race.race_id, frozenset()))
 
 
 def warm(day: str) -> None:
