@@ -54,7 +54,8 @@ def test_高知の材料から24項目が埋まる() -> None:
     sheet = facts({RACE: 15.0}).sheet(sheet_kochi.material(view(), made(), False))
     out = notice_text.text(sheet)
     assert items.empty(sheet) == [] and len(items.ITEMS) == 24
-    assert "20:35 の発表分" in out and "通常の成績" in out and "◎ 2番（2枠）ウマ2 騎手｜2番人気 3.0倍" in out
+    assert "20:35 の発表分" in out and "通常の成績" in out and "◎ 1番（1枠）ウマ1 騎手｜1番人気 2.0倍" in out          # 印は勝つ確率の順（決めた方式の ◎ は 2番）
+    assert "○ 2番（2枠）ウマ2 騎手｜2番人気 3.0倍" in out and "- ワイド: 1-2 200円" in out and "注意する人気馬: 3番 ウマ3" in out and "注目の穴馬: 5番 ウマ5" in out
 
 
 def test_確率は頭数どおりに足し合わさる() -> None:

@@ -2,6 +2,8 @@
 
 載せるもの: 競馬場・レース番号・レース名・発走時刻・レースの分類・推奨度・荒れやすさ・印の馬（馬番・枠番・馬名・騎手・人気・オッズ・勝率・連対率・3着以内率）・
 券種・買い目・点数・合計の金額・根拠・注意する人気馬・注目の穴馬。買い目は流しやフォーメーションの形にまとめる。
+印は見立ての印（outlook_marks。◎○▲△△ は勝つ確率の順）で、買い目は決めた方式のまま。
+注意する人気馬（決めた方式が買い目から外した人気馬）と注目の穴馬は、勝つ確率の上位に入って別の印になった馬も載せる（RaceSheet.marked）。
 買い目を見せるだけで、購入はしない。
 """
 
@@ -18,6 +20,8 @@ GRADE_MEANS = {base.GRADED: "当たりやすさ", base.KOCHI_FINAL: "当たり�
 ORDERED = ("枠単", "馬単", "3連単")
 #: 買い目の種類ごとの見出し。
 KIND_NOTE = {decision.NORMAL: "", decision.FALLBACK: "（代わりの買い目。ふだんの条件を満たさないとき用）"}
+#: 印の読み方の1行（印の馬の前に出す）。
+MARK_NOTE = "印は勝つ見込みの順（◎ がいちばん勝ちそうな馬）。買い目は期待値と当たりやすさで別に選ぶ"
 
 
 class BadSheet(ValueError):
@@ -38,7 +42,7 @@ def horse_line(mark: str, row) -> str:
 def horse_lines(sheet: RaceSheet) -> list[str]:
     """印の付いた馬を、印の順に1頭1行。"""
     rows = {int(row.horse_no): row for row in sheet.horses.itertuples(index=False)}
-    order = sorted(sheet.decision.marks.items(), key=lambda item: (decision.MARKS.index(item[1]), item[0]))
+    order = sorted(sheet.shown_marks.items(), key=lambda item: (decision.MARKS.index(item[1]), item[0]))
     return [horse_line(mark, rows[number]) for number, mark in order]
 
 
@@ -68,7 +72,7 @@ def bet_part(sheet: RaceSheet) -> list[str]:
 
 def named(sheet: RaceSheet, mark: str) -> str:
     names = sheet.horses.set_index("horse_no")["name"]
-    return "・".join(f"{number}番 {names[number]}" for number, given in sorted(sheet.decision.marks.items()) if given == mark)
+    return "・".join(f"{number}番 {names[number]}" for number in sheet.marked(mark))
 
 
 def grade_text(made: decision.Decision) -> str:
@@ -89,4 +93,4 @@ def text(sheet: RaceSheet) -> str:
     head = [f"**{sheet.venue} {sheet.number}R {sheet.name}** {sheet.post} 発走｜{made.target}",
             f"推奨度 {grade}・荒れやすさ {rough}・オッズ {sheet.odds_time + ' の発表分' if sheet.odds_time else 'なし'}"]
     tail = [f"{title}: {named(sheet, mark) or 'なし'}" for title, mark in (("注意する人気馬", "消"), ("注目の穴馬", "☆"))]
-    return "\n".join([*head, *horse_lines(sheet), *bet_part(sheet), *tail, *([sheet.record] if sheet.record else [])])
+    return "\n".join([*head, MARK_NOTE, *horse_lines(sheet), *bet_part(sheet), *tail, *([sheet.record] if sheet.record else [])])

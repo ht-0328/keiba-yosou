@@ -8,6 +8,7 @@ from dataclasses import dataclass
 import pandas as pd
 
 import decision
+import outlook_marks
 from roughness import Roughness
 
 #: 馬の表に要る列。人気・オッズ・確率は、手元に無ければ NaN のまま渡す（作った値で埋めない）。
@@ -35,6 +36,18 @@ class RaceSheet:
     @property
     def frames(self) -> dict[int, int]:
         return dict(zip(self.horses["horse_no"].astype(int), self.horses["frame"].astype(int)))
+
+    @property
+    def shown_marks(self) -> dict[int, str]:
+        """通知に出す印（見立ての印。勝つ確率の順）。決めた方式の印（買う馬の印）は decision.marks。"""
+        return outlook_marks.shown(self.decision, self.horses)
+
+    def marked(self, mark: str) -> list[int]:
+        """その印の馬（馬番の順）。決めた方式の印か、通知に出す印のどちらかがその印の馬。
+
+        決めた方式の 消（買い目から外した人気馬）や ☆（穴馬）が、勝つ確率の上位に入って別の印になっても、「注意する人気馬」「注目の穴馬」の行から落とさない。
+        """
+        return sorted({number for marks in (self.decision.marks, self.shown_marks) for number, given in marks.items() if given == mark})
 
     def problems(self) -> list[str]:
         """出してはいけない理由（空なら出してよい）。"""

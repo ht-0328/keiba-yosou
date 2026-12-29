@@ -52,6 +52,17 @@ def test_全頭を載せる_印の無い馬も_印の順に() -> None:
     assert card.footer.lines == ("複勝: 3 100円",) and card.footer.total == "合計 1点 100円" and card.footer.notes == ("複勝 3番: 当たる確率の見込み 80%",)
 
 
+def test_見立ての印があれば_それを出す() -> None:
+    card = Local4RaceCard.from_record(_record(見立ての印={"3": "◎", "1": "○", "4": "▲", "2": "☆"}))
+    assert card.table[HORSE_NO].tolist() == [3, 1, 4, 2, 5] and card.table[MARK].tolist() == ["◎", "○", "▲", "☆", NO_MARK]
+
+
+def test_買い目から外した人気馬は_買い目の欄に出す() -> None:
+    card = Local4RaceCard.from_record(_record(見立ての印={"3": "◎", "1": "○", "4": "▲"}, 注意する人気馬=[4]))
+    assert card.table[MARK].tolist()[:3] == ["◎", "○", "▲"] and card.footer.notes[-1] == "注意する人気馬（買い目から外した）: 4番"
+    assert Local4RaceCard.from_record(_record()).footer.notes == ("複勝 3番: 当たる確率の見込み 80%",)
+
+
 def test_複勝の期待値は_3着以内の確率に複勝オッズの低い方を掛ける() -> None:
     card = Local4RaceCard.from_record(_record(複勝オッズ={"1": 1.6, "3": 1.1, "5": 9.9}))
     values = dict(zip(card.table[HORSE_NO], card.table[PLACE_VALUE]))

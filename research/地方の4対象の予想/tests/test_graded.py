@@ -79,3 +79,16 @@ def test_複勝の確率は_頭数で対象の着順が変わる():
 
 def test_判断は_入力だけで決まる():
     assert strategy.decide(card(FIELD)) == strategy.decide(card(FIELD))
+
+
+def test_通知の確率は_見立ての確率があればそれで作る() -> None:
+    """決めた方式の買う馬は市場の確率で選ぶ。通知の勝率・連対率・3着以内率と印の順は、見立ての確率（市場と材料を合わせた予想）から作る。"""
+    sys.path.insert(0, str(ROOT / "notice"))
+    import sheet_graded
+
+    used = card([2.0, 4.0, 8.0, 16.0])
+    market = sheet_graded.horses_of(used)
+    shifted = sheet_graded.horses_of(used, {1: 0.2, 2: 0.5, 3: 0.2, 4: 0.1})
+    assert market["p_win"].idxmax() == 0 and shifted["p_win"].idxmax() == 1
+    assert shifted["p_win"].tolist() == pytest.approx([0.2, 0.5, 0.2, 0.1]) and shifted["p_top3"].sum() == pytest.approx(3.0)
+    assert shifted[["rank", "odds"]].equals(market[["rank", "odds"]])          # 人気とオッズは変わらない

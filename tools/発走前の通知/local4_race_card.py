@@ -17,6 +17,10 @@ from 発走前の通知.bet_footer import BetFooter
 FOOTER_LABEL = "買い目"
 #: 記録の項目の名前（書くのは研究「地方の4対象の予想」の analysis/live/decide.py）。
 HEAD, HORSES, MARKS, LINES, BETS, REASONS, GRADE, KIND, ODDS, TARGET = "見出し", "馬", "印", "買い目の行", "買い目", "根拠", "推奨度", "種類", "オッズの発表", "対象"
+#: 通知に出す印（見立ての印。勝つ確率の順）。この項目の無い記録は、決めた方式の印（``MARKS``）を出す。
+SHOWN_MARKS = "見立ての印"
+#: 決めた方式が買い目から外した人気馬（馬番の一覧）。勝つ確率の上位に入ると印が 消 でなくなるので、買い目の欄に1行で出す。
+LEFT_OUT = "注意する人気馬"
 #: 記録の、馬番 → 複勝オッズの低い方（届いていた発表のもの。無ければ項目ごと無いか空）。
 PLACE_ODDS = "複勝オッズ"
 #: 買い目の無い判断の「種類」。
@@ -60,7 +64,7 @@ class Local4RaceCard:
         skip = record.get(KIND) == SKIP
         return cls(heading=f"{head['場']} {head['R']}R", name=str(head.get("レース名") or ""), post=f"{head['発走']} 発走",
                    timing=f"{record[TARGET]}・" + (f"オッズ {found['時刻']} の発表分" if found else "オッズなし"), race_day=bool(found),
-                   table=cls._table(horses, {int(number): mark for number, mark in record[MARKS].items()},
+                   table=cls._table(horses, {int(number): mark for number, mark in (record.get(SHOWN_MARKS) or record[MARKS]).items()},
                                     {int(number): float(low) for number, low in (record.get(PLACE_ODDS) or {}).items()}),
                    frames=dict(zip(horses["horse_no"].astype(int), horses["frame"].astype(int))) if len(horses) else {},
                    jockeys=dict(zip(horses["horse_no"].astype(int), horses["jockey"].astype(str))) if len(horses) else {},
@@ -83,6 +87,8 @@ class Local4RaceCard:
     def _footer(record: Mapping[str, Any], skip: bool) -> BetFooter:
         """買い目の行・合計・根拠。見送りは「なし」と理由。"""
         reasons = tuple(str(reason) for reason in record.get(REASONS, ()))
+        if record.get(LEFT_OUT):
+            reasons += (f"{LEFT_OUT}（買い目から外した）: " + "・".join(f"{int(number)}番" for number in record[LEFT_OUT]),)
         if skip or not record.get(LINES):
             return BetFooter(FOOTER_LABEL, notes=reasons)
         bets = record.get(BETS, ())

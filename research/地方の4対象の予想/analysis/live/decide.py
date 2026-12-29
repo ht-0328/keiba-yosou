@@ -8,6 +8,7 @@
 - 判断は、対象ごとの本番の部品（live_<対象>.py の decide）が、決めた方式の strategy.decide に、買う時刻に見えている表を渡して作る。
   使う形は発走 14 分前の形、オッズは手元に届いている、いちばん新しい発表（並行記録の「決めた方式（届いた分）」の 10 分前と同じ）。
 - 記録には、判断・印の馬の値・使ったオッズの発表・方式の名前・作った時刻・かかった秒・通知の文を残す。馬券は買わない。
+  「印」は決めた方式の印（買う馬の印。並行記録と成績の集計が読む）、「見立ての印」は通知に出す印（勝つ確率の順。notice/outlook_marks.py）。
 - 途中で失敗したら、記録に「失敗」と理由を書いて、終了コード 1 で終わる（通知は、これまでの文に注意書きを添えて出す）。
 """
 
@@ -106,6 +107,8 @@ def decide(args: argparse.Namespace, head: dict) -> int:
         "見出し": {"場": sheet.venue, "R": int(sheet.number), "レース名": sheet.name, "発走": sheet.post},
         "買い目の行": [line.removeprefix("- ") for line in notice_text.bet_lines(sheet)],
         "種類": made.kind, "推奨度": made.confidence, "印": {str(number): mark for number, mark in sorted(made.marks.items())},
+        "見立ての印": {str(number): mark for number, mark in sorted(sheet.shown_marks.items())},
+        "注意する人気馬": sheet.marked("消"), "注目の穴馬": sheet.marked("☆"),   # 通知の文の最後の2行と同じ馬（別の印になった馬も入る）
         "買い目": [[bet[0], *map(int, bet[1:])] for bet in made.bets], "根拠": list(made.reasons), "発売": sorted(material.sold),
         "馬": json.loads(sheet.horses.to_json(orient="records", force_ascii=False)),
         "複勝オッズ": {str(number): low for number, low in place_odds.lows(None if found is None else found.raw).items()},   # 低い方。全頭の表の「複勝の期待値」の列に使う（判断には使わない）

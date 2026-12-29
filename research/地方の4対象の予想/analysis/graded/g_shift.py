@@ -43,7 +43,7 @@ def tree(train: pd.DataFrame, names: list[str], seed: int) -> lgb.Booster:
 
 
 def linear_x(table: pd.DataFrame, center: pd.Series, scale: pd.Series) -> np.ndarray:
-    x = m.design(table, LINEAR, center, scale)
+    x = np.array(m.design(table, LINEAR, center, scale))          # 写しを取る（材料が全部 float64 の表では、書き込めない配列が返る）
     x[:, LINEAR.index("log_m")] = (table["log_m"] - center["log_m"]) / scale["log_m"]          # 市場だけは切り詰めない
     return x
 

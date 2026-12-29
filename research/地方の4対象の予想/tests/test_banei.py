@@ -149,7 +149,7 @@ def test_単勝を買う馬が本命になり残りは勝つ確率の順() -> No
     assert [before[number] for number in (1, 2, 3, 4)] == ["◎", "○", "▲", "△"]
     assert [shown(made)[number] for number in (4, 1, 2, 3)] == ["◎", "○", "▲", "△"]
     assert set(made.marks) == set(before)
-    assert made.reasons[1] == "◎ 4番は単勝を買う馬（勝つ見込み 12%）。勝つ見込みがいちばん高い馬は 1番（○・30%）"
+    assert made.reasons[1] == "4番は単勝を買う馬（勝つ見込み 12%）。勝つ見込みがいちばん高い馬は 1番（30%）"
 
 
 def test_単勝が無ければいちばん多く買う馬が本命になる() -> None:
@@ -171,7 +171,7 @@ def test_買う馬がはじめから本命なら印は変わらない() -> None:
     horses, table = only(("単勝", 1, 0, 0))
     made = strategy.decide("r", horses, table, SOLD)
     assert made.marks == strategy.marks_of(horses)
-    assert made.reasons == ["単勝の期待値 1.80・どれかが当たる見込み 10%", "◎ 1番は単勝を買う馬で、勝つ見込みもいちばん高い（30%）"]
+    assert made.reasons == ["単勝の期待値 1.80・どれかが当たる見込み 10%", "1番は単勝を買う馬で、勝つ見込みもいちばん高い（30%）"]
 
 
 def test_見送りの印は今までどおり() -> None:
