@@ -17,6 +17,7 @@ import pyarrow.parquet as pq  # noqa: E402
 import base  # noqa: E402, F401  前の研究の部品（a01_features）の置き場を、検索の順番に足す
 import a01_features  # noqa: E402
 import south_day_bias  # noqa: E402
+import south_marks  # noqa: E402
 import south_materials  # noqa: E402
 
 
@@ -75,6 +76,20 @@ def test_前のレースの勝ち馬の位置がどのレースにも無けれ�
     rows["corner4"] = pd.NA
     corner, post, count = south_day_bias.before(rows, "44", 3)
     assert np.isnan(corner) and np.isclose(post, (2 / 4 + 4 / 3) / 2) and count == 2.0
+
+
+def test_単勝1点だけのレースの印は_空いている印を_勝つ確率の高い順に埋める():
+    horses = pd.DataFrame({"horse_no": [1, 2, 3, 4, 5, 6, 7], "p": [0.05, 0.20, 0.30, 0.10, 0.25, 0.07, 0.03]})
+    found = south_marks.filled({7: "◎", 2: "消"}, horses)
+    assert found == {7: "◎", 2: "消", 3: "○", 5: "▲", 4: "△", 6: "△"}          # 消 の馬には付けない。◎ と 消 はそのまま
+
+
+def test_買う組の馬に付いた印はそのままで_使っていない印だけを埋める():
+    horses = pd.DataFrame({"horse_no": [1, 2, 3, 4, 5, 6], "p": [0.30, 0.25, 0.20, 0.12, 0.08, 0.05]})
+    found = south_marks.filled({4: "◎", 5: "○", 6: "☆"}, horses)
+    assert found == {4: "◎", 5: "○", 6: "☆", 1: "▲", 2: "△", 3: "△"}
+    full = {1: "◎", 2: "○", 3: "▲", 4: "△", 5: "△"}
+    assert south_marks.filled(full, horses) == full                                # 空きが無ければ変えない
 
 
 def test_確かめのときは_確定した行の結果の列を_発走前の行と同じ値に消す():
