@@ -1,6 +1,6 @@
 """RaceSheet から通知の文を作る。検査に通らない判断（買い目の無い交流重賞・高知ファイナルなど）は、文にせずに止める。
 
-載せるもの: 競馬場・レース番号・レース名・発走時刻・レースの分類・推奨度・荒れやすさ・レースの型・単勝の狙い馬とその過去の成績（南関東）・◎ の単勝の過去の成績・印の馬（馬番・枠番・馬名・騎手・人気・オッズ・勝率・連対率・3着以内率）・
+載せるもの: 競馬場・レース番号・レース名・発走時刻・レースの分類・推奨度・荒れやすさ・レースの型・単勝の狙い馬とその過去の成績（南関東と高知ファイナル）・◎ の単勝の過去の成績・印の馬（馬番・枠番・馬名・騎手・人気・オッズ・勝率・連対率・3着以内率）・
 券種・買い目・点数・合計の金額・根拠・注意する人気馬・注目の穴馬。買い目は流しやフォーメーションの形にまとめる。
 印は見立ての印（outlook_marks。◎ はレースの型で決め、○▲△△ は勝つ確率の順）で、買い目は決めた方式のまま。
 注意する人気馬（決めた方式が買い目から外した人気馬）と注目の穴馬は、通知で別の印になった馬も載せる（RaceSheet.marked）。
@@ -24,8 +24,8 @@ ORDERED = ("枠単", "馬単", "3連単")
 KIND_NOTE = {decision.NORMAL: "", decision.FALLBACK: "（代わりの買い目。ふだんの条件を満たさないとき用）"}
 #: 印の読み方の1行（印の馬の前に出す）。
 MARK_NOTE = "○▲△△ は ◎ を除いた勝つ見込みの順。買い目は期待値と当たりやすさで別に選ぶ"
-#: 単勝の狙い馬の決め方（通知に出す言い方）。
-AIMED_MEANS = f"締め切りまでにオッズが動いたあとでも割に合う見込みの馬。締め切りの見立ての期待値が {close_value.LINE:g} 以上で、レースの中でいちばん高い"
+#: 単勝の狙い馬の決め方（通知に出す言い方。南関東の分。対象ごとの言い方は close_value.RULES が持つ）。
+AIMED_MEANS = close_value.RULES[base.SOUTH].means
 #: 型を決められないときの1行。
 NO_TYPE = "レースの型: －（人気かオッズの無い馬がいるので決めない。◎ は勝つ見込み1位の馬）"
 NO_CHANCE = "レースの型: －（勝つ見込みを作れなかったので決めない。印は買い目の印で、◎ は買う馬）"
@@ -88,14 +88,15 @@ def type_lines(sheet: RaceSheet) -> list[str]:
 
 
 def aimed_lines(sheet: RaceSheet) -> list[str]:
-    """単勝の狙い馬（close_value.py。南関東だけ）の行と、その選び方の単勝の過去の成績の行。狙い馬のいないレースには出さない。
+    """単勝の狙い馬（close_value.py。南関東と高知ファイナル）の行と、その選び方の単勝の過去の成績の行。狙い馬のいないレースには出さない。
 
     期待値の数字は文に入れない（買い目の根拠の期待値・全頭の表の単勝の期待値とは別の計算なので、並ぶと食い違って見える）。
     """
-    aimed = close_value.pick(sheet.horses)
+    target = sheet.decision.target
+    aimed = close_value.pick(sheet.horses, target)
     if aimed is None:
         return []
-    head = f"{top_single.AIMED}: {aimed}番（{AIMED_MEANS}）"
+    head = f"{top_single.AIMED}: {aimed}番（{close_value.RULES[target].means}）"
     record = sheet.single_records.get(top_single.AIMED)
     return [head, record] if record else [head]
 
@@ -106,7 +107,7 @@ def single_lines(sheet: RaceSheet) -> list[str]:
     ◎ が単勝の狙い馬のレースには出さない（成績は、狙い馬の行が言う）。
     """
     found = sheet.race_kind
-    if found is None or close_value.pick(sheet.horses) == found.top:
+    if found is None or close_value.pick(sheet.horses, sheet.decision.target) == found.top:
         return []
     record = sheet.single_records.get(top_single.key(found.name, top_single.bought(sheet.decision, found.top)))
     return [record] if record else []

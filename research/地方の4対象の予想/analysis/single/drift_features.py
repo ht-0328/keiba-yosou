@@ -11,6 +11,9 @@ STRENGTHS = ("q_place", "q_bracket", "q_quinella")
 EARLIER = ("m_3", "m_20", "m_30", "m_60")
 ABILITIES = ("a_lgb_win", "a_lgb_rank", "a_lgb_top2", "a_lgb_top3")
 NUMBERS = ("venue", "track", "going_dirt", "age_code", "sex")
+#: 馬の表にあって、発走前の通知では作れない列（馬連の時系列は発走前に取っていない。能力の予想の lgb_rank は本番で作っていない）。
+#: 通知に入れる選び方は、この列を空にして学び、空にして確かめる（s03_teacher.py の「通知の形」・live/aimed_kochi.py）。
+NOT_LIVE = ("q_quinella", "pair_top2", "a_lgb_rank")
 FEATURES = ["lm", "win", "rank", "runners", "top_m", "lm_top", "spread", "d_q_place", "d_q_bracket", "d_q_quinella", "d_top2", "mv_m_3", "mv_m_20", "mv_m_30", "mv_m_60",
             "place_low", "place_low_rel", "place_width", "s_a_lgb_win", "d_a_lgb_win", "d_a_lgb_rank", "d_a_lgb_top2", "d_a_lgb_top3", "a_rank",
             "venue", "distance", "race_no", "going_dirt", "age_code", "sex", "age", "frame", "horse_no", "month", "snap_age"]

@@ -7,7 +7,7 @@
 - 注 … 決めた方式の 注 と、買い目に入っているのに印が無くなる馬（買う馬には、必ず印がある）。
 - 消 … 決めた方式の 消（買い目から外した人気馬）のうち、上の5頭に入らない馬。上の5頭に入る馬は、上の印になる（通知の「注意する人気馬」の行には、どちらも載る）。
 
-南関東は、「期待値で選んだ馬」に、単勝の狙い馬（close_value.py。締め切りの見立ての期待値が線以上で、いちばん高い馬）を先に使う。いないレースは、決めた方式の買う馬。
+南関東と高知ファイナルは、「期待値で選んだ馬」に、単勝の狙い馬（close_value.py。締め切りの見立ての期待値が線以上で、いちばん高い馬）を先に使う。いないレースは、決めた方式の買う馬。
 勝つ確率の無いレース（予想を作れなかったとき）は、決めた方式の印をそのまま返す。
 """
 
@@ -48,7 +48,7 @@ def own_pick(made: decision.Decision, horses: pd.DataFrame) -> int | None:
 
     決めた方式の買う馬は、見送りのレースと、買う馬を期待値で選ばない対象（race_kind.NOT_BY_VALUE）には無い。
     """
-    found = close_value.pick(horses)
+    found = close_value.pick(horses, made.target)
     if found is not None:
         return found
     if made.kind == decision.SKIP or not made.bets or made.target in race_kind.NOT_BY_VALUE:
@@ -73,7 +73,7 @@ def shown(made: decision.Decision, horses: pd.DataFrame) -> dict[int, str]:
     for number, mark in made.marks.items():
         if number not in marks:
             marks[number] = VALUE if mark == TOP else mark if mark in (VALUE, NOTE, OUT) else None
-    aimed = close_value.pick(horses)
+    aimed = close_value.pick(horses, made.target)
     if aimed is not None and marks.get(aimed) in (None, NOTE, OUT):          # 単勝の狙い馬は、上の5頭にいなければ ☆
         marks[aimed] = VALUE
     for number in sorted(bought(made, frames)):

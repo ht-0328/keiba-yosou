@@ -14,6 +14,7 @@ for folder in (ANALYSIS, ANALYSIS / "notice"):
     if str(folder) not in sys.path:
         sys.path.insert(0, str(folder))
 
+import base  # noqa: E402
 import close_value  # noqa: E402
 
 
@@ -33,8 +34,22 @@ def test_狙い馬は_線以上でいちばん高い馬_いないレースは入
     assert close_value.picks(table, 1.2).to_dict() == {"a": 2, "b": 1, "c": 4}
 
 
-def test_1レースの狙い馬_列の無い対象には無い() -> None:
+def test_1レースの狙い馬_列の無いときと_決まりの無い対象には無い() -> None:
     horses = pd.DataFrame({"horse_no": [1, 2, 3], close_value.COLUMN: [0.9, 1.4, 1.31]})
-    assert close_value.pick(horses) == 2
-    assert close_value.pick(horses.assign(**{close_value.COLUMN: [0.9, 1.1, np.nan]})) is None
-    assert close_value.pick(horses.drop(columns=close_value.COLUMN)) is None and close_value.pick(horses.head(0)) is None
+    assert close_value.pick(horses, base.SOUTH) == 2
+    assert close_value.pick(horses.assign(**{close_value.COLUMN: [0.9, 1.1, np.nan]}), base.SOUTH) is None
+    assert close_value.pick(horses.drop(columns=close_value.COLUMN), base.SOUTH) is None and close_value.pick(horses.head(0), base.SOUTH) is None
+    assert close_value.pick(horses, base.BANEI) is None and close_value.pick(horses, base.GRADED) is None
+
+
+def test_高知ファイナルの決まりは_線が低く_確率とオッズの動きの条件が付く() -> None:
+    rule = close_value.RULES[base.KOCHI_FINAL]
+    chance, odds = pd.Series([0.20, 0.02, 0.10, 0.10]), pd.Series([6.0, 80.0, 12.0, 11.0])
+    drift = pd.Series([0.0, 0.1, -0.01, 0.0])                           # 2頭目は確率が低い。3頭目はオッズが下がる見込み
+    found = close_value.values(chance, odds, drift, rule)
+    assert found.iloc[0] == pytest.approx(1.2) and np.isnan(found.iloc[1]) and np.isnan(found.iloc[2]) and found.iloc[3] == pytest.approx(1.1)
+    assert close_value.values(chance, odds, drift).notna().all()        # 南関東の決まりには、動きの条件が無い
+    horses = pd.DataFrame({"horse_no": [1, 2, 3, 4], close_value.COLUMN: found})
+    assert close_value.pick(horses, base.KOCHI_FINAL) == 1 and close_value.pick(horses, base.SOUTH) is None          # 南関東の線（1.3）には届かない
+    assert close_value.pick(horses.assign(**{close_value.COLUMN: [0.99, np.nan, np.nan, 0.5]}), base.KOCHI_FINAL) is None
+    assert "オッズが下がらない見込み" in rule.means and rule.means != close_value.RULES[base.SOUTH].means

@@ -22,10 +22,10 @@ ROUNDS, SEED = 2000, 1
 TOP_HITS = (5, 10)
 
 
-def load(target: str, minutes: int = places.MINUTES, form: str = "both") -> pd.DataFrame:
-    """s02・s03 が作った表から、数える馬の表を作る。勝ち馬のいるレースの、先生の確率のある馬だけ。"""
+def load(target: str, minutes: int = places.MINUTES, form: str = "both", teacher: str = "teacher") -> pd.DataFrame:
+    """s02・s03 が作った表から、数える馬の表を作る。勝ち馬のいるレースの、先生の確率のある馬だけ。``teacher`` は先生の表の名前（通知の形なら teacher-notice）。"""
     folder = places.folder(target)
-    table = pd.read_parquet(folder / f"table-K{minutes}.parquet").merge(pd.read_parquet(folder / f"teacher-K{minutes}.parquet"), on=KEYS, how="left")
+    table = pd.read_parquet(folder / f"table-K{minutes}.parquet").merge(pd.read_parquet(folder / f"{teacher}-K{minutes}.parquet"), on=KEYS, how="left")
     decided = table.groupby("race_id")["finish"].transform(lambda part: (part == 1).sum()) > 0
     table = table[decided & table[f"p_{form}"].notna()].copy()
     table["p"], table["back"] = table[f"p_{form}"], table["win_pay"] / 100.0

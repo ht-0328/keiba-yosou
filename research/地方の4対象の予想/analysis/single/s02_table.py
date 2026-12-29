@@ -21,13 +21,11 @@ import places
 
 import base  # noqa: E402
 import common  # noqa: E402
-import pools  # noqa: E402
-import raw_odds  # noqa: E402
+import market_rows  # noqa: E402
 
-HORSES = raw_odds.HORSES
 KEYS = ["race_id", "horse_no"]
 ABILITIES = ("lgb_win", "lgb_rank", "lgb_top2", "lgb_top3")
-#: 前の時刻の単勝の割合（列の名前 → 断面の名前）。買う時刻の 3 分前の分は main で足す。
+#: 前の時刻の単勝の割合（列の名前 → 断面の名前）。買う時刻の 3 分前の分は earlier で足す。
 EARLIER = {"m_20": "K20", "m_30": "K30", "m_60": "K60"}
 RACE_COLUMNS = ["race_id", "date", "venue", "race_no", "distance", "starters", "track", "going_dirt", "post_time", "grade", "age_code"]
 
@@ -36,57 +34,19 @@ def snaps(folder: Path, spec: str, which: str) -> pd.DataFrame:
     return pd.read_parquet(folder / f"snap-{spec}.parquet", filters=[("which", "==", which)]).drop_duplicates("race_id").sort_values("race_id").reset_index(drop=True)
 
 
-def frames_of(entries: pd.DataFrame, ids: pd.Series) -> np.ndarray:
-    """レース × 18 頭の枠番（いない馬は 0）。"""
-    out = np.zeros((len(ids), HORSES), dtype=int)
-    row = pd.Series(np.arange(len(ids)), index=ids.to_numpy())
-    known = entries[entries["race_id"].isin(row.index) & entries["horse_no"].between(1, HORSES)]
-    out[row[known["race_id"]].to_numpy(), known["horse_no"].to_numpy() - 1] = known["frame"].to_numpy()
-    return out
-
-
-def long(ids: pd.Series, **grids: np.ndarray) -> pd.DataFrame:
-    """レース × 18 頭の表を、馬ごとの行にする。"""
-    out = pd.DataFrame({"race_id": np.repeat(ids.to_numpy(), HORSES), "horse_no": np.tile(np.arange(1, HORSES + 1), len(ids))})
-    for name, grid in grids.items():
-        out[name] = grid.reshape(-1)
-    return out
-
-
-def earlier(folder: Path, which: str, ids: pd.Series, name: str) -> pd.DataFrame:
-    """前の時刻の単勝の割合（オッズの動きを見るため）。その時刻の断面が無ければ、列だけの空の表。"""
-    raw = snaps(folder, "0B41", which)
-    raw = raw[raw["race_id"].isin(ids)].reset_index(drop=True)
-    if raw.empty:
-        return pd.DataFrame({"race_id": pd.Series(dtype=str), "horse_no": pd.Series(dtype=int), name: pd.Series(dtype=float)})
-    return long(raw["race_id"], **{name: pools.shares(raw_odds.parse_o1(raw["raw"])["win"])})
+def earlier(folder: Path, minutes: int, ids: set[str]) -> dict[str, pd.DataFrame]:
+    """前の時刻の単複枠の断面（列の名前 → race_id・raw）。"""
+    found = {}
+    for name, which in ({"m_3": f"K{minutes + 3}"} | EARLIER).items():
+        raw = snaps(folder, "0B41", which)
+        found[name] = raw[raw["race_id"].isin(ids)].reset_index(drop=True)
+    return found
 
 
 def market(folder: Path, minutes: int, entries: pd.DataFrame, ids: set[str]) -> pd.DataFrame:
-    """買う時刻のオッズの列（単勝・複勝・市場の割合・券種ごとの強さ・前の時刻の割合・断面の古さ）。単勝オッズのある馬だけ。"""
-    raw = snaps(folder, "0B41", f"K{minutes}")
-    raw = raw[raw["race_id"].isin(ids)].reset_index(drop=True)
-    age = raw["minutes_before"] - minutes
-    print(f"買う時刻の断面: {len(raw):,} レース・古すぎる {int((age > base.STALE_MINUTES).sum()):,} レースを外す", flush=True)
-    raw, age = raw[age <= base.STALE_MINUTES].reset_index(drop=True), age[age <= base.STALE_MINUTES].to_numpy()
-    parsed, race = raw_odds.parse_o1(raw["raw"]), raw["race_id"]
-    share = pools.shares(parsed["win"])
-    middle = np.where(share > 0, np.sqrt(parsed["place_low"] * parsed["place_high"]), np.nan)
-    q_place = pools.strength_from_place(middle, share, np.where((share > 0).sum(axis=1) >= 8, 3, 2))
-    sold = np.isfinite(parsed["bracket"]).reshape(len(raw), -1).any(axis=1) & bool(len(entries))          # 枠番の無い対象（対象外）では、枠連の強さを作らない
-    q_bracket = np.where(sold[:, None], pools.strength_from_brackets(parsed["bracket"], share, frames_of(entries, race)), np.nan)
-    table = long(race, win=parsed["win"], place_low=parsed["place_low"], place_high=parsed["place_high"], m=share, q_place=q_place, q_bracket=q_bracket)
-    table["snap_age"] = np.repeat(age, HORSES)
-    pairs = snaps(folder, "0B42", f"K{minutes}")
-    pairs = pairs[pairs["race_id"].isin(race) & (pairs["minutes_before"] - minutes <= base.STALE_MINUTES)].reset_index(drop=True)
-    grid = raw_odds.parse_o2(pairs["raw"])["quinella"]
-    pair_share = pools.shares(grid)
-    start = pd.DataFrame(share, index=race.to_numpy()).loc[pairs["race_id"]].to_numpy()
-    quinella = long(pairs["race_id"], q_quinella=pools.strength_from_pairs(grid, start), pair_top2=pair_share.sum(axis=2) + pair_share.sum(axis=1))   # pair_top2 は、馬連の票から見た2着以内の割合（合計 2）
-    table = table.merge(quinella, on=KEYS, how="left")
-    for name, which in ({"m_3": f"K{minutes + 3}"} | EARLIER).items():
-        table = table.merge(earlier(folder, which, race, name), on=KEYS, how="left")
-    return table[np.isfinite(table["win"])].reset_index(drop=True)
+    """買う時刻のオッズの列（market_rows.table）。保存した断面から作る。"""
+    now = snaps(folder, "0B41", f"K{minutes}")
+    return market_rows.table(now[now["race_id"].isin(ids)].reset_index(drop=True), snaps(folder, "0B42", f"K{minutes}"), earlier(folder, minutes, ids), entries, minutes)
 
 
 def own_results(entries: pd.DataFrame, ids: list[str]) -> pd.DataFrame:

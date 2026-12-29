@@ -1,12 +1,14 @@
 """買う時刻の馬の表に、オッズの動きの予想と、先生（確定オッズの市場からのずれを学んだモデル）の勝つ確率を付ける。
 
     PYTHONUTF8=1 .venv/Scripts/python.exe -W ignore "research/地方の4対象の予想/analysis/single/s03_teacher.py" 南関東 14 < /dev/null
+    PYTHONUTF8=1 .venv/Scripts/python.exe -W ignore "research/地方の4対象の予想/analysis/single/s03_teacher.py" 高知ファイナル 14 通知の形 < /dev/null
 
 - 先生のモデルは学び直さない。決めた方式が保存したもの（south/data/models/<形>-<年>-s<種>.txt）を読み、無い年は s04_teach_all.py が置いたものを読む。
   年 Y のレースには、Y より前の年だけで学んだモデルを使う。
 - 締め切りの見立てのオッズ = 買う時刻のオッズ × exp(動きの予想)。動きの予想は、半年ごとに、それより前の、その対象の行だけで学ぶ。
   表のはじめの1年分だけは、学ぶ行が足りないので、すぐ後ろの1年で学ぶ（そこは時間の順が逆。報告に書く）。
-出力は 単勝の探索/<対象>/teacher-K<分>.parquet（race_id・horse_no・drift・lm_close・shift_<形>・p_<形>）。
+- 「通知の形」を付けると、発走前の通知では作れない列（drift_features.NOT_LIVE）を空にして作る。通知に入れる選び方（高知ファイナル）は、こちらで確かめる。
+出力は 単勝の探索/<対象>/teacher-K<分>.parquet（race_id・horse_no・drift・lm_close・shift_<形>・p_<形>）。通知の形は teacher-notice-K<分>.parquet。
 """
 
 from __future__ import annotations
@@ -22,18 +24,16 @@ import places
 import a32_transfer  # noqa: E402
 import common  # noqa: E402
 import drift_features  # noqa: E402
+import drift_model  # noqa: E402
 
 KEYS = ["race_id", "horse_no"]
+#: 通知の形を作る合図（3つめの引数）と、表の名前（ふつうの形・通知の形）。
+NOTICE_FORM, PLAIN, NOTICE = "通知の形", "teacher", "teacher-notice"
 #: 先生の形（南関東だけで学んだもの・全場で学んだもの）。p_both は、決めた方式と同じ、2つの形のずれの平均。
 FORMS = ("south", "all")
 BOTH = "both"
 #: 半年の区切り（初日, 次の半年の初日）。
 HALVES = [(f"{year}-{month}-01", f"{year + (month == '07')}-{'01' if month == '07' else '07'}-01") for year in range(2020, 2027) for month in ("01", "07")]
-DRIFT = {"objective": "huber", "alpha": 1.0, "learning_rate": 0.05, "num_leaves": 7, "min_data_in_leaf": 100, "feature_fraction": 0.5, "bagging_fraction": 0.8, "bagging_freq": 1,
-         "lambda_l2": 20.0, "max_bin": 63, "verbose": -1, "num_threads": 6, "seed": 1}
-DRIFT_ROUNDS = 200
-#: 動きの答え（対数）を、この幅に収めて学ぶ。
-LABEL_CLIP = 2.0
 
 
 def year_later(date: str) -> str:
@@ -42,8 +42,6 @@ def year_later(date: str) -> str:
 
 def drifts(table: pd.DataFrame) -> pd.Series:
     """締め切りまでの単勝オッズの動き（log(確定 ÷ 買う時刻)）の予想。``table`` は材料の列を足した馬の表。"""
-    features = drift_features.FEATURES
-    label = np.log(table["final_win"] / table["win"]).where((table["final_win"] > 0) & ~table["refund"])
     out, start = pd.Series(np.nan, index=table.index), table["date"].min()
     for first, end in HALVES:
         part = (table["date"] >= first) & (table["date"] < end)
@@ -51,9 +49,7 @@ def drifts(table: pd.DataFrame) -> pd.Series:
             continue
         early = first < year_later(start)
         past = (table["date"] >= end) & (table["date"] < year_later(end)) if early else (table["date"] < first)
-        rows = table[past & label.notna()]
-        model = lgb.train(DRIFT, lgb.Dataset(rows[features], label[rows.index].clip(-LABEL_CLIP, LABEL_CLIP)), DRIFT_ROUNDS)
-        out[part] = model.predict(table.loc[part, features])
+        out[part] = drift_model.fit(table[past]).predict(table.loc[part, drift_features.FEATURES])
     return out
 
 
@@ -85,8 +81,9 @@ def shifts(rows: pd.DataFrame, names: list[str], form: str) -> np.ndarray:
     return out
 
 
-def build(target: str, minutes: int) -> pd.DataFrame:
-    table = drift_features.prepared(pd.read_parquet(places.folder(target) / f"table-K{minutes}.parquet"))
+def build(target: str, minutes: int, blank: tuple[str, ...] = ()) -> pd.DataFrame:
+    """``blank`` の列は、空にしてから作る（発走前の通知で作れる形にする）。"""
+    table = drift_features.prepared(pd.read_parquet(places.folder(target) / f"table-K{minutes}.parquet").assign(**{name: np.nan for name in blank}))
     table["drift"] = drifts(table)
     names = (places.SOUTH_MODELS / "features.txt").read_text(encoding="utf-8").split("\n")
     rows = teacher_rows(table, names)
@@ -109,8 +106,9 @@ def check(target: str, minutes: int, out: pd.DataFrame) -> pd.DataFrame:
 
 def main() -> None:
     target, minutes = sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else places.MINUTES
-    out = build(target, minutes)
-    out.to_parquet(places.folder(target) / f"teacher-K{minutes}.parquet", index=False)
+    notice = len(sys.argv) > 3 and sys.argv[3] == NOTICE_FORM
+    out = build(target, minutes, drift_features.NOT_LIVE if notice else ())
+    out.to_parquet(places.folder(target) / f"{NOTICE if notice else PLAIN}-K{minutes}.parquet", index=False)
     print(check(target, minutes, out).round(4).to_string())
 
 

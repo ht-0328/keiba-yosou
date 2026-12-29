@@ -9,12 +9,17 @@ from pathlib import Path
 ANALYSIS = Path(__file__).resolve().parents[1] / "analysis"
 for folder in (ANALYSIS, ANALYSIS / "parallel", ANALYSIS / "live"):
     sys.path.insert(0, str(folder))
+sys.path.append(str(ANALYSIS / "single"))          # 後ろに足す（同じ名前の places は、並行記録のものを使う。aimed_kochi.py と同じ）
 
 import duckdb  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 import pytest  # noqa: E402
 
+import aimed_kochi  # noqa: E402
+import close_value  # noqa: E402
+import decision  # noqa: E402
+import drift_features  # noqa: E402
 import kochi_day  # noqa: E402
 import kochi_materials  # noqa: E402
 import kochi_models  # noqa: E402
@@ -25,6 +30,7 @@ import money  # noqa: E402
 import past_runs  # noqa: E402
 from arrival import Arrival  # noqa: E402
 from live_race import LiveRace  # noqa: E402
+from material import Material  # noqa: E402
 
 RACE = "2026122954120412"
 
@@ -197,6 +203,91 @@ def test_代替になった理由は_発表が無いか古いかで分ける():
     assert "届いていない" in live_kochi.reason_of(race, fallback=True)
     late = LiveRace(RACE, "2026-12-29", "高知ファイナル", 1250, Arrival(RACE, 1250, 1200, b"", ()))
     assert "発走 50 分前の発表" in live_kochi.reason_of(late, fallback=True)
+
+
+class FakeProcess:
+    """別のプロセスの代わり。``seconds`` 秒かかる。待つ上限がそれより短ければ、時間切れになる。"""
+
+    def __init__(self, seconds: float) -> None:
+        self.seconds, self.killed = seconds, False
+
+    def wait(self, timeout: float | None = None) -> int:
+        if timeout is not None and timeout < self.seconds and not self.killed:
+            raise live_kochi.subprocess.TimeoutExpired("aimed", timeout)
+        return 0
+
+    def poll(self) -> int | None:
+        return 0 if self.killed or self.seconds == 0 else None
+
+    def kill(self) -> None:
+        self.killed = True
+
+
+def kochi_material() -> Material:
+    horses = pd.DataFrame({"horse_no": [1, 2, 3], "rank": [1.0, 2.0, 3.0], "odds": [2.0, 4.0, 9.0], "p_win": [0.5, 0.3, 0.2], "p_top2": [0.7, 0.6, 0.4], "p_top3": [0.9, 0.8, 0.7]})
+    return Material(decision.Decision(RACE, "高知ファイナル", {1: "◎"}, [("単勝", 1, 0, 0, 100)], decision.NORMAL, "B", ["根拠"]), horses, frozenset({"単勝"}))
+
+
+def test_狙い馬の値は_別のプロセスの出力から読み_作れなかった理由は記録に残す(tmp_path: Path):
+    out = tmp_path / "aimed.json"
+    out.write_text('{"馬": [{"horse_no": 1, "ev_close": 1.25}, {"horse_no": 2, "ev_close": null}], "記録": {"秒": 20.0}}', encoding="utf-8")
+    live_kochi.NOTES.clear()
+    assert live_kochi.aimed_values((FakeProcess(0), out), 60.0)[1] == 1.25 and np.isnan(live_kochi.aimed_values((FakeProcess(0), out), 60.0)[2])
+    assert live_kochi.NOTES[live_kochi.AIMED_NOTE] == {"秒": 20.0}
+    assert live_kochi.aimed_values((FakeProcess(90), out), 30.0) == {} and live_kochi.NOTES[live_kochi.AIMED_NOTE] == "間に合わなかった"
+    out.write_text('{"失敗": "オッズの発表が届いていない"}', encoding="utf-8")
+    assert live_kochi.aimed_values((FakeProcess(0), out), 60.0) == {} and live_kochi.NOTES[live_kochi.AIMED_NOTE] == "オッズの発表が届いていない"
+    assert live_kochi.aimed_values((FakeProcess(0), tmp_path / "無い.json"), 60.0) == {} and "読めなかった" in live_kochi.NOTES[live_kochi.AIMED_NOTE]
+    assert live_kochi.aimed_values(None, 60.0) == {} and "作らなかった" in live_kochi.NOTES[live_kochi.AIMED_NOTE]
+
+
+def test_狙い馬の値は_馬の表に列として足す_値が無ければ足さない():
+    material = kochi_material()
+    found = live_kochi.with_aimed(material, {1: 1.25, 2: float("nan")})
+    assert found.horses[close_value.COLUMN].tolist()[0] == 1.25 and found.horses[close_value.COLUMN].iloc[1:].isna().all()          # 値の無い馬（3番）は空
+    assert found.decision is material.decision and close_value.COLUMN not in material.horses          # 買い目と、もとの表は変えない
+    assert live_kochi.with_aimed(material, {}) is material
+
+
+def test_別のプロセスは_終わっていなければ止めて_書いたファイルを消す(tmp_path: Path):
+    out = tmp_path / "aimed-1.json"
+    out.write_text("{}", encoding="utf-8")
+    (tmp_path / "aimed-1.json.123.part").write_text("{", encoding="utf-8")
+    (tmp_path / "aimed-2.json").write_text("{}", encoding="utf-8")
+    process = FakeProcess(90)
+    live_kochi.stop_aimed((process, out))
+    assert process.killed and sorted(path.name for path in tmp_path.iterdir()) == ["aimed-2.json"]          # ほかの判断のファイルは消さない
+    live_kochi.stop_aimed(None)
+
+
+def test_判断は_代替のときと_発表の無いときは_狙い馬の値を使わない(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    out = tmp_path / "aimed.json"
+    out.write_text('{"馬": [{"horse_no": 1, "ev_close": 1.25}], "記録": {}}', encoding="utf-8")
+    process, race = FakeProcess(0), LiveRace(RACE, "2026-12-29", "高知ファイナル", 1250, None)
+    monkeypatch.setattr(live_kochi, "start_aimed", lambda race: (process, out))
+    monkeypatch.setattr(live_kochi, "decided", lambda race: (kochi_material(), False))
+    assert live_kochi.decide(race).horses[close_value.COLUMN].iloc[0] == 1.25 and not out.exists()          # 読んだら消す
+    out.write_text('{"馬": [{"horse_no": 1, "ev_close": 1.25}], "記録": {}}', encoding="utf-8")
+    monkeypatch.setattr(live_kochi, "decided", lambda race: (kochi_material(), True))
+    assert close_value.COLUMN not in live_kochi.decide(race).horses and "代替" in live_kochi.NOTES[live_kochi.AIMED_NOTE]
+    monkeypatch.setattr(live_kochi, "start_aimed", lambda race: None)
+    monkeypatch.setattr(live_kochi, "decided", lambda race: (kochi_material(), False))
+    assert close_value.COLUMN not in live_kochi.decide(race).horses
+    assert live_kochi.start_aimed is not None and live_kochi.buy_minutes() == live_kochi.live_places.BUY_MINUTES
+
+
+def test_前の時刻は_買う時刻に合わせてずらす():
+    assert aimed_kochi.offsets(14) == {"m_3": 17, "m_20": 20, "m_30": 30, "m_60": 60}          # 14 分前の形なら、確かめの表と同じ
+    assert aimed_kochi.offsets(10) == {"m_3": 13, "m_20": 16, "m_30": 26, "m_60": 56}          # 間隔（3・6・16・46 分前）は同じ
+
+
+def test_発走前の表は_作れない列を空にして_確かめの表と同じ列にする():
+    table = pd.DataFrame({"race_id": RACE, "horse_no": [1, 2], "win": [2.0, 4.0], "q_quinella": [0.5, 0.5], "pair_top2": [1.0, 1.0]})
+    facts = pd.DataFrame({"race_id": RACE, "horse_no": [2, 1], "a_lgb_win": [0.3, 0.7], "a_lgb_top2": [0.5, 0.9], "a_lgb_top3": [0.6, 0.95]})
+    row = {"venue": "54", "race_no": 12, "distance": 1300, "track": "24", "going_dirt": "1", "age_code": "14"}
+    found = aimed_kochi.with_race(table, row, "2026-12-29", facts)
+    assert found["a_lgb_win"].tolist() == [0.7, 0.3] and found["date"].tolist() == ["2026-12-29"] * 2 and found["distance"].tolist() == [1300, 1300]
+    assert found[list(drift_features.NOT_LIVE)].isna().all().all()          # 馬連の列と、本番で作っていない能力の予想
 
 
 class FakeModel:

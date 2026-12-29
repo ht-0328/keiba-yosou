@@ -16,6 +16,7 @@ for folder in (ANALYSIS, ANALYSIS / "notice"):
 
 import base  # noqa: E402
 import always_bets  # noqa: E402
+import close_value  # noqa: E402
 import decision  # noqa: E402
 import notice_text  # noqa: E402
 import roughness  # noqa: E402
@@ -108,6 +109,11 @@ def test_単勝の狙い馬がいれば_型の行の下に_その馬と選び方
                      roughness.judge(0.5, (0.2, 0.4)), "過去の成績の行", records)
     assert notice_text.type_lines(firm)[1:4] == [f"単勝の狙い馬: 6番（{notice_text.AIMED_MEANS}）", "狙い馬の成績", "固い ◎ の成績"]          # 固い型の ◎ は別の馬。両方の行を出す
     assert notice_text.aimed_lines(sheet(made(TRIFECTA))) == []          # 締め切りの見立ての期待値の無い対象には出さない
+    kochi = RaceSheet("高知", 12, "架空の競走", "20:50", made(TRIFECTA, target=base.KOCHI_FINAL), table.assign(ev_close=[0.8, 0.9, 1.0, 1.1, 1.0, 1.25, 1.2, np.nan]), SOLD, "20:36",
+                      roughness.judge(0.5, (0.2, 0.4)), "過去の成績の行", records)
+    assert notice_text.aimed_lines(kochi) == [f"単勝の狙い馬: 6番（{close_value.RULES[base.KOCHI_FINAL].means}）", "狙い馬の成績"]          # 高知ファイナルは線が 1.0 で、言い方も別
+    south = RaceSheet("大井", 12, "架空の競走", "20:50", made(TRIFECTA, target=base.SOUTH), kochi.horses, SOLD, "20:36", roughness.judge(0.5, (0.2, 0.4)), "過去の成績の行", records)
+    assert notice_text.aimed_lines(south) == []          # 同じ値でも、南関東の線（1.3）には届かない
 
 
 def test_勝つ見込みが無ければ_型を決めずに買い目の印を出す() -> None:

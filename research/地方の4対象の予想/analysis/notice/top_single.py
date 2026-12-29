@@ -3,7 +3,7 @@
 ◎ を、レースの型（race_kind.py）と、決めた方式がその馬の単勝を買ったかで分けて、単勝を 100 円ずつ買ったときの回収率を数えたもの。
 数字は reports/地方の4対象の予想/data/notice-top-single.json から読む（summary/s04_race_kind.py が、通知と同じ型の決まりで数えて書く）。
 単勝で買ってよい ◎ かどうかを、レースごとに見分けるための行。「買える」「勝負できる」は、線（``FLOOR``・``STRONG``）をどの期間も超えているときだけ言う。
-南関東には、単勝の狙い馬（close_value.py）の選び方の成績の行もある（``AIMED``。数えるのは single/s02_notice_record.py）。
+南関東と高知ファイナルには、単勝の狙い馬（close_value.py）の選び方の成績の行もある（``AIMED``。数えるのは single/aimed_record.py）。
 """
 
 from __future__ import annotations
@@ -22,6 +22,8 @@ SINGLE = "単勝"
 BUY, NO_BUY = "単勝も買う", "単勝は買わない"
 #: 単勝の狙い馬の選び方の成績の、置き場の中の名前。
 AIMED = "単勝の狙い馬"
+#: 単勝の狙い馬の成績の行の最後に添える断り（選び方を、成績を数えた期間の結果を見てから決めた対象）。
+AIMED_NOTES = {base.KOCHI_FINAL: "全部の年の結果を見てから選んだ形なので、これからの成績は下がる見込み"}
 #: 「単勝を買える」「単勝で勝負できる」と言う線（回収率。数えた期間のどれも超えていること）。
 FLOOR, STRONG = 1.2, 1.5
 #: これより頭数の少ない期間があれば、良し悪しを言わない。
@@ -71,4 +73,7 @@ def line(name: str, spans: list[Mapping[str, float]]) -> str:
 def texts(target: str, path: Path = FILE) -> dict[str, str]:
     """``key`` → 1行の文。まだ数えていなければ空。1頭も無かった期間のある分け方は入れない。"""
     saved = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-    return {name: line(name, spans) for name, spans in saved.get(target, {}).items() if all(span["count"] for span in spans)}
+    found = {name: line(name, spans) for name, spans in saved.get(target, {}).items() if all(span["count"] for span in spans)}
+    if AIMED in found and target in AIMED_NOTES:
+        found[AIMED] += f"（{AIMED_NOTES[target]}）"
+    return found

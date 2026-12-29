@@ -18,6 +18,8 @@ import aimed_record  # noqa: E402
 import base  # noqa: E402
 import close_value  # noqa: E402
 import drift_features  # noqa: E402
+import drift_model  # noqa: E402
+import market_rows  # noqa: E402
 import places  # noqa: E402
 import s02_table  # noqa: E402
 import s03_teacher  # noqa: E402
@@ -114,12 +116,46 @@ def test_確率は_レースの中で足して1() -> None:
 
 
 def test_レースごとの表を_馬ごとの行にする() -> None:
-    grid = np.arange(2 * s02_table.HORSES, dtype=float).reshape(2, -1)
-    found = s02_table.long(pd.Series(["a", "b"]), win=grid)
-    assert len(found) == 2 * s02_table.HORSES and found.iloc[s02_table.HORSES][["race_id", "horse_no", "win"]].tolist() == ["b", 1, float(s02_table.HORSES)]
+    grid = np.arange(2 * market_rows.HORSES, dtype=float).reshape(2, -1)
+    found = market_rows.long(pd.Series(["a", "b"]), win=grid)
+    assert len(found) == 2 * market_rows.HORSES and found.iloc[market_rows.HORSES][["race_id", "horse_no", "win"]].tolist() == ["b", 1, float(market_rows.HORSES)]
     entries = pd.DataFrame({"race_id": ["a", "a", "z"], "horse_no": [1, 3, 1], "frame": [1, 2, 8]})
-    frames = s02_table.frames_of(entries, pd.Series(["a", "b"]))
+    frames = market_rows.frames_of(entries, pd.Series(["a", "b"]))
     assert frames[0, :3].tolist() == [1, 0, 2] and frames[1].sum() == 0
+
+
+def test_断面の無い時刻と馬連は_列だけの空の表になる() -> None:
+    empty = pd.DataFrame({"race_id": [], "raw": []})
+    assert list(market_rows.shares_at(empty, "m_30").columns) == ["race_id", "horse_no", "m_30"] and market_rows.shares_at(empty, "m_30").empty
+    pairs = market_rows.pair_rows(pd.DataFrame({"race_id": [], "minutes_before": [], "raw": []}), pd.Series(["a"]), np.zeros((1, market_rows.HORSES)))
+    assert list(pairs.columns) == ["race_id", "horse_no", "q_quinella", "pair_top2"] and pairs.empty          # 発走前は、馬連の時系列を取っていない
+
+
+def test_オッズの動きの答えは_確定オッズの無い馬と返還の馬には無い() -> None:
+    table = pd.DataFrame({"win": [4.0, 4.0, 4.0], "final_win": [2.0, 0.0, 8.0], "refund": [False, False, True]})
+    found = drift_model.label(table)
+    assert found.iloc[0] == pytest.approx(np.log(0.5)) and found.iloc[1:].isna().all()
+
+
+def test_通知の形の先生の表は_名前が別で_発走前に作れない列を空にして作る() -> None:
+    assert s03_teacher.NOTICE != s03_teacher.PLAIN and set(drift_features.NOT_LIVE) == {"q_quinella", "pair_top2", "a_lgb_rank"}
+    assert set(drift_features.NOT_LIVE) <= {*drift_features.STRENGTHS, "pair_top2", *drift_features.ABILITIES}
+
+
+def test_高知ファイナルの成績は_通知の形の表から_通知と同じ決まりで選んで数える(monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = [("a", 1, 0.20, 6.0, 0.0, "2020〜21", 6.0), ("a", 2, 0.30, 5.0, -0.2, "2020〜21", 0.0),          # a: 2番は期待値が高いが、オッズが下がる見込み
+            ("b", 1, 0.02, 90.0, 0.1, "2022〜23", 90.0), ("b", 2, 0.10, 9.0, 0.0, "2022〜23", 0.0),         # b: 1番は確率が低い。2番は線に届かない
+            ("c", 1, 0.25, 4.4, 0.0, "選ぶ", 0.0), ("c", 2, 0.10, 12.0, 0.0, "最後", 0.0)]
+    table = pd.DataFrame(rows, columns=["race_id", "horse_no", "p", "win", "drift", "period", "back"]).assign(refund=False, date="2021-01-01")
+    table[close_value.COLUMN] = close_value.values(table["p"], table["win"], table["drift"])
+    asked = {}
+    monkeypatch.setattr(tally, "load", lambda target, form, teacher: asked.update(target=target, form=form, teacher=teacher) or table)
+    found = aimed_record.kochi_picks()
+    assert asked == {"target": base.KOCHI_FINAL, "form": "all", "teacher": s03_teacher.NOTICE}
+    assert found[["race_id", "horse_no"]].values.tolist() == [["a", 1], ["c", 2]]
+    spans = aimed_record.spans(base.KOCHI_FINAL)
+    assert [span["name"] for span in spans] == ["2020年〜2021年", "2022年〜2023年", "2024年〜2026年"] and [span["count"] for span in spans] == [1, 0, 1]
+    assert spans[0]["rate"] == pytest.approx(6.0) and s04_race_kind.aimed_picks(base.KOCHI_FINAL) == {"a": 1, "c": 2}
 
 
 def test_型の数え直しは_狙い馬のいるレースで_その馬を期待値で選んだ馬にする() -> None:

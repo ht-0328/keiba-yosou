@@ -5,7 +5,7 @@
 対象ごとの馬の表（印の比べ/horses-<対象>.parquet。作るのは top_pick_<対象>.py）と、保存済みの決めた方式の買い目（data/bets-<対象>-<期間>-K14.parquet。買ったレースを知るためだけに読む）から、
 型の決まり（notice/race_kind.py。通知と同じ部品）で ◎ を1頭ずつ選び、成績を 印の比べ/レースの型.md に書く。
 通知に添える「◎ の単勝の過去の成績」（型 × 単勝も買ったか）は data/notice-top-single.json に書く（読むのは notice/top_single.py）。学習しない・元DB を読まない・研究の表を作り直さない。
-南関東は、通知と同じく、単勝の狙い馬（notice/close_value.py。決めた方式が保存した盤から選ぶ）のいるレースでは、その馬を「期待値で選んだ馬」にする。
+南関東と高知ファイナルは、通知と同じく、単勝の狙い馬（notice/close_value.py。南関東は決めた方式が保存した盤、高知ファイナルは通知で作れる形の表から選ぶ）のいるレースでは、その馬を「期待値で選んだ馬」にする。
 狙い馬の選び方そのものの成績（single/aimed_record.py）も、同じファイルに書く。型ごとの ◎ の成績には、狙い馬でない ◎ だけを数える。
 
 線（固いの線・高配当狙いの線）は「作る」「選ぶ」の期間の成績で決めた。「最後」の期間は確かめにだけ使う。
@@ -61,9 +61,18 @@ def singles(target: str) -> set[tuple[str, int]]:
     return {(race, int(number)) for race, number in bets.loc[bets["ticket"] == top_single.SINGLE, ["race_id", "a"]].itertuples(index=False)}
 
 
+#: 単勝の狙い馬のある対象。
+AIMED_TARGETS = tuple(close_value.RULES)
+
+
 def aimed_picks(target: str) -> dict[str, int]:
-    """単勝の狙い馬（race_id → 馬番）。南関東だけ（通知の計算と同じ値 = 決めた方式が保存した盤から選ぶ）。"""
-    return close_value.picks(south_seen.board()).to_dict() if target == base.SOUTH else {}
+    """単勝の狙い馬（race_id → 馬番）。南関東は、通知の計算と同じ値（決めた方式が保存した盤）から選ぶ。高知ファイナルは、通知で作れる形の表から選ぶ。"""
+    if target == base.SOUTH:
+        return close_value.picks(south_seen.board()).to_dict()
+    if target == base.KOCHI_FINAL:
+        found = aimed_record.kochi_picks()
+        return dict(zip(found["race_id"], found["horse_no"].astype(int)))
+    return {}
 
 
 def prepared(horses: pd.DataFrame, races: set[str], by_value: bool, single: frozenset[tuple[str, int]] | set[tuple[str, int]] = frozenset(),
@@ -195,7 +204,8 @@ def rules() -> list[str]:
             f"勝つ確率は、市場と独自の予想を合わせたもの（馬の表の p_mix）。期待値は 勝つ確率 × 単勝オッズ。買う馬を期待値で選ばない{'・'.join(race_kind.NOT_BY_VALUE)}は、「買う馬」を使わずに期待値で選ぶ。",
             f"線は「{DECIDED}」の期間の成績で決めた。「{LAST}」の期間は確かめにだけ使う。回収率は 100 円ずつ買ったとき。",
             f"{base.SOUTH}は、{close_value.NAME}（単勝の狙い馬。締め切りの見立ての期待値が {close_value.LINE:g} 以上で、いちばん高い馬）のいるレースでは、その馬を「期待値で選んだ馬」にする"
-            "（確かめは 単勝の探索/単勝の狙い馬.md）。「◎ の単勝を買ってよいか」の表の型ごとの行は、狙い馬でない ◎ だけを数えたもの。", ""]
+            "（確かめは 単勝の探索/単勝の狙い馬.md）。「◎ の単勝を買ってよいか」の表の型ごとの行は、狙い馬でない ◎ だけを数えたもの。",
+            f"{base.KOCHI_FINAL}も、単勝の狙い馬（{close_value.RULES[base.KOCHI_FINAL].means}馬）のいるレースでは、その馬を「期待値で選んだ馬」にする。", ""]
 
 
 def main() -> None:
@@ -206,7 +216,7 @@ def main() -> None:
             continue
         table = prepared(pd.read_parquet(path), bought(target), target not in race_kind.NOT_BY_VALUE, singles(target), aimed_picks(target))
         picked = picks(table)
-        saved[target] = single_records(picked) | ({top_single.AIMED: aimed_record.spans()} if target == base.SOUTH else {})
+        saved[target] = single_records(picked) | ({top_single.AIMED: aimed_record.spans(target)} if target in AIMED_TARGETS else {})
         whole.append(through(picked).assign(対象=target))
         lines += section(target, table, picked)
     if whole:
