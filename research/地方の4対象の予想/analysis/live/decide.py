@@ -8,7 +8,7 @@
 - 判断は、対象ごとの本番の部品（live_<対象>.py の decide）が、決めた方式の strategy.decide に、買う時刻に見えている表を渡して作る。
   使う形は発走 14 分前の形、オッズは手元に届いている、いちばん新しい発表（並行記録の「決めた方式（届いた分）」の 10 分前と同じ）。
 - 記録には、判断・印の馬の値・使ったオッズの発表・方式の名前・作った時刻・かかった秒・通知の文を残す。馬券は買わない。
-  「印」は決めた方式の印（買う馬の印。並行記録と成績の集計が読む）、「見立ての印」は通知に出す印（勝つ確率の順。notice/outlook_marks.py）。
+  「印」は決めた方式の印（買う馬の印。並行記録と成績の集計が読む）、「見立ての印」は通知に出す印（◎ はレースの型ごとに決め、○▲△△ は勝つ確率の順。notice/outlook_marks.py）。「レースの型」は、その型と ◎ の決め方（notice/race_kind.py）。
 - 途中で失敗したら、記録に「失敗」と理由を書いて、終了コード 1 で終わる（通知は、これまでの文に注意書きを添えて出す）。
 """
 
@@ -100,7 +100,7 @@ def decide(args: argparse.Namespace, head: dict) -> int:
     if found is not None:          # 文に載せる発表の時刻は、届いていた発表そのものの時刻（形の分に合わせてずらした値ではない）
         facts = replace(facts, ages=facts.ages | {race_id: found.minutes_before})
     sheet = facts.sheet(material)
-    made = material.decision
+    made, kind = material.decision, sheet.race_kind
     body = head | {
         "形": f"K{model}", "買う時刻（分前）": buy, "確かめ（過去のレース）": replay,
         "オッズの発表": None if found is None else {"時刻": f"{found.at // 60:02d}:{found.at % 60:02d}", "発走の何分前": found.minutes_before, "0時からの分": found.at},
@@ -108,6 +108,8 @@ def decide(args: argparse.Namespace, head: dict) -> int:
         "買い目の行": [line.removeprefix("- ") for line in notice_text.bet_lines(sheet)],
         "種類": made.kind, "推奨度": made.confidence, "印": {str(number): mark for number, mark in sorted(made.marks.items())},
         "見立ての印": {str(number): mark for number, mark in sorted(sheet.shown_marks.items())},
+        "レースの型": None if kind is None else {"名前": kind.name, "◎": kind.top, "勝つ見込み1位": round(kind.chance, 4), "4番人気以下の勝つ見込みの合計": round(kind.outsiders, 4),
+                                             "◎の単勝の期待値": round(kind.value, 4), "文": f"レースの型: {kind.text()}"},
         "注意する人気馬": sheet.marked("消"), "注目の穴馬": sheet.marked("☆"),   # 通知の文の最後の2行と同じ馬（別の印になった馬も入る）
         "買い目": [[bet[0], *map(int, bet[1:])] for bet in made.bets], "根拠": list(made.reasons), "発売": sorted(material.sold),
         "馬": json.loads(sheet.horses.to_json(orient="records", force_ascii=False)),

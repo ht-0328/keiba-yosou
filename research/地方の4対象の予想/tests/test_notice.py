@@ -46,29 +46,46 @@ TRIFECTA = [("3連単", 3, 1, 5, 100), ("3連単", 3, 5, 1, 100), ("3連単", 1,
 
 def test_指示の項目が全部載る() -> None:
     out = notice_text.text(sheet(made([*TRIFECTA, ("ワイド", 1, 3, 0, 200)])))
-    for word in ("高知 12R 架空の競走", "20:50 発走", base.KOCHI_FINAL, "推奨度 B（当たりやすさ）", "高知ファイナルの中では荒れやすい", "20:36 の発表分", "◎ 1番（1枠）ウマ1 騎手1", "1番人気 2.0倍", "勝率 12%", "連対率 25%", "3着以内率 38%",
+    for word in ("高知 12R 架空の競走", "20:50 発走", base.KOCHI_FINAL, "推奨度 B（当たりやすさ）", "高知ファイナルの中では荒れやすい", "20:36 の発表分", "オッズから見た 4番人気以下が勝つ見込み 50%",
+                 "レースの型: 高配当狙い（予想の勝つ見込み: 1位の馬 12%・4番人気以下の合計 62%）→ ◎ は人気馬に勝てそうな穴馬（8番）", "○▲△△ は ◎ を除いた勝つ見込みの順",
+                 "◎ 8番（8枠）ウマ8 騎手8", "○ 1番（1枠）ウマ1 騎手1", "1番人気 2.0倍", "勝率 12%", "連対率 25%", "3着以内率 38%",
                  "3連単・ワイド・5点・合計 600円", "根拠: 理由の文", "注意する人気馬: 2番 ウマ2", "注目の穴馬: 7番 ウマ7", "過去の成績の行"):
         assert word in out, word
 
 
 def test_印の順に並ぶ() -> None:
     lines = notice_text.horse_lines(sheet(made(TRIFECTA)))
-    assert [line[0] for line in lines] == ["◎", "○", "▲", "△", "△", "☆"]
+    assert [line[0] for line in lines] == ["◎", "○", "▲", "△", "△", "☆", "注"]          # 注 は、買い目に入っているのに上の5頭に入らなかった 5番
 
 
-def test_印は勝つ確率の順で_買い目と外した人気馬は決めた方式のまま() -> None:
-    """勝つ確率は 1番がいちばん高い。決めた方式の ◎（買う馬）は 3番、消 は 2番。"""
+def test_固いレースは_印は勝つ確率の順で_買い目と外した人気馬は決めた方式のまま() -> None:
+    """勝つ確率は 1番が抜けて高い。決めた方式の ◎（買う馬）は 3番、消 は 2番。"""
+    table = horses().assign(p_win=[0.45, 0.20, 0.12, 0.08, 0.06, 0.04, 0.03, 0.02])
+    out = notice_text.text(sheet(made([*TRIFECTA, ("ワイド", 1, 3, 0, 200)]), table))
+    for word in ("レースの型: 固い（予想の勝つ見込み: 1位の馬 45%・4番人気以下の合計 23%）→ ◎ は能力どおり、いちばん勝ちそうな馬", "◎ 1番（1枠）ウマ1", "○ 2番（2枠）ウマ2", "▲ 3番（3枠）ウマ3",
+                 "3連単・ワイド・5点・合計 600円", "注意する人気馬: 2番 ウマ2", "注目の穴馬: 7番 ウマ7"):
+        assert word in out, word
+
+
+def test_混戦は_期待値で選んだ買う馬が本命で_残りは勝つ確率の順() -> None:
+    """上位の勝つ確率が近い。決めた方式の ◎（買う馬）は 3番。"""
     table = horses().assign(p_win=[0.30, 0.25, 0.15, 0.10, 0.08, 0.06, 0.04, 0.02])
     out = notice_text.text(sheet(made([*TRIFECTA, ("ワイド", 1, 3, 0, 200)]), table))
-    for word in ("印は勝つ見込みの順", "◎ 1番（1枠）ウマ1", "○ 2番（2枠）ウマ2", "▲ 3番（3枠）ウマ3", "3連単・ワイド・5点・合計 600円", "注意する人気馬: 2番 ウマ2", "注目の穴馬: 7番 ウマ7"):
+    for word in ("レースの型: 混戦（予想の勝つ見込み: 1位の馬 30%・4番人気以下の合計 30%）→ ◎ は期待値で選んだ馬（3番）", "◎ 3番（3枠）ウマ3", "○ 1番（1枠）ウマ1", "▲ 2番（2枠）ウマ2",
+                 "3連単・ワイド・5点・合計 600円", "注意する人気馬: 2番 ウマ2", "注目の穴馬: 7番 ウマ7"):
         assert word in out, word
 
 
-def test_穴馬と外した人気馬は_勝つ確率の上位に入っても行から落とさない() -> None:
-    table = horses().assign(p_win=[0.10, 0.25, 0.15, 0.02, 0.08, 0.06, 0.30, 0.04])          # 決めた方式の ☆ の 7番がいちばん勝ちそうで、消 の 2番が2番手
+def test_穴馬と外した人気馬は_上の印になっても行から落とさない() -> None:
+    table = horses().assign(p_win=[0.10, 0.25, 0.13, 0.02, 0.08, 0.06, 0.32, 0.04])          # 決めた方式の ☆ の 7番がいちばん勝ちそうな穴馬で、消 の 2番が2番手
     out = notice_text.text(sheet(made(TRIFECTA), table))
-    for word in ("◎ 7番（7枠）ウマ7", "○ 2番（2枠）ウマ2", "注意する人気馬: 2番 ウマ2", "注目の穴馬: 7番 ウマ7"):
+    for word in ("レースの型: 高配当狙い", "◎ 7番（7枠）ウマ7", "○ 2番（2枠）ウマ2", "注意する人気馬: 2番 ウマ2", "注目の穴馬: 7番 ウマ7"):
         assert word in out, word
+
+
+def test_勝つ見込みが無ければ_型を決めずに買い目の印を出す() -> None:
+    out = notice_text.text(sheet(made(TRIFECTA), horses().assign(p_win=np.nan)))
+    assert notice_text.NO_CHANCE in out and notice_text.MARK_NOTE not in out and "◎ 3番（3枠）ウマ3" in out
 
 
 @pytest.mark.parametrize("target", base.ALWAYS)
@@ -95,7 +112,7 @@ def test_消の馬を買う通知は作れない() -> None:
 
 def test_オッズが無ければ作らずに線で書く() -> None:
     out = notice_text.text(RaceSheet("高知", 12, "架空の競走", "20:50", made(TRIFECTA, decision.FALLBACK), horses(odds=False), SOLD))
-    assert "人気－ オッズ－" in out and "オッズ なし" in out and "代わりの買い目" in out
+    assert "人気－ オッズ－" in out and "オッズ なし" in out and "代わりの買い目" in out and notice_text.NO_TYPE in out
 
 
 def frames() -> dict[int, int]:

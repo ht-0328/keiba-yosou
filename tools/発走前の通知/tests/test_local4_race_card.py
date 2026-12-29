@@ -57,6 +57,13 @@ def test_見立ての印があれば_それを出す() -> None:
     assert card.table[HORSE_NO].tolist() == [3, 1, 4, 2, 5] and card.table[MARK].tolist() == ["◎", "○", "▲", "☆", NO_MARK]
 
 
+def test_レースの型は_買い目の欄のいちばん上に出す() -> None:
+    line = "レースの型: 混戦（予想の勝つ見込み: 1位の馬 30%・4番人気以下の合計 30%）→ ◎ は期待値で選んだ馬（3番）"
+    card = Local4RaceCard.from_record(_record(レースの型={"名前": "混戦", "◎": 3, "文": line}))
+    assert card.footer.notes == (line, "複勝 3番: 当たる確率の見込み 80%")
+    assert Local4RaceCard.from_record(_record(レースの型=None)).footer.notes == ("複勝 3番: 当たる確率の見込み 80%",)          # 型を決められなかった記録
+
+
 def test_買い目から外した人気馬は_買い目の欄に出す() -> None:
     card = Local4RaceCard.from_record(_record(見立ての印={"3": "◎", "1": "○", "4": "▲"}, 注意する人気馬=[4]))
     assert card.table[MARK].tolist()[:3] == ["◎", "○", "▲"] and card.footer.notes[-1] == "注意する人気馬（買い目から外した）: 4番"

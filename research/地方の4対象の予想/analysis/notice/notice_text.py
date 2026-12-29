@@ -1,9 +1,9 @@
 """RaceSheet から通知の文を作る。検査に通らない判断（買い目の無い交流重賞・高知ファイナルなど）は、文にせずに止める。
 
-載せるもの: 競馬場・レース番号・レース名・発走時刻・レースの分類・推奨度・荒れやすさ・印の馬（馬番・枠番・馬名・騎手・人気・オッズ・勝率・連対率・3着以内率）・
+載せるもの: 競馬場・レース番号・レース名・発走時刻・レースの分類・推奨度・荒れやすさ・レースの型・印の馬（馬番・枠番・馬名・騎手・人気・オッズ・勝率・連対率・3着以内率）・
 券種・買い目・点数・合計の金額・根拠・注意する人気馬・注目の穴馬。買い目は流しやフォーメーションの形にまとめる。
-印は見立ての印（outlook_marks。◎○▲△△ は勝つ確率の順）で、買い目は決めた方式のまま。
-注意する人気馬（決めた方式が買い目から外した人気馬）と注目の穴馬は、勝つ確率の上位に入って別の印になった馬も載せる（RaceSheet.marked）。
+印は見立ての印（outlook_marks。◎ はレースの型で決め、○▲△△ は勝つ確率の順）で、買い目は決めた方式のまま。
+注意する人気馬（決めた方式が買い目から外した人気馬）と注目の穴馬は、通知で別の印になった馬も載せる（RaceSheet.marked）。
 買い目を見せるだけで、購入はしない。
 """
 
@@ -21,7 +21,10 @@ ORDERED = ("枠単", "馬単", "3連単")
 #: 買い目の種類ごとの見出し。
 KIND_NOTE = {decision.NORMAL: "", decision.FALLBACK: "（代わりの買い目。ふだんの条件を満たさないとき用）"}
 #: 印の読み方の1行（印の馬の前に出す）。
-MARK_NOTE = "印は勝つ見込みの順（◎ がいちばん勝ちそうな馬）。買い目は期待値と当たりやすさで別に選ぶ"
+MARK_NOTE = "○▲△△ は ◎ を除いた勝つ見込みの順。買い目は期待値と当たりやすさで別に選ぶ"
+#: 型を決められないときの1行。
+NO_TYPE = "レースの型: －（人気かオッズの無い馬がいるので決めない。◎ は勝つ見込み1位の馬）"
+NO_CHANCE = "レースの型: －（勝つ見込みを作れなかったので決めない。印は買い目の印で、◎ は買う馬）"
 
 
 class BadSheet(ValueError):
@@ -70,6 +73,14 @@ def bet_part(sheet: RaceSheet) -> list[str]:
     return [f"買い目{KIND_NOTE[made.kind]}: {kinds}・{len(made.bets)}点・合計 {total:,}円", *bet_lines(sheet), *(f"- 根拠: {reason}" for reason in made.reasons)]
 
 
+def type_lines(sheet: RaceSheet) -> list[str]:
+    """レースの型と、印の読み方。例「レースの型: 固い（予想の勝つ見込み: 1位の馬 52%・4番人気以下の合計 18%）→ ◎ は能力どおり、いちばん勝ちそうな馬」。"""
+    if sheet.horses["p_win"].isna().any():
+        return [NO_CHANCE]
+    found = sheet.race_kind
+    return [NO_TYPE if found is None else f"レースの型: {found.text()}", MARK_NOTE]
+
+
 def named(sheet: RaceSheet, mark: str) -> str:
     names = sheet.horses.set_index("horse_no")["name"]
     return "・".join(f"{number}番 {names[number]}" for number in sheet.marked(mark))
@@ -93,4 +104,4 @@ def text(sheet: RaceSheet) -> str:
     head = [f"**{sheet.venue} {sheet.number}R {sheet.name}** {sheet.post} 発走｜{made.target}",
             f"推奨度 {grade}・荒れやすさ {rough}・オッズ {sheet.odds_time + ' の発表分' if sheet.odds_time else 'なし'}"]
     tail = [f"{title}: {named(sheet, mark) or 'なし'}" for title, mark in (("注意する人気馬", "消"), ("注目の穴馬", "☆"))]
-    return "\n".join([*head, MARK_NOTE, *horse_lines(sheet), *bet_part(sheet), *tail, *([sheet.record] if sheet.record else [])])
+    return "\n".join([*head, *type_lines(sheet), *horse_lines(sheet), *bet_part(sheet), *tail, *([sheet.record] if sheet.record else [])])

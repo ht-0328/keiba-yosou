@@ -103,7 +103,7 @@ def marks_of(view: RaceView, bets: list[Bet], odds_from: str) -> dict[int, str]:
 def reasons_of(view: RaceView, bets: list[Bet], two_axis: bool, grade: str, chance: float, odds_from: str) -> list[str]:
     best, favorite = few_horses.cheap_order(view)[0], view.favorite
     guessed = odds_from == NOTHING
-    top = "売れ方の見込みで1番手" if guessed else "1番人気"          # 印の名前は書かない（通知の印は、勝つ確率の順に付け直す）
+    top = "売れ方の見込みで1番手" if guessed else "1番人気"          # 印の名前は書かない（通知の印は、レースの型と勝つ確率で付け直す）
     out = [f"割安な馬 {view.numbers[best]}番: {'売れ方の見込みが2〜9番手の馬' if guessed else '2〜9番人気'}の中で、勝つ確率（{view.p1[best]:.0%}）が売れ方（{view.share[best]:.0%}）に比べていちばん高い",
            f"{top} {view.numbers[favorite]}番（勝つ確率 {view.p1[favorite]:.0%}）。{f'割安な馬と{top}の2頭を軸に、割安な順の2頭へ' if two_axis else f'{top}を軸に、割安な順の3頭へ'}",
            f"割安な馬と1番人気がそろって3着以内に来て、相手6頭への3連単が当たる見込みは {chance:.0%}（推奨度の元）"]

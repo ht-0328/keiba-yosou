@@ -23,8 +23,8 @@
 |---|---|
 | `analysis/` 直下 | 対象の見分け・データの取り出し・買う時刻のオッズ・9券種の確率・精算・判断の形と検査・成績の表・最後の評価の門 |
 | `analysis/pools/` | 9券種の売れ方と払戻の見積もり |
-| `analysis/notice/` | 通知の文面（`notice_text.py`）、通知に出す印（`outlook_marks.py`。勝つ確率の順）、必ず買い目を出す守り（`always_bets.py`）、荒れやすさ |
-| `analysis/summary/` | 4対象の成績の合算（`s01_combined.py`）、今の方式の実際の通知との比べ（`s02_against_current.py`）、◎ の選び方の比べ（`s03_top_pick.py`。1番人気を含める・除く、独自の予想だけ・市場と合わせる。対象ごとの馬の表は `top_pick_<対象>.py` が保存済みの表から作る） |
+| `analysis/notice/` | 通知の文面（`notice_text.py`）、通知に出す印（`outlook_marks.py`。◎ はレースの型（`race_kind.py`。固い・高配当狙い・混戦）ごとに決め方を変え、○▲△△ は勝つ確率の順）、必ず買い目を出す守り（`always_bets.py`）、荒れやすさ |
+| `analysis/summary/` | 4対象の成績の合算（`s01_combined.py`）、今の方式の実際の通知との比べ（`s02_against_current.py`）、◎ の選び方の比べ（`s03_top_pick.py`。1番人気を含める・除く、独自の予想だけ・市場と合わせる。対象ごとの馬の表は `top_pick_<対象>.py` が保存済みの表から作る）、レースの型ごとに ◎ の決め方を変えたときの成績（`s04_race_kind.py`） |
 | `analysis/parallel/` | 決めた方式を、本番とは別に新しいレースへ当てて記録する仕組み（[docs/並行記録の使い方.md](docs/並行記録の使い方.md)） |
 | `analysis/live/` | 決めた方式を、発走前に1レースずつ動かして通知に出す仕組み（発走前の判断・朝の準備・その日の成績。[docs/本番の使い方.md](docs/本番の使い方.md)） |
 | `analysis/audit/` | 対象の拾い方・精算・未来の情報の混入・偶然の大きさの監査 |

@@ -1,12 +1,11 @@
-"""通知に出す「見立ての印」。印（どの馬が勝ちそうか）と、買い目（どの馬券を買うか）を分ける。
+"""通知に出す「見立ての印」。◎ の決め方を、レースの型（race_kind.py）ごとに変える。買い目は決めた方式（対象ごとの strategy.py）のまま、1点も変えない。
 
-決めた方式（対象ごとの strategy.py）の ◎ は「買う馬」（単勝を買う馬・3連単の軸・複勝を買う馬）で、いちばん勝ちそうな馬とは限らない。
-通知では、◎○▲△△ を勝つ確率（市場と独自の予想を合わせたもの。馬の表の p_win）の高い順に付ける。1番人気も外さない。買い目は決めた方式のまま、1点も変えない。
-
-- ◎○▲△△ … 勝つ確率の高い順の5頭（同じ確率なら人気の上の馬、次に馬番の小さい馬）。
+- ◎ … レースの型で決める。固い = 能力どおり（勝つ確率1位の馬。1番人気も外さない）、高配当狙い = 人気馬に勝てそうな穴馬、混戦 = 期待値で選んだ馬。
+  型を決められないレース（人気かオッズの無い馬がいる）は、勝つ確率1位の馬。
+- ○▲△△ … ◎ を除いた、勝つ確率（市場と独自の予想を合わせたもの。馬の表の p_win）の高い順の4頭（同じ確率なら人気の上の馬、次に馬番の小さい馬）。
 - ☆ … 決めた方式の ☆ と、決めた方式の ◎（買う馬）が上の5頭に入らないときのその馬（妙味で買う馬）。
 - 注 … 決めた方式の 注 と、買い目に入っているのに印が無くなる馬（買う馬には、必ず印がある）。
-- 消 … 決めた方式の 消（買い目から外した人気馬）のうち、上の5頭に入らない馬。上の5頭に入る馬は、勝つ確率の印になる（通知の「注意する人気馬」の行には、どちらも載る）。
+- 消 … 決めた方式の 消（買い目から外した人気馬）のうち、上の5頭に入らない馬。上の5頭に入る馬は、上の印になる（通知の「注意する人気馬」の行には、どちらも載る）。
 
 勝つ確率の無いレース（予想を作れなかったとき）は、決めた方式の印をそのまま返す。
 """
@@ -17,8 +16,9 @@ import pandas as pd
 
 import base
 import decision
+import race_kind
 
-#: 勝つ確率の順に付ける印。
+#: ◎（型で決める）と、勝つ確率の順に付ける印。
 BY_CHANCE = ("◎", "○", "▲", "△", "△")
 TOP, VALUE, NOTE, OUT = "◎", "☆", "注", "消"
 
@@ -41,11 +41,26 @@ def bought(made: decision.Decision, frames: dict[int, int]) -> set[int]:
     return found
 
 
+def own_pick(made: decision.Decision) -> int | None:
+    """決めた方式が期待値で選んだ買う馬（決めた方式の ◎）。見送りのレースと、買う馬を期待値で選ばない対象（race_kind.NOT_BY_VALUE）には無い。"""
+    if made.kind == decision.SKIP or not made.bets or made.target in race_kind.NOT_BY_VALUE:
+        return None
+    return next((number for number, mark in made.marks.items() if mark == TOP), None)
+
+
+def kind(made: decision.Decision, horses: pd.DataFrame) -> race_kind.RaceKind | None:
+    """レースの型と、型で決めた ◎。人気・オッズ・勝つ確率のどれかが無い馬がいれば None。"""
+    return race_kind.of(horses, own_pick(made))
+
+
 def shown(made: decision.Decision, horses: pd.DataFrame) -> dict[int, str]:
-    """通知に出す印（馬番 → 印）。``horses`` は horse_no・frame・rank・p_win の列を持つ、走る馬の表。"""
+    """通知に出す印（馬番 → 印）。``horses`` は horse_no・frame・rank・odds・p_win の列を持つ、走る馬の表。"""
     if horses["p_win"].isna().any():
         return dict(made.marks)
-    marks = dict(zip(order(horses), BY_CHANCE))
+    found, ranked = kind(made, horses), order(horses)
+    if found is not None:
+        ranked = [found.top, *(number for number in ranked if number != found.top)]
+    marks = dict(zip(ranked, BY_CHANCE))
     frames = dict(zip(horses["horse_no"].astype(int), horses["frame"].astype(int)))
     for number, mark in made.marks.items():
         if number not in marks:

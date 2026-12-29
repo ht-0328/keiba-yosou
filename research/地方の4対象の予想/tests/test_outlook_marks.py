@@ -17,22 +17,59 @@ import base  # noqa: E402
 import decision  # noqa: E402
 import outlook_marks  # noqa: E402
 
-#: 勝つ確率は 1番がいちばん高く、8番がいちばん低い。人気も同じ順。
-CHANCES = (0.30, 0.20, 0.15, 0.12, 0.09, 0.07, 0.05, 0.02)
+#: 勝つ確率は 1番がいちばん高く、8番がいちばん低い。人気も同じ順。1番が抜けて強い（型は 固い）。
+CHANCES = (0.45, 0.17, 0.12, 0.10, 0.07, 0.05, 0.03, 0.01)
+#: 上位が近い（型は 混戦）。
+EVEN = (0.30, 0.20, 0.15, 0.12, 0.09, 0.07, 0.05, 0.02)
+#: 4番人気以下の勝つ確率の合計が 55%（型は 高配当狙い）。
+BIG = (0.20, 0.15, 0.10, 0.19, 0.18, 0.12, 0.06)
 
 
-def horses(chances: tuple[float, ...] = CHANCES, frames: tuple[int, ...] | None = None) -> pd.DataFrame:
+def horses(chances: tuple[float, ...] = CHANCES, frames: tuple[int, ...] | None = None, odds: tuple[float, ...] | None = None) -> pd.DataFrame:
+    """オッズを渡さなければ、どの馬も期待値が同じ（0.8）になるオッズ。"""
     size = len(chances)
-    return pd.DataFrame({"horse_no": range(1, size + 1), "frame": frames or tuple(range(1, size + 1)), "rank": np.arange(1, size + 1, dtype=float), "p_win": chances})
+    return pd.DataFrame({"horse_no": range(1, size + 1), "frame": frames or tuple(range(1, size + 1)), "rank": np.arange(1, size + 1, dtype=float),
+                         "odds": odds or tuple(0.8 / chance for chance in chances), "p_win": chances})
 
 
 def made(marks: dict[int, str], bets: list, target: str = base.BANEI) -> decision.Decision:
     return decision.Decision("2026010183190101", target, marks, bets, decision.NORMAL, "B", ["理由"])
 
 
-def test_上の5頭は勝つ確率の順_1番人気も外さない() -> None:
+def test_固いレースは_勝つ確率の順_1番人気も外さない() -> None:
     found = outlook_marks.shown(made({4: "◎", 1: "○", 2: "▲"}, [("単勝", 4, 0, 0, 100)]), horses())
     assert found == {1: "◎", 2: "○", 3: "▲", 4: "△", 5: "△"}          # 買う馬（4番）は上の5頭にいるので、勝つ確率の印
+
+
+def test_混戦は_期待値で選んだ買う馬が本命_残りは勝つ確率の順() -> None:
+    found = outlook_marks.shown(made({4: "◎", 1: "○", 2: "▲"}, [("単勝", 4, 0, 0, 100)]), horses(EVEN))
+    assert found == {4: "◎", 1: "○", 2: "▲", 3: "△", 5: "△"}
+
+
+def test_混戦で見送りなら_勝てそうな馬のうち期待値の高い馬が本命() -> None:
+    skipped = decision.Decision("2026010183190101", base.BANEI, {1: "◎", 2: "○"}, [], decision.SKIP, "", ["理由"])
+    odds = (2.0, 6.0, 5.0, 30.0, 9.0, 12.0, 16.0, 40.0)                # 4番は期待値がいちばん高いが、勝つ確率が1番の半分に届かない
+    assert outlook_marks.shown(skipped, horses(EVEN, odds=odds)) == {2: "◎", 1: "○", 3: "▲", 4: "△", 5: "△"}
+
+
+def test_交流重賞は_買う馬でなく期待値で本命を選ぶ() -> None:
+    odds = (2.0, 4.0, 9.0, 30.0, 9.0, 12.0, 16.0, 40.0)                # 期待値は 3番（1.35）が、勝てそうな馬（1〜3番）の中でいちばん高い
+    found = outlook_marks.shown(made({1: "◎", 2: "○"}, [("複勝", 1, 0, 0, 100)], base.GRADED), horses(EVEN, odds=odds))
+    assert found == {3: "◎", 1: "○", 2: "▲", 4: "△", 5: "△"}
+
+
+def test_高配当狙いは_人気馬に勝てそうな穴馬が本命() -> None:
+    odds = (3.0, 5.0, 8.0, 5.0, 7.0, 9.0, 60.0)                         # 勝てそうな穴馬（4〜6番）の期待値は 5番がいちばん高い
+    found = outlook_marks.shown(made({2: "◎", 1: "○"}, [("単勝", 2, 0, 0, 100)]), horses(BIG, odds=odds))
+    assert found == {5: "◎", 1: "○", 4: "▲", 2: "△", 6: "△"}          # 買う馬（2番）は人気馬なので、穴馬を本命にする
+    kept = outlook_marks.shown(made({6: "◎", 1: "○"}, [("単勝", 6, 0, 0, 100)]), horses(BIG, odds=odds))
+    assert kept[6] == "◎"                                                # 買う馬が穴馬なら、その馬
+
+
+def test_オッズが無ければ_型を決めずに勝つ確率の順() -> None:
+    table = horses(EVEN).assign(odds=np.nan)
+    assert outlook_marks.kind(made({4: "◎"}, [("単勝", 4, 0, 0, 100)]), table) is None
+    assert outlook_marks.shown(made({4: "◎"}, [("単勝", 4, 0, 0, 100)]), table) == {1: "◎", 2: "○", 3: "▲", 4: "△", 5: "△"}
 
 
 def test_買う馬が上の5頭にいなければ_その馬は星() -> None:

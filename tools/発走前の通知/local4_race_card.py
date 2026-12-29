@@ -17,9 +17,11 @@ from 発走前の通知.bet_footer import BetFooter
 FOOTER_LABEL = "買い目"
 #: 記録の項目の名前（書くのは研究「地方の4対象の予想」の analysis/live/decide.py）。
 HEAD, HORSES, MARKS, LINES, BETS, REASONS, GRADE, KIND, ODDS, TARGET = "見出し", "馬", "印", "買い目の行", "買い目", "根拠", "推奨度", "種類", "オッズの発表", "対象"
-#: 通知に出す印（見立ての印。勝つ確率の順）。この項目の無い記録は、決めた方式の印（``MARKS``）を出す。
+#: 通知に出す印（見立ての印。◎ はレースの型で決め、○▲△△ は勝つ確率の順）。この項目の無い記録は、決めた方式の印（``MARKS``）を出す。
 SHOWN_MARKS = "見立ての印"
-#: 決めた方式が買い目から外した人気馬（馬番の一覧）。勝つ確率の上位に入ると印が 消 でなくなるので、買い目の欄に1行で出す。
+#: レースの型（固い・高配当狙い・混戦）と ◎ の決め方の1行（``文``）。型を決められなかった記録・前の形の記録には無い。買い目の欄のいちばん上に出す。
+RACE_TYPE, TYPE_TEXT = "レースの型", "文"
+#: 決めた方式が買い目から外した人気馬（馬番の一覧）。通知の印が 消 でなくなることがあるので、買い目の欄に1行で出す。
 LEFT_OUT = "注意する人気馬"
 #: 記録の、馬番 → 複勝オッズの低い方（届いていた発表のもの。無ければ項目ごと無いか空）。
 PLACE_ODDS = "複勝オッズ"
@@ -87,6 +89,8 @@ class Local4RaceCard:
     def _footer(record: Mapping[str, Any], skip: bool) -> BetFooter:
         """買い目の行・合計・根拠。見送りは「なし」と理由。"""
         reasons = tuple(str(reason) for reason in record.get(REASONS, ()))
+        if (record.get(RACE_TYPE) or {}).get(TYPE_TEXT):
+            reasons = (str(record[RACE_TYPE][TYPE_TEXT]), *reasons)
         if record.get(LEFT_OUT):
             reasons += (f"{LEFT_OUT}（買い目から外した）: " + "・".join(f"{int(number)}番" for number in record[LEFT_OUT]),)
         if skip or not record.get(LINES):
