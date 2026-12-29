@@ -12,6 +12,8 @@ STORE_PROJECT = PROJECT.parent / "jvdata-store"
 STORE_DB = "jvdata.duckdb"
 #: 設定（ウェブフック URL）と記録を置く場所（Git 対象外）。
 DEFAULT_FOLDER = PROJECT / "reports" / "発走前の通知"
+#: その日の通知のスレッドの ID を覚える場所（``<開催日>-<中央競馬|地方競馬>.json``）。
+THREAD_FOLDER = DEFAULT_FOLDER / "スレッド"
 #: 別プロセス（取り込み・予想）の出力を残す場所。
 LOG_FOLDER = DEFAULT_FOLDER / "logs"
 #: 通知そのものの進み具合（画面に出す行）の記録のファイル名の頭（``進み具合-<開催日>.log``。地方は ``進み具合-地方-<開催日>.log``）。

@@ -35,6 +35,20 @@ class DiscordWebhook:
         self._opener = opener
         self._sleep = sleep
 
+    def in_thread(self, thread_id: str) -> DiscordWebhook:
+        """同じウェブフックで、チャンネルの中のスレッドに投稿するもの。"""
+        return DiscordWebhook(f"{self._url}?thread_id={thread_id}", splitter=self._splitter, opener=self._opener, sleep=self._sleep)
+
+    def place(self) -> tuple[str, str]:
+        """このウェブフックの投稿先の（チャンネルの ID, サーバーの ID）。読めなければ ``RuntimeError``。"""
+        request = urllib.request.Request(self._url, method="GET", headers=_HEADERS)
+        try:
+            with self._opener(request, timeout=_TIMEOUT) as response:
+                found = json.loads(response.read())
+        except urllib.error.HTTPError as error:
+            raise RuntimeError(f"ウェブフックの投稿先を読めませんでした（HTTP {error.code}）") from error
+        return str(found["channel_id"]), str(found["guild_id"])
+
     def post(self, text: str, attachments: Sequence[Path] = ()) -> None:
         chunks = self._splitter.split(text)
         last = len(chunks) - 1
