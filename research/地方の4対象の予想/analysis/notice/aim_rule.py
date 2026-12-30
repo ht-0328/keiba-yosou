@@ -11,3 +11,4 @@ class AimRule:
     chance_min: float              # 予想の勝つ確率が、これ以上の馬だけ
     means: str                     # 通知に出す、選び方の言い方
     stay: float | None = None      # オッズの動きの予想（対数）が、これ以上の馬だけ（None なら見ない）
+    teacher: str = "both"          # 予想の勝つ確率に使う先生の形（all = 全場で学んだもの・both = 全場と南関東の平均）

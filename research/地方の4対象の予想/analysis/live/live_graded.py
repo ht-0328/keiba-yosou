@@ -7,6 +7,8 @@
 - 結果の列（着順・確定オッズ・払戻）は、判断するレースについて使わない。過去のレースで確かめるときも、その日より前の過去走と、出馬表の行だけで作る。
 - 交流重賞は、必ず買い目を出す。オッズが無い・古いときは、専用の予想で選ぶ代替の買い目になる（strategy.py の決まり）。
 - 通知の印（見立ての印）に使う勝つ確率は、市場と材料を合わせた予想（graded_outlook.py）。買い目は変えない。作れなければ、市場の確率のまま出す（記録に理由を残す）。
+- 通知に渡す馬の表には、締め切りの見立ての期待値（notice/close_value.py）を足す。通知の ◎ と単勝の狙い馬に使うだけで、買い目には使わない。
+  この値は、別のプロセス（aimed_value.py）が、判断と並べて作る（aimed_run.py）。作れなかったとき・間に合わなかったとき・買う時刻のオッズが使えないときは足さない（通知は、狙い馬なしで出る）。
 - 発走前に書くのは、その年のモデル（live/交流重賞/models/）と、年が替わったときの係数（graded/data/params-<年>.json。研究の部品が作る）だけ。
 """
 
@@ -20,11 +22,13 @@ from functools import partial
 import pandas as pd
 
 import graded_places  # noqa: F401
+import aimed_run
 import c03_features
 import decision
 import g_cards
 import g_common as g
 import graded_entry
+import graded_model
 import graded_news
 import graded_outlook
 import graded_ratings
@@ -40,6 +44,8 @@ from material import Material
 #: 記録に残す値（decide が、そのレースの分で埋める）。
 NOTES: dict = {}
 HISTORY = "history-最後.parquet"
+#: 単勝の狙い馬の値のファイルを置く所（その年のモデルの置き場の隣）。
+AIMED_FOLDER = graded_model.ROOT.parent
 
 
 def history_before(race: LiveRace) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -139,6 +145,19 @@ def without(card: Card, scratched: tuple[int, ...]) -> Card:
 
 def decide(race: LiveRace) -> Material:
     NOTES.clear()
+    begun, aimed = time.perf_counter(), aimed_run.start(race, AIMED_FOLDER)
+    try:
+        material, usable = decided(race)
+        if not usable:
+            NOTES[aimed_run.NOTE] = "使わない（買う時刻のオッズが使えない）"
+            return material
+        return aimed_run.attach(material, aimed_run.values(aimed, aimed_run.SECONDS - (time.perf_counter() - begun), NOTES))
+    finally:
+        aimed_run.stop(aimed)
+
+
+def decided(race: LiveRace) -> tuple[Material, bool]:
+    """（決めた方式の判断と材料, 買う時刻のオッズが使えたか）。"""
     started = time.perf_counter()
     (history, recorded), news = history_before(race), graded_news.read(race.race_id)
     rows = with_recorded_weights(graded_entry.rows(race.race_id, news), recorded)
@@ -156,4 +175,4 @@ def decide(race: LiveRace) -> Material:
     judged = time.perf_counter()
     chance = outlook(race, own, features, card)
     NOTES.update({"断面の様子": state, "秒": {"過去走と速報": round(read - started, 1), "材料と専用の予想": round(forecast - read, 1), "表と判断": round(judged - forecast, 1), "見立ての確率": round(time.perf_counter() - judged, 1)}})
-    return sheet_graded.material(card, made, chance)
+    return sheet_graded.material(card, made, chance), runners(card)[1]

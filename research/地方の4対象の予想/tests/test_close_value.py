@@ -39,7 +39,7 @@ def test_1レースの狙い馬_列の無いときと_決まりの無い対象�
     assert close_value.pick(horses, base.SOUTH) == 2
     assert close_value.pick(horses.assign(**{close_value.COLUMN: [0.9, 1.1, np.nan]}), base.SOUTH) is None
     assert close_value.pick(horses.drop(columns=close_value.COLUMN), base.SOUTH) is None and close_value.pick(horses.head(0), base.SOUTH) is None
-    assert close_value.pick(horses, base.BANEI) is None and close_value.pick(horses, base.GRADED) is None
+    assert close_value.pick(horses, base.BANEI) is None          # ばんえいには、単勝の狙い馬の決まりが無い
 
 
 def test_高知ファイナルの決まりは_線が低く_確率とオッズの動きの条件が付く() -> None:
@@ -53,3 +53,15 @@ def test_高知ファイナルの決まりは_線が低く_確率とオッズの
     assert close_value.pick(horses, base.KOCHI_FINAL) == 1 and close_value.pick(horses, base.SOUTH) is None          # 南関東の線（1.3）には届かない
     assert close_value.pick(horses.assign(**{close_value.COLUMN: [0.99, np.nan, np.nan, 0.5]}), base.KOCHI_FINAL) is None
     assert "オッズが下がらない見込み" in rule.means and rule.means != close_value.RULES[base.SOUTH].means
+
+
+def test_交流重賞の決まりは_線が1で_確率が10パーセント以上_オッズの動きの条件は無い() -> None:
+    rule = close_value.RULES[base.GRADED]
+    chance, odds = pd.Series([0.20, 0.09, 0.10, 0.50]), pd.Series([6.0, 30.0, 12.0, 1.8])
+    drift = pd.Series([0.0, 0.0, -0.1, 0.0])                            # 2頭目は確率が低い。3頭目はオッズが下がる見込み（条件には無いが、値は下がる）
+    found = close_value.values(chance, odds, drift, rule)
+    assert found.iloc[0] == pytest.approx(1.2) and np.isnan(found.iloc[1]) and found.iloc[2] == pytest.approx(1.2 * np.exp(-0.1)) and found.iloc[3] == pytest.approx(0.9)
+    horses = pd.DataFrame({"horse_no": [1, 2, 3, 4], close_value.COLUMN: found})
+    assert close_value.pick(horses, base.GRADED) == 1 and close_value.pick(horses.tail(1), base.GRADED) is None          # 線（1.0）に届かない馬だけなら、いない
+    assert (rule.line, rule.chance_min, rule.stay) == (1.0, 0.10, None) and "10%" in rule.means
+    assert rule.teacher == "both" and close_value.RULES[base.KOCHI_FINAL].teacher == "all"          # 先生の形は、対象ごとに違う

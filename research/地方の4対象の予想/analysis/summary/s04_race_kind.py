@@ -66,11 +66,11 @@ AIMED_TARGETS = tuple(close_value.RULES)
 
 
 def aimed_picks(target: str) -> dict[str, int]:
-    """単勝の狙い馬（race_id → 馬番）。南関東は、通知の計算と同じ値（決めた方式が保存した盤）から選ぶ。高知ファイナルは、通知で作れる形の表から選ぶ。"""
+    """単勝の狙い馬（race_id → 馬番）。南関東は、通知の計算と同じ値（決めた方式が保存した盤）から選ぶ。高知ファイナルと交流重賞は、通知で作れる形の表から選ぶ。"""
     if target == base.SOUTH:
         return close_value.picks(south_seen.board()).to_dict()
-    if target == base.KOCHI_FINAL:
-        found = aimed_record.kochi_picks()
+    if target in aimed_record.REBUILT:
+        found = aimed_record.picks_of(target)
         return dict(zip(found["race_id"], found["horse_no"].astype(int)))
     return {}
 
@@ -205,7 +205,7 @@ def rules() -> list[str]:
             f"線は「{DECIDED}」の期間の成績で決めた。「{LAST}」の期間は確かめにだけ使う。回収率は 100 円ずつ買ったとき。",
             f"{base.SOUTH}は、{close_value.NAME}（単勝の狙い馬。締め切りの見立ての期待値が {close_value.LINE:g} 以上で、いちばん高い馬）のいるレースでは、その馬を「期待値で選んだ馬」にする"
             "（確かめは 単勝の探索/単勝の狙い馬.md）。「◎ の単勝を買ってよいか」の表の型ごとの行は、狙い馬でない ◎ だけを数えたもの。",
-            f"{base.KOCHI_FINAL}も、単勝の狙い馬（{close_value.RULES[base.KOCHI_FINAL].means}馬）のいるレースでは、その馬を「期待値で選んだ馬」にする。", ""]
+            f"{base.KOCHI_FINAL}も、単勝の狙い馬（{close_value.RULES[base.KOCHI_FINAL].means}馬）のいるレースでは、その馬を「期待値で選んだ馬」にする。{base.GRADED}も同じ（{close_value.RULES[base.GRADED].means}馬）。", ""]
 
 
 def main() -> None:

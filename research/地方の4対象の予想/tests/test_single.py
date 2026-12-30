@@ -150,12 +150,27 @@ def test_高知ファイナルの成績は_通知の形の表から_通知と同
     table[close_value.COLUMN] = close_value.values(table["p"], table["win"], table["drift"])
     asked = {}
     monkeypatch.setattr(tally, "load", lambda target, form, teacher: asked.update(target=target, form=form, teacher=teacher) or table)
-    found = aimed_record.kochi_picks()
+    found = aimed_record.picks_of(base.KOCHI_FINAL)
     assert asked == {"target": base.KOCHI_FINAL, "form": "all", "teacher": s03_teacher.NOTICE}
     assert found[["race_id", "horse_no"]].values.tolist() == [["a", 1], ["c", 2]]
     spans = aimed_record.spans(base.KOCHI_FINAL)
     assert [span["name"] for span in spans] == ["2020年〜2021年", "2022年〜2023年", "2024年〜2026年"] and [span["count"] for span in spans] == [1, 0, 1]
     assert spans[0]["rate"] == pytest.approx(6.0) and s04_race_kind.aimed_picks(base.KOCHI_FINAL) == {"a": 1, "c": 2}
+
+
+def test_交流重賞の成績は_全場と南関東の先生の平均の表から_交流重賞の決まりで選んで数える(monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = [("a", 1, 0.20, 6.0, -0.1, "2020〜21", 6.0), ("a", 2, 0.09, 30.0, 0.0, "2020〜21", 0.0),         # a: 2番は確率が低い。1番は、オッズが下がる見込みでも選ぶ
+            ("b", 1, 0.50, 1.8, 0.0, "2022〜23", 1.8), ("c", 1, 0.25, 4.4, 0.0, "最後", 0.0)]              # b: 線に届かない
+    table = pd.DataFrame(rows, columns=["race_id", "horse_no", "p", "win", "drift", "period", "back"]).assign(refund=False, date="2021-01-01")
+    table[close_value.COLUMN] = close_value.values(table["p"], table["win"], table["drift"])
+    asked = {}
+    monkeypatch.setattr(tally, "load", lambda target, form, teacher: asked.update(target=target, form=form, teacher=teacher) or table)
+    found = aimed_record.picks_of(base.GRADED)
+    assert asked == {"target": base.GRADED, "form": "both", "teacher": s03_teacher.NOTICE}
+    assert found[["race_id", "horse_no"]].values.tolist() == [["a", 1], ["c", 1]]
+    spans = aimed_record.spans(base.GRADED)
+    assert [span["name"] for span in spans] == ["2020年〜2023年", "2024年〜2026年"] and [span["count"] for span in spans] == [1, 1]
+    assert s04_race_kind.aimed_picks(base.GRADED) == {"a": 1, "c": 1} and base.GRADED in s04_race_kind.AIMED_TARGETS
 
 
 def test_型の数え直しは_狙い馬のいるレースで_その馬を期待値で選んだ馬にする() -> None:
