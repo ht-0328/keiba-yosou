@@ -50,7 +50,7 @@ class BaneiRaceMessage:
         post = str(forecast.get("post") or "")
         weighed = bool(forecast.get("body_weights"))
         water = forecast.get("water")
-        lines = self._ticket_lines(forecast["picks"])
+        lines = self.ticket_lines(forecast["picks"])
         return BaneiRaceCard(heading=f"{VENUE} {forecast['race_number']}R", name=self._name(forecast),
                              post=f"{post[:2]}:{post[2:]} 発走" if len(post) == 4 else "",
                              timing="当日の時点" if weighed else "馬体重が届く前の時点", race_day=weighed,
@@ -82,7 +82,7 @@ class BaneiRaceMessage:
         return frame.assign(_order=order).sort_values("_order", kind="stable").drop(columns="_order").reset_index(drop=True)
 
     @staticmethod
-    def _ticket_lines(picks: list[dict[str, Any]]) -> tuple[str, ...]:
+    def ticket_lines(picks: list[dict[str, Any]]) -> tuple[str, ...]:
         """1着の馬ごとに1行（例 ``3連単 ★8→1→7・8→1→3``）。行の順は、その行でいちばんずれの大きい組の順。"""
         groups: dict[int, list[str]] = {}
         for pick in picks:
