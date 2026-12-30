@@ -84,6 +84,18 @@ def test_単勝1点だけのレースの印は_空いている印を_勝つ確�
     assert found == {7: "◎", 2: "消", 3: "○", 5: "▲", 4: "△", 6: "△"}          # 消 の馬には付けない。◎ と 消 はそのまま
 
 
+def test_通知に渡す馬の表に_盤から締め切りの見立ての期待値を足す_盤に無い馬は空():
+    import close_value
+    import live_south
+
+    horses = pd.DataFrame({"horse_no": [1, 2, 3], "p": [0.5, 0.3, 0.2], "odds": [2.0, 5.0, 8.0]})
+    now = pd.DataFrame({"horse_no": [2, 1], "p_close": [0.25, 0.55], "win": [5.0, 2.0], "drift_all": [0.0, np.log(0.9)]})
+    found = live_south.with_close_value(horses, now)
+    assert np.allclose(found[close_value.COLUMN].to_numpy()[:2], [0.55 * 2.0 * 0.9, 1.25]) and np.isnan(found[close_value.COLUMN].iloc[2])
+    assert found.drop(columns=close_value.COLUMN).equals(horses)
+    assert live_south.with_close_value(horses, now.head(0))[close_value.COLUMN].isna().all()          # オッズが古いレース（盤が空）
+
+
 def test_買う組の馬に付いた印はそのままで_使っていない印だけを埋める():
     horses = pd.DataFrame({"horse_no": [1, 2, 3, 4, 5, 6], "p": [0.30, 0.25, 0.20, 0.12, 0.08, 0.05]})
     found = south_marks.filled({4: "◎", 5: "○", 6: "☆"}, horses)

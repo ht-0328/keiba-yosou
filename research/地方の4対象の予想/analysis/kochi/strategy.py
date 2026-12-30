@@ -141,8 +141,8 @@ def decide(view: RaceView, budget: int | None = None, fallback: bool = False, fa
     plan = replace(PLANS[budget], favorite_top=favorite_top)
     bets = bets_of(view, plan)[0] or spare_bets(view, favorite, cheap, budget)
     value = expected_return(view, bets) if not fallback else float("nan")
-    reasons = [f"◎ {view.numbers[cheap]}番: {'売れ方の見込みが2〜9番手の馬' if fallback else '2〜9番人気'}の中で、勝つ確率（{view.p1[cheap]:.0%}）が売れ方（{view.share[cheap]:.0%}）に比べていちばん高い",
-               f"○ {view.numbers[favorite]}番: {'売れ方の見込みで1番手' if fallback else '1番人気'}（勝つ確率 {view.p1[favorite]:.0%}）", f"軸2頭の3連単が当たる見込みは {chance:.0%}"]
+    reasons = [f"軸の割安な馬 {view.numbers[cheap]}番: {'売れ方の見込みが2〜9番手の馬' if fallback else '2〜9番人気'}の中で、勝つ確率（{view.p1[cheap]:.0%}）が売れ方（{view.share[cheap]:.0%}）に比べていちばん高い",
+               f"軸の{'売れ方の見込みで1番手' if fallback else '1番人気'} {view.numbers[favorite]}番（勝つ確率 {view.p1[favorite]:.0%}）", f"軸2頭の3連単が当たる見込みは {chance:.0%}"]
     if fallback:
         reasons.append("オッズが無い・古いため、材料から見込んだ売れ方で組んだ代替の買い目")
     elif value < 1.0:

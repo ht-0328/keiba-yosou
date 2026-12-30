@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import pandas as pd
 
@@ -12,6 +12,7 @@ import base
 import odds
 import records
 import roughness
+import top_single
 from material import Material
 from sheet import RaceSheet
 
@@ -46,13 +47,14 @@ class RaceFacts:
     ages: dict[str, float]                     # race_id → 使った断面が発表されたのは発走の何分前か
     lines: tuple[float, float]
     record: dict[str, str]                     # 通常・代替 → 過去の成績の行
+    single: dict[str, str] = field(default_factory=dict)   # ◎ の単勝の過去の成績の行（top_single.key → 文）
 
     @classmethod
     def read(cls, target: str, period: str, minutes: int) -> RaceFacts:
         entered = odds.entries(target, period).rename(columns={"horse_name": "name"})[["race_id", "horse_no", "frame", "name", "jockey"]]
         heads = odds.live(target, period, minutes)[2]
         return cls(odds.races(target, period).set_index("race_id"), dict(list(entered.drop(columns="race_id").groupby(entered["race_id"]))), dict(zip(heads["race_id"], heads["age"] + minutes)),
-                   tuple(json.loads(LINES.read_text(encoding="utf-8"))[target]), records.texts(target))
+                   tuple(json.loads(LINES.read_text(encoding="utf-8"))[target]), records.texts(target), top_single.texts(target))
 
     def sheet(self, material: Material) -> RaceSheet:
         made = material.decision
@@ -61,4 +63,4 @@ class RaceFacts:
         post = int(race["post_time"][:2]) * 60 + int(race["post_time"][2:])
         age = self.ages.get(made.race_id) if horses["odds"].notna().any() else None
         return RaceSheet(LOCAL_VENUE_NAMES[race["venue"]], int(race["race_no"]), race_title(race["name"], race["subtitle"], race["condition"]), clock(post), made, horses, material.sold,
-                         "" if age is None else clock(post - age), rough(horses, self.lines), self.record.get(made.kind, ""))
+                         "" if age is None else clock(post - age), rough(horses, self.lines), self.record.get(made.kind, ""), self.single)

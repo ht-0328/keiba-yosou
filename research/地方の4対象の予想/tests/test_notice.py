@@ -16,9 +16,11 @@ for folder in (ANALYSIS, ANALYSIS / "notice"):
 
 import base  # noqa: E402
 import always_bets  # noqa: E402
+import close_value  # noqa: E402
 import decision  # noqa: E402
 import notice_text  # noqa: E402
 import roughness  # noqa: E402
+import top_single  # noqa: E402
 from sheet import RaceSheet  # noqa: E402
 
 SOLD = ("単勝", "複勝", "枠連", "馬連", "馬単", "ワイド", "3連複", "3連単")
@@ -46,14 +48,77 @@ TRIFECTA = [("3連単", 3, 1, 5, 100), ("3連単", 3, 5, 1, 100), ("3連単", 1,
 
 def test_指示の項目が全部載る() -> None:
     out = notice_text.text(sheet(made([*TRIFECTA, ("ワイド", 1, 3, 0, 200)])))
-    for word in ("高知 12R 架空の競走", "20:50 発走", base.KOCHI_FINAL, "推奨度 B（当たりやすさ）", "高知ファイナルの中では荒れやすい", "20:36 の発表分", "◎ 3番（3枠）ウマ3 騎手3", "3番人気 6.0倍", "勝率 12%", "連対率 25%", "3着以内率 38%",
+    for word in ("高知 12R 架空の競走", "20:50 発走", base.KOCHI_FINAL, "推奨度 B（当たりやすさ）", "高知ファイナルの中では荒れやすい", "20:36 の発表分", "オッズから見た 4番人気以下が勝つ見込み 50%",
+                 "レースの型: 高配当狙い（予想の勝つ見込み: 1位の馬 12%・4番人気以下の合計 62%）→ ◎ は人気馬に勝てそうな穴馬（8番）", "○▲△△ は ◎ を除いた勝つ見込みの順",
+                 "◎ 8番（8枠）ウマ8 騎手8", "○ 1番（1枠）ウマ1 騎手1", "1番人気 2.0倍", "勝率 12%", "連対率 25%", "3着以内率 38%",
                  "3連単・ワイド・5点・合計 600円", "根拠: 理由の文", "注意する人気馬: 2番 ウマ2", "注目の穴馬: 7番 ウマ7", "過去の成績の行"):
         assert word in out, word
 
 
 def test_印の順に並ぶ() -> None:
     lines = notice_text.horse_lines(sheet(made(TRIFECTA)))
-    assert [line[0] for line in lines] == ["◎", "○", "▲", "☆", "消"]
+    assert [line[0] for line in lines] == ["◎", "○", "▲", "△", "△", "☆", "注"]          # 注 は、買い目に入っているのに上の5頭に入らなかった 5番
+
+
+def test_固いレースは_印は勝つ確率の順で_買い目と外した人気馬は決めた方式のまま() -> None:
+    """勝つ確率は 1番が抜けて高い。決めた方式の ◎（買う馬）は 3番、消 は 2番。"""
+    table = horses().assign(p_win=[0.45, 0.20, 0.12, 0.08, 0.06, 0.04, 0.03, 0.02])
+    out = notice_text.text(sheet(made([*TRIFECTA, ("ワイド", 1, 3, 0, 200)]), table))
+    for word in ("レースの型: 固い（予想の勝つ見込み: 1位の馬 45%・4番人気以下の合計 23%）→ ◎ は能力どおり、いちばん勝ちそうな馬", "◎ 1番（1枠）ウマ1", "○ 2番（2枠）ウマ2", "▲ 3番（3枠）ウマ3",
+                 "3連単・ワイド・5点・合計 600円", "注意する人気馬: 2番 ウマ2", "注目の穴馬: 7番 ウマ7"):
+        assert word in out, word
+
+
+def test_混戦は_期待値で選んだ買う馬が本命で_残りは勝つ確率の順() -> None:
+    """上位の勝つ確率が近い。決めた方式の ◎（買う馬）は 3番。"""
+    table = horses().assign(p_win=[0.30, 0.25, 0.15, 0.10, 0.08, 0.06, 0.04, 0.02])
+    out = notice_text.text(sheet(made([*TRIFECTA, ("ワイド", 1, 3, 0, 200)]), table))
+    for word in ("レースの型: 混戦（予想の勝つ見込み: 1位の馬 30%・4番人気以下の合計 30%）→ ◎ は期待値で選んだ馬（3番）", "◎ 3番（3枠）ウマ3", "○ 1番（1枠）ウマ1", "▲ 2番（2枠）ウマ2",
+                 "3連単・ワイド・5点・合計 600円", "注意する人気馬: 2番 ウマ2", "注目の穴馬: 7番 ウマ7"):
+        assert word in out, word
+
+
+def test_穴馬と外した人気馬は_上の印になっても行から落とさない() -> None:
+    table = horses().assign(p_win=[0.10, 0.25, 0.13, 0.02, 0.08, 0.06, 0.32, 0.04])          # 決めた方式の ☆ の 7番がいちばん勝ちそうな穴馬で、消 の 2番が2番手
+    out = notice_text.text(sheet(made(TRIFECTA), table))
+    for word in ("レースの型: 高配当狙い", "◎ 7番（7枠）ウマ7", "○ 2番（2枠）ウマ2", "注意する人気馬: 2番 ウマ2", "注目の穴馬: 7番 ウマ7"):
+        assert word in out, word
+
+
+def test_本命の単勝の過去の成績は_型と単勝を買うかで選んで_型の行の下に出す() -> None:
+    table = horses().assign(p_win=[0.30, 0.25, 0.15, 0.10, 0.08, 0.06, 0.04, 0.02])          # 混戦で、◎ は買う馬の 3番
+    records = {"混戦・単勝も買う": "単勝も買う ◎ の成績", "混戦・単勝は買わない": "単勝は買わない ◎ の成績", "固い・単勝は買わない": "固い ◎ の成績"}
+    for bets, word in (([*TRIFECTA, ("単勝", 3, 0, 0, 100)], "単勝も買う ◎ の成績"), (TRIFECTA, "単勝は買わない ◎ の成績")):
+        one = RaceSheet("高知", 12, "架空の競走", "20:50", made(bets), table, SOLD, "20:36", roughness.judge(0.5, (0.2, 0.4)), "過去の成績の行", records)
+        lines = notice_text.text(one).split("\n")
+        at = next(index for index, line in enumerate(lines) if line.startswith("レースの型: 混戦"))
+        assert lines[at + 1] == word and lines[at + 2] == notice_text.MARK_NOTE
+    assert notice_text.single_lines(sheet(made(TRIFECTA), table)) == []          # 数えた値が無ければ出さない
+
+
+def test_単勝の狙い馬がいれば_型の行の下に_その馬と選び方の成績を出す() -> None:
+    chances = [0.30, 0.25, 0.15, 0.10, 0.08, 0.06, 0.04, 0.02]          # 混戦
+    table = horses().assign(p_win=chances, ev_close=[0.8, 0.9, 1.0, 1.1, 1.0, 1.4, 1.2, np.nan])          # 狙い馬は 6番。◎ になる
+    records = {top_single.AIMED: "狙い馬の成績", "混戦・単勝は買わない": "単勝は買わない ◎ の成績", "固い・単勝は買わない": "固い ◎ の成績"}
+    one = RaceSheet("大井", 12, "架空の競走", "20:50", made(TRIFECTA, target=base.SOUTH), table, SOLD, "20:36", roughness.judge(0.5, (0.2, 0.4)), "過去の成績の行", records)
+    lines = notice_text.text(one).split("\n")
+    at = next(index for index, line in enumerate(lines) if line.startswith("レースの型: 混戦"))
+    assert lines[at].endswith("◎ は期待値で選んだ馬（6番）") and lines[at + 1] == f"単勝の狙い馬: 6番（{notice_text.AIMED_MEANS}）"
+    assert lines[at + 2] == "狙い馬の成績" and lines[at + 3] == notice_text.MARK_NOTE          # ◎ が狙い馬なら、型ごとの ◎ の成績の行は出さない
+    firm = RaceSheet("大井", 12, "架空の競走", "20:50", made(TRIFECTA, target=base.SOUTH), table.assign(p_win=[0.45, 0.17, 0.12, 0.10, 0.07, 0.05, 0.03, 0.01]), SOLD, "20:36",
+                     roughness.judge(0.5, (0.2, 0.4)), "過去の成績の行", records)
+    assert notice_text.type_lines(firm)[1:4] == [f"単勝の狙い馬: 6番（{notice_text.AIMED_MEANS}）", "狙い馬の成績", "固い ◎ の成績"]          # 固い型の ◎ は別の馬。両方の行を出す
+    assert notice_text.aimed_lines(sheet(made(TRIFECTA))) == []          # 締め切りの見立ての期待値の無い対象には出さない
+    kochi = RaceSheet("高知", 12, "架空の競走", "20:50", made(TRIFECTA, target=base.KOCHI_FINAL), table.assign(ev_close=[0.8, 0.9, 1.0, 1.1, 1.0, 1.25, 1.2, np.nan]), SOLD, "20:36",
+                      roughness.judge(0.5, (0.2, 0.4)), "過去の成績の行", records)
+    assert notice_text.aimed_lines(kochi) == [f"単勝の狙い馬: 6番（{close_value.RULES[base.KOCHI_FINAL].means}）", "狙い馬の成績"]          # 高知ファイナルは線が 1.0 で、言い方も別
+    south = RaceSheet("大井", 12, "架空の競走", "20:50", made(TRIFECTA, target=base.SOUTH), kochi.horses, SOLD, "20:36", roughness.judge(0.5, (0.2, 0.4)), "過去の成績の行", records)
+    assert notice_text.aimed_lines(south) == []          # 同じ値でも、南関東の線（1.3）には届かない
+
+
+def test_勝つ見込みが無ければ_型を決めずに買い目の印を出す() -> None:
+    out = notice_text.text(sheet(made(TRIFECTA), horses().assign(p_win=np.nan)))
+    assert notice_text.NO_CHANCE in out and notice_text.MARK_NOTE not in out and "◎ 3番（3枠）ウマ3" in out
 
 
 @pytest.mark.parametrize("target", base.ALWAYS)
@@ -80,7 +145,7 @@ def test_消の馬を買う通知は作れない() -> None:
 
 def test_オッズが無ければ作らずに線で書く() -> None:
     out = notice_text.text(RaceSheet("高知", 12, "架空の競走", "20:50", made(TRIFECTA, decision.FALLBACK), horses(odds=False), SOLD))
-    assert "人気－ オッズ－" in out and "オッズ なし" in out and "代わりの買い目" in out
+    assert "人気－ オッズ－" in out and "オッズ なし" in out and "代わりの買い目" in out and notice_text.NO_TYPE in out
 
 
 def frames() -> dict[int, int]:

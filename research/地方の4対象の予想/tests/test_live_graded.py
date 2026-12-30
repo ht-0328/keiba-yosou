@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pytest
 
 ANALYSIS = Path(__file__).resolve().parents[1] / "analysis"
 sys.path.insert(0, str(ANALYSIS / "live"))
@@ -117,3 +118,36 @@ def test_モデルの予想は_研究の学び方と同じ(tmp_path):
     wanted = c04_ability.predict_year(table, "2026-01-01", "2027-01-01")
     made = YearModel.ready(table, 2026, tmp_path).predict(table[table["race_date"] >= "2026"])
     assert np.allclose(made["p_own"].to_numpy(), wanted["p_own"].to_numpy(), rtol=0, atol=1e-12)
+
+
+def priced_features() -> pd.DataFrame:
+    """作り物の材料の表に、確定の単勝（強い馬ほど低いオッズ）を足したもの。"""
+    table = features()
+    return table.assign(final_win=np.exp(1.5 - table["f_jra"].rank(pct=True) + table.groupby("race_id").cumcount() * 0.2).round(1))
+
+
+def test_見立てのモデルは_置いたものを次から読み_研究の学び方と同じ確率を返す(tmp_path):
+    import g_shift
+    import graded_outlook
+
+    table = priced_features()
+    first, fitted = graded_outlook.ready(table, 2026, tmp_path)
+    again, fitted_again = graded_outlook.ready(table, 2026, tmp_path)
+    assert fitted and not fitted_again and len(list(tmp_path.iterdir())) == 1
+    race = table[table["race_id"] == table.loc[table["race_date"] >= "2026", "race_id"].iloc[0]]
+    win = dict(zip(race["horse_no"], race["final_win"]))
+    one, two = graded_outlook.chances(first, race, win), graded_outlook.chances(again, race, win)
+    wanted = g_shift.apply(g_shift.fit(table, "2026-01-01"), race.assign(win=race["final_win"]), "win")
+    assert set(one) == set(race["horse_no"]) and sum(one.values()) == pytest.approx(1.0)
+    assert [one[number] for number in wanted["horse_no"]] == pytest.approx(wanted["p"].tolist(), abs=1e-12) and one == pytest.approx(two, abs=1e-12)
+
+
+def test_見立ての確率は_オッズの無い馬には付けない(tmp_path):
+    import graded_outlook
+
+    table = priced_features()
+    model, _ = graded_outlook.ready(table, 2026, tmp_path)
+    race = table[table["race_id"] == table.loc[table["race_date"] >= "2026", "race_id"].iloc[0]]
+    win = {number: odds for number, odds in zip(race["horse_no"], race["final_win"]) if number != 3}
+    found = graded_outlook.chances(model, race, win)
+    assert 3 not in found and sum(found.values()) == pytest.approx(1.0)

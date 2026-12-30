@@ -16,17 +16,22 @@ for folder in (Path(__file__).resolve().parents[1], Path(__file__).resolve().par
         sys.path.insert(0, str(folder))
 
 import base  # noqa: E402
+import close_value  # noqa: E402
 import decision  # noqa: E402
 import pool_order  # noqa: E402
 from material import Material  # noqa: E402
 
 
 def horses_of(part: pd.DataFrame) -> pd.DataFrame:
-    """``part`` は1レースの馬の表（horse_no・p・odds・rank）。オッズが古いレースでは、その古い値と順位のまま（発表の時刻を通知に添える）。"""
+    """``part`` は1レースの馬の表（horse_no・p・odds・rank）。オッズが古いレースでは、その古い値と順位のまま（発表の時刻を通知に添える）。
+
+    締め切りの見立ての期待値（close_value.COLUMN）の列があれば、そのまま渡す（単勝の狙い馬を決めるのに使う）。
+    """
     order = pool_order.order(part["p"].to_numpy(float), part["horse_no"].astype(int).to_numpy(), base.SOUTH)
     first, second, third = order.sum(axis=(1, 2)), order.sum(axis=(0, 2)), order.sum(axis=(0, 1))
-    return pd.DataFrame({"horse_no": part["horse_no"].astype(int).to_numpy(), "rank": part["rank"].to_numpy(float), "odds": part["odds"].to_numpy(float),
-                         "p_win": first, "p_top2": first + second, "p_top3": first + second + third})
+    out = pd.DataFrame({"horse_no": part["horse_no"].astype(int).to_numpy(), "rank": part["rank"].to_numpy(float), "odds": part["odds"].to_numpy(float),
+                        "p_win": first, "p_top2": first + second, "p_top3": first + second + third})
+    return out.assign(**{close_value.COLUMN: part[close_value.COLUMN].to_numpy(float)}) if close_value.COLUMN in part else out
 
 
 def material(part: pd.DataFrame, made: decision.Decision, sold: Collection[str]) -> Material:

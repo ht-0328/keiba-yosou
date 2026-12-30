@@ -1,14 +1,18 @@
 """RaceSheet から通知の文を作る。検査に通らない判断（買い目の無い交流重賞・高知ファイナルなど）は、文にせずに止める。
 
-載せるもの: 競馬場・レース番号・レース名・発走時刻・レースの分類・推奨度・荒れやすさ・印の馬（馬番・枠番・馬名・騎手・人気・オッズ・勝率・連対率・3着以内率）・
+載せるもの: 競馬場・レース番号・レース名・発走時刻・レースの分類・推奨度・荒れやすさ・レースの型・単勝の狙い馬とその過去の成績（南関東と高知ファイナル）・◎ の単勝の過去の成績・印の馬（馬番・枠番・馬名・騎手・人気・オッズ・勝率・連対率・3着以内率）・
 券種・買い目・点数・合計の金額・根拠・注意する人気馬・注目の穴馬。買い目は流しやフォーメーションの形にまとめる。
+印は見立ての印（outlook_marks。◎ はレースの型で決め、○▲△△ は勝つ確率の順）で、買い目は決めた方式のまま。
+注意する人気馬（決めた方式が買い目から外した人気馬）と注目の穴馬は、通知で別の印になった馬も載せる（RaceSheet.marked）。
 買い目を見せるだけで、購入はしない。
 """
 
 from __future__ import annotations
 
 import base
+import close_value
 import decision
+import top_single
 from sheet import RaceSheet
 
 from 今週の予想.bet_shapes import BetShapes
@@ -18,6 +22,13 @@ GRADE_MEANS = {base.GRADED: "当たりやすさ", base.KOCHI_FINAL: "当たり�
 ORDERED = ("枠単", "馬単", "3連単")
 #: 買い目の種類ごとの見出し。
 KIND_NOTE = {decision.NORMAL: "", decision.FALLBACK: "（代わりの買い目。ふだんの条件を満たさないとき用）"}
+#: 印の読み方の1行（印の馬の前に出す）。
+MARK_NOTE = "○▲△△ は ◎ を除いた勝つ見込みの順。買い目は期待値と当たりやすさで別に選ぶ"
+#: 単勝の狙い馬の決め方（通知に出す言い方。南関東の分。対象ごとの言い方は close_value.RULES が持つ）。
+AIMED_MEANS = close_value.RULES[base.SOUTH].means
+#: 型を決められないときの1行。
+NO_TYPE = "レースの型: －（人気かオッズの無い馬がいるので決めない。◎ は勝つ見込み1位の馬）"
+NO_CHANCE = "レースの型: －（勝つ見込みを作れなかったので決めない。印は買い目の印で、◎ は買う馬）"
 
 
 class BadSheet(ValueError):
@@ -38,7 +49,7 @@ def horse_line(mark: str, row) -> str:
 def horse_lines(sheet: RaceSheet) -> list[str]:
     """印の付いた馬を、印の順に1頭1行。"""
     rows = {int(row.horse_no): row for row in sheet.horses.itertuples(index=False)}
-    order = sorted(sheet.decision.marks.items(), key=lambda item: (decision.MARKS.index(item[1]), item[0]))
+    order = sorted(sheet.shown_marks.items(), key=lambda item: (decision.MARKS.index(item[1]), item[0]))
     return [horse_line(mark, rows[number]) for number, mark in order]
 
 
@@ -66,9 +77,45 @@ def bet_part(sheet: RaceSheet) -> list[str]:
     return [f"買い目{KIND_NOTE[made.kind]}: {kinds}・{len(made.bets)}点・合計 {total:,}円", *bet_lines(sheet), *(f"- 根拠: {reason}" for reason in made.reasons)]
 
 
+def type_lines(sheet: RaceSheet) -> list[str]:
+    """レースの型と、印の読み方。例「レースの型: 固い（予想の勝つ見込み: 1位の馬 52%・4番人気以下の合計 18%）→ ◎ は能力どおり、いちばん勝ちそうな馬」。"""
+    if sheet.horses["p_win"].isna().any():
+        return [NO_CHANCE]
+    found = sheet.race_kind
+    if found is None:
+        return [NO_TYPE, MARK_NOTE]
+    return [f"レースの型: {found.text()}", *aimed_lines(sheet), *single_lines(sheet), MARK_NOTE]
+
+
+def aimed_lines(sheet: RaceSheet) -> list[str]:
+    """単勝の狙い馬（close_value.py。南関東と高知ファイナル）の行と、その選び方の単勝の過去の成績の行。狙い馬のいないレースには出さない。
+
+    期待値の数字は文に入れない（買い目の根拠の期待値・全頭の表の単勝の期待値とは別の計算なので、並ぶと食い違って見える）。
+    """
+    target = sheet.decision.target
+    aimed = close_value.pick(sheet.horses, target)
+    if aimed is None:
+        return []
+    head = f"{top_single.AIMED}: {aimed}番（{close_value.RULES[target].means}）"
+    record = sheet.single_records.get(top_single.AIMED)
+    return [head, record] if record else [head]
+
+
+def single_lines(sheet: RaceSheet) -> list[str]:
+    """◎ の単勝の過去の成績の1行（同じ型で、単勝も買った ◎ か、買わなかった ◎ か）。数えた値が無ければ出さない。
+
+    ◎ が単勝の狙い馬のレースには出さない（成績は、狙い馬の行が言う）。
+    """
+    found = sheet.race_kind
+    if found is None or close_value.pick(sheet.horses, sheet.decision.target) == found.top:
+        return []
+    record = sheet.single_records.get(top_single.key(found.name, top_single.bought(sheet.decision, found.top)))
+    return [record] if record else []
+
+
 def named(sheet: RaceSheet, mark: str) -> str:
     names = sheet.horses.set_index("horse_no")["name"]
-    return "・".join(f"{number}番 {names[number]}" for number, given in sorted(sheet.decision.marks.items()) if given == mark)
+    return "・".join(f"{number}番 {names[number]}" for number in sheet.marked(mark))
 
 
 def grade_text(made: decision.Decision) -> str:
@@ -89,4 +136,4 @@ def text(sheet: RaceSheet) -> str:
     head = [f"**{sheet.venue} {sheet.number}R {sheet.name}** {sheet.post} 発走｜{made.target}",
             f"推奨度 {grade}・荒れやすさ {rough}・オッズ {sheet.odds_time + ' の発表分' if sheet.odds_time else 'なし'}"]
     tail = [f"{title}: {named(sheet, mark) or 'なし'}" for title, mark in (("注意する人気馬", "消"), ("注目の穴馬", "☆"))]
-    return "\n".join([*head, *horse_lines(sheet), *bet_part(sheet), *tail, *([sheet.record] if sheet.record else [])])
+    return "\n".join([*head, *type_lines(sheet), *horse_lines(sheet), *bet_part(sheet), *tail, *([sheet.record] if sheet.record else [])])

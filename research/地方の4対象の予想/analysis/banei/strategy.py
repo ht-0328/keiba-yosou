@@ -136,13 +136,13 @@ def axis_first(marks: dict[int, str], axis: int, p: dict[int, float]) -> dict[in
 
 
 def axis_reason(rows: list[tuple[str, int, int, int, int]], marks: dict[int, str], axis: int, p: dict[int, float]) -> str:
-    """◎ がどういう馬かの1行。勝つ見込みがいちばん高い馬が別にいるときは、その馬も書く。"""
+    """買う馬（決めた方式の ◎）がどういう馬かの1行。勝つ見込みがいちばん高い馬が別にいるときは、その馬も書く。印の名前は書かない（通知の印は、勝つ確率の順に付け直す）。"""
     role = "単勝を買う馬" if any(ticket == "単勝" for ticket, *_ in rows) else "買い目の軸の馬"
     best = max(p, key=lambda number: p[number])
     if best == axis:
-        return f"◎ {axis}番は{role}で、勝つ見込みもいちばん高い（{p[axis]:.0%}）"
+        return f"{axis}番は{role}で、勝つ見込みもいちばん高い（{p[axis]:.0%}）"
     note = "。売れすぎていて割に合わないので買わない" if marks.get(best) == "消" else ""
-    return f"◎ {axis}番は{role}（勝つ見込み {p[axis]:.0%}）。勝つ見込みがいちばん高い馬は {best}番（{marks[best]}・{p[best]:.0%}{note}）"
+    return f"{axis}番は{role}（勝つ見込み {p[axis]:.0%}）。勝つ見込みがいちばん高い馬は {best}番（{p[best]:.0%}{note}）"
 
 
 def value_text(bets: pd.DataFrame) -> str:
