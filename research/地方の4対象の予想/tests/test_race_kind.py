@@ -88,3 +88,12 @@ def test_通知の1行() -> None:
     assert race_kind.RaceKind(race_kind.FIRM, 1, 0.52, 0.18, 0.9).text() == "固い（予想の勝つ見込み: 1位の馬 52%・4番人気以下の合計 18%）→ ◎ は能力どおり、いちばん勝ちそうな馬"
     assert race_kind.RaceKind(race_kind.EVEN, 7, 0.27, 0.41, 1.324).text() == "混戦（予想の勝つ見込み: 1位の馬 27%・4番人気以下の合計 41%）→ ◎ は期待値で選んだ馬（7番）"
     assert race_kind.RaceKind(race_kind.BIG, 9, 0.21, 0.58, 2.0).text() == "高配当狙い（予想の勝つ見込み: 1位の馬 21%・4番人気以下の合計 58%）→ ◎ は人気馬に勝てそうな穴馬（9番）"
+
+
+def test_固い型かは_勝つ確率を足して1にそろえてから_線と比べる() -> None:
+    assert race_kind.firm(pd.Series([0.40, 0.35, 0.25])) is True and race_kind.firm(pd.Series([0.39, 0.36, 0.25])) is False
+    assert race_kind.firm(pd.Series([0.70, 0.70, 0.60])) is False          # 合計が 1 でなくても、そろえてから比べる（1位は 35%）
+    assert race_kind.firm(pd.Series([0.50, np.nan, 0.30])) is None and race_kind.firm(pd.Series([], dtype=float)) is None          # 確率の欠けた馬がいれば、決めない
+    table = pd.DataFrame({"race_id": ["a", "a", "b", "b", "b"], "p": [0.9, 0.3, 0.2, 0.2, np.nan]})
+    found = race_kind.top_chance(table["p"], table["race_id"])
+    assert found["a"] == 0.75 and np.isnan(found["b"])

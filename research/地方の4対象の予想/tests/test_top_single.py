@@ -46,6 +46,16 @@ def test_単勝の狙い馬の成績の行は_見出しが変わる() -> None:
     assert text.startswith("単勝の狙い馬の単勝の過去の成績: 線を決めた期間 130%") and text.endswith("→ 単勝を買える（どの期間も 120% 以上）")
 
 
+def test_狙い馬の複勝の成績の行は_的中の割合を並べて_100パーセントを超えるかだけを言う(tmp_path: Path) -> None:
+    text = top_single.line(top_single.AIMED_PLACE, spans(1.2, 1.1))
+    assert text == "単勝の狙い馬の複勝の過去の成績: 線を決めた期間 120%（的中 20%・200頭）・確かめの期間 110%（的中 20%・50頭） → 通しでは 118%（どの期間も 100% を超える）"
+    assert top_single.line(top_single.AIMED_PLACE, spans(1.2, 0.95)).endswith("→ 通しでは 115%。ただし 100% に届かない期間がある")
+    assert top_single.line(top_single.AIMED_PLACE, spans(1.2, 1.1, (200, 29))).endswith("→ 頭数が少なくて、良し悪しは言えない")
+    file = tmp_path / "single.json"
+    file.write_text(json.dumps({base.SOUTH: {top_single.AIMED: spans(1.4, 1.3), top_single.AIMED_PLACE: spans(1.2, 1.1)}}, ensure_ascii=False), encoding="utf-8")
+    assert top_single.texts(base.SOUTH, file)[top_single.AIMED_PLACE] == text
+
+
 def test_結果を見てから選んだ対象の狙い馬の行には_断りを添える(tmp_path: Path) -> None:
     file = tmp_path / "single.json"
     saved = {top_single.AIMED: spans(1.4, 1.3), "混戦・単勝は買わない": spans(1.3, 1.2)}

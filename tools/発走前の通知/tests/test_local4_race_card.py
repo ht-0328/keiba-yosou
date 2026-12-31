@@ -71,6 +71,18 @@ def test_レースの型は_買い目の欄のいちばん上に出す() -> None
     assert Local4RaceCard.from_record(_record(レースの型=None)).footer.notes == ("複勝 3番: 当たる確率の見込み 80%",)          # 型を決められなかった記録
 
 
+def test_狙い馬の買い目は_決めた方式の買い目の下に出して_合計に足す() -> None:
+    bets = ["狙い馬の単勝: 2 100円", "狙い馬の複勝: 2 100円"]
+    aimed = {"馬番": 2, "文": ["単勝の狙い馬: 2番（…）"], "買い目": [["単勝", 2, 0, 0, 100], ["複勝", 2, 0, 0, 100]], "買い目の行": bets}
+    card = Local4RaceCard.from_record(_record(単勝の狙い馬=aimed))
+    assert card.footer.lines == ("複勝: 3 100円", *bets) and card.footer.total == "合計 3点 300円" and card.footer.notes[0] == "単勝の狙い馬: 2番（…）"
+    RaceImage().draw(card)                                                       # 描ける
+    skipped = Local4RaceCard.from_record(_record(種類="見送り", 推奨度="見送り", 買い目=[], 買い目の行=[], 単勝の狙い馬=aimed))          # 決めた方式が見送りでも、狙い馬の買い目は出す
+    assert skipped.footer.lines == tuple(bets) and skipped.footer.total == "合計 2点 200円" and skipped.badge == "見送り"
+    marked = Local4RaceCard.from_record(_record(単勝の狙い馬={"馬番": 2, "文": ["単勝の狙い馬: 2番（…）"]})).footer          # 狙い馬を印にだけ使う対象・前の形の記録
+    assert marked.lines == ("複勝: 3 100円",) and marked.total == "合計 1点 100円"
+
+
 def test_買い目から外した人気馬は_買い目の欄に出す() -> None:
     card = Local4RaceCard.from_record(_record(見立ての印={"3": "◎", "1": "○", "4": "▲"}, 注意する人気馬=[4]))
     assert card.table[MARK].tolist()[:3] == ["◎", "○", "▲"] and card.footer.notes[-1] == "注意する人気馬（買い目から外した）: 4番"

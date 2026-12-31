@@ -91,7 +91,9 @@ def test_通知に渡す馬の表に_盤から締め切りの見立ての期待�
     horses = pd.DataFrame({"horse_no": [1, 2, 3], "p": [0.5, 0.3, 0.2], "odds": [2.0, 5.0, 8.0]})
     now = pd.DataFrame({"horse_no": [2, 1], "p_close": [0.25, 0.55], "win": [5.0, 2.0], "drift_all": [0.0, np.log(0.9)]})
     found = live_south.with_close_value(horses, now)
-    assert np.allclose(found[close_value.COLUMN].to_numpy()[:2], [0.55 * 2.0 * 0.9, 1.25]) and np.isnan(found[close_value.COLUMN].iloc[2])
+    assert np.isnan(found[close_value.COLUMN].iloc[0]) and found[close_value.COLUMN].iloc[1] == 1.25 and np.isnan(found[close_value.COLUMN].iloc[2])          # 1番はオッズが下がる見込みなので、選ばない（空）
+    loose = live_south.with_close_value(horses, now.assign(drift_all=[0.0, 0.1]))
+    assert np.allclose(loose[close_value.COLUMN].to_numpy()[:2], [0.55 * 2.0 * np.exp(0.1), 1.25])
     assert found.drop(columns=close_value.COLUMN).equals(horses)
     assert live_south.with_close_value(horses, now.head(0))[close_value.COLUMN].isna().all()          # オッズが古いレース（盤が空）
 

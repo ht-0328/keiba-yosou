@@ -25,6 +25,8 @@ RACE_TYPE, TYPE_TEXT = "レースの型", "文"
 SINGLE_TEXT = "単勝の文"
 #: 単勝の狙い馬（南関東・高知ファイナル・交流重賞。いないレース・ほかの対象の記録には無い）の行（``文`` の並び: 狙い馬の行と、その選び方の過去の成績の行）。型の行のすぐ下に出す。
 AIMED = "単勝の狙い馬"
+#: 狙い馬の買い目（南関東。決めた方式の買い目とは別の買い目）の行。買い目の欄の、決めた方式の買い目の下に出す。合計には両方を足す。
+AIMED_LINES = "買い目の行"
 #: 決めた方式が買い目から外した人気馬（馬番の一覧）。通知の印が 消 でなくなることがあるので、買い目の欄に1行で出す。
 LEFT_OUT = "注意する人気馬"
 #: 記録の、馬番 → 複勝オッズの低い方（届いていた発表のもの。無ければ項目ごと無いか空）。
@@ -100,7 +102,7 @@ class Local4RaceCard:
 
     @staticmethod
     def _footer(record: Mapping[str, Any], skip: bool) -> BetFooter:
-        """買い目の行・合計・根拠。見送りは「なし」と理由。"""
+        """買い目の行・合計・根拠。見送りは「なし」と理由。狙い馬の買い目（``AIMED_LINES``）があれば、決めた方式が見送りでも、買い目の行に出す。"""
         reasons = tuple(str(reason) for reason in record.get(REASONS, ()))
         kind = record.get(RACE_TYPE) or {}
         aimed = tuple(str(line) for line in (record.get(AIMED) or {}).get(TYPE_TEXT, ()))
@@ -110,8 +112,11 @@ class Local4RaceCard:
         columns = {name for horse in record.get(HORSES, ()) for name in horse}
         if EV_WIN in columns:
             reasons += (BOTH_NOTE if EV_PLACE in columns else WIN_NOTE,)
-        if skip or not record.get(LINES):
+        aimed_record = record.get(AIMED) or {}
+        own_lines = () if skip else tuple(str(line) for line in record.get(LINES) or ())
+        aimed_lines = tuple(str(line) for line in aimed_record.get(AIMED_LINES) or ())
+        if not own_lines and not aimed_lines:
             return BetFooter(FOOTER_LABEL, notes=reasons)
-        bets = record.get(BETS, ())
+        bets = (*(record.get(BETS, ()) if own_lines else ()), *(aimed_record.get(BETS) or () if aimed_lines else ()))
         total = sum(int(bet[-1]) for bet in bets)
-        return BetFooter(FOOTER_LABEL, tuple(str(line) for line in record[LINES]), f"合計 {len(bets)}点 {total:,}円", reasons)
+        return BetFooter(FOOTER_LABEL, (*own_lines, *aimed_lines), f"合計 {len(bets)}点 {total:,}円", reasons)

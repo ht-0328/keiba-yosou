@@ -1,8 +1,9 @@
 """通知に添える「単勝の狙い馬の単勝の過去の成績」の値（南関東・高知ファイナル・交流重賞）。読むのは notice/top_single.py（置き場の中の名前は top_single.AIMED）。
+狙い馬の複勝も買う南関東には、その複勝の成績の値もある（``place_spans``。置き場の中の名前は top_single.AIMED_PLACE）。
 
-南関東
-- 2024 年 7 月から … 通知の計算と同じ値（決めた方式が保存した盤。south_seen.py）で数える。
-- その前（2022 年 1 月〜2024 年 6 月）… 決めた方式の盤が無いので、元ファイルから作り直した表（s01〜s03。先生の形は決めた方式と同じ）で数える。
+南関東（選び方は通知と同じ決まり close_value.RULES。固い型のレースでは選ばない）
+- 2024 年 7 月から … 通知の計算と同じ値（決めた方式が保存した盤。south_seen.py）で数える。固い型かは、通知と同じ勝つ確率で決める。
+- その前（2022 年 1 月〜2024 年 6 月）… 決めた方式の盤が無いので、元ファイルから作り直した表（s01〜s03。先生の形は決めた方式と同じ）で数える。固い型かは、予想の勝つ確率で決める。
 高知ファイナル・交流重賞
 - 元ファイルから作り直した表を、通知で作れる形（s03_teacher.py の「通知の形」。先生の形は、対象の決まり close_value.RULES のもの）にして数える。
   どちらの選び方も、2020 年からの全部の年の結果を見てから選んだもの（選ぶのに使っていない期間が無い）。交流重賞は、年に約 10 頭しかいない。
@@ -31,10 +32,10 @@ REBUILT = {
 TOP_HITS = 5
 
 
-def span(name: str, picks: pd.DataFrame) -> dict[str, float | str]:
-    """1つの期間の値（top_single.line が読む形）。"""
+def span(name: str, picks: pd.DataFrame, column: str = "back") -> dict[str, float | str]:
+    """1つの期間の値（top_single.line が読む形）。``column`` は、1 買ったときの戻りの列（単勝は back、複勝は place_back）。"""
     live = picks[~picks["refund"]]
-    back = live["back"].sort_values(ascending=False)
+    back = live[column].sort_values(ascending=False)
     if live.empty:
         return {"name": name, "count": 0, "rate": float("nan"), "hit": float("nan"), "without5": float("nan")}
     return {"name": name, "count": len(live), "rate": float(back.mean()), "hit": float((back > 0).mean()), "without5": float(back.iloc[TOP_HITS:].sum() / len(live))}
@@ -51,9 +52,27 @@ def picks_of(target: str) -> pd.DataFrame:
     return tally.picked(table_of(target), rule.line, rule.chance_min, rule.stay)
 
 
+def south_picks() -> tuple[pd.DataFrame, pd.DataFrame]:
+    """南関東の単勝の狙い馬の行（作り直した表の分と、盤の分）。通知と同じ決まりで選ぶ。"""
+    rule = close_value.RULES[base.SOUTH]
+    return tally.by_rule(tally.load(base.SOUTH), rule), tally.by_rule(south_seen.board(), rule)
+
+
+def south_spans(column: str) -> list[dict[str, float | str]]:
+    early, seen = south_picks()
+    return [span(EARLY[0], early[early["period"].isin(EARLY[1])], column), *(span(name, seen[seen["period"].isin(periods)], column) for name, periods in SEEN)]
+
+
 def spans(target: str = base.SOUTH) -> list[dict[str, float | str]]:
+    """狙い馬の単勝の成績。"""
     if target in REBUILT:
         found = picks_of(target)
         return [span(name, found[found["period"].isin(periods)]) for name, periods in REBUILT[target]]
-    early, seen = tally.picked(tally.load(base.SOUTH)), tally.picked(south_seen.board())
-    return [span(EARLY[0], early[early["period"].isin(EARLY[1])]), *(span(name, seen[seen["period"].isin(periods)]) for name, periods in SEEN)]
+    return south_spans("back")
+
+
+def place_spans(target: str) -> list[dict[str, float | str]] | None:
+    """狙い馬の複勝の成績。複勝を買わない対象には無い（None）。"""
+    if "複勝" not in close_value.RULES[target].tickets:
+        return None
+    return south_spans("place_back")

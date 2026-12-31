@@ -1,7 +1,8 @@
 """単勝の狙い馬の選び方の成績を数える部品（馬の表を読む・馬を選ぶ・成績・幅・レースの型）。
 
 馬の表（``load`` か south_seen.board）の列: race_id・horse_no・date・period・p（予想の勝つ確率）・win（買う時刻の単勝オッズ）・drift（オッズの動きの予想）・
-ev_close（締め切りの見立ての期待値）・rank（買う時刻の人気）・back（単勝を 1 買ったときの戻り）・refund（返還の馬）。
+ev_close（締め切りの見立ての期待値。条件を付けない全部の馬の値）・rank（買う時刻の人気）・back（単勝を 1 買ったときの戻り）・place_back（複勝を 1 買ったときの戻り）・refund（返還の馬）。
+south_seen.board の表には、p_kind（通知がレースの型を決めるのに使う勝つ確率）もある。
 回収率は、単勝を同じ額ずつ買ったとき。返還の馬は、買わなかったものとして数えない。
 """
 
@@ -14,12 +15,17 @@ import places
 
 import close_value  # noqa: E402
 import race_kind  # noqa: E402
+from aim_rule import AimRule  # noqa: E402
 
 KEYS = ["race_id", "horse_no"]
 #: 幅を出すときの、数え直しの回数と乱数の種。
 ROUNDS, SEED = 2000, 1
 #: 「高い払戻に頼っていないか」を見るときに除く件数。
 TOP_HITS = (5, 10)
+#: 期待値だけで選ぶ形を数えるときの、確率の下限。
+BASE_CHANCE = 0.01
+#: 通知がレースの型を決めるのに使う勝つ確率の列（south_seen.board の表だけが持つ）。無い表では、予想の勝つ確率 p で型を決める。
+KIND_CHANCE = "p_kind"
 
 
 def load(target: str, minutes: int = places.MINUTES, form: str = "both", teacher: str = "teacher") -> pd.DataFrame:
@@ -28,14 +34,14 @@ def load(target: str, minutes: int = places.MINUTES, form: str = "both", teacher
     table = pd.read_parquet(folder / f"table-K{minutes}.parquet").merge(pd.read_parquet(folder / f"{teacher}-K{minutes}.parquet"), on=KEYS, how="left")
     decided = table.groupby("race_id")["finish"].transform(lambda part: (part == 1).sum()) > 0
     table = table[decided & table[f"p_{form}"].notna()].copy()
-    table["p"], table["back"] = table[f"p_{form}"], table["win_pay"] / 100.0
-    table[close_value.COLUMN] = close_value.values(table["p"], table["win"], table["drift"])
+    table["p"], table["back"], table["place_back"] = table[f"p_{form}"], table["win_pay"] / 100.0, table["place_pay"] / 100.0
+    table[close_value.COLUMN] = close_value.values(table["p"], table["win"], table["drift"], close_value.ANY)
     table["rank"] = table.groupby("race_id")["m"].rank(ascending=False, method="first")
     table["period"] = [places.period_of(target, date) for date in table["date"]]
     return table
 
 
-def picked(table: pd.DataFrame, line: float = close_value.LINE, chance: float = close_value.CHANCE_MIN, stay: float | None = None) -> pd.DataFrame:
+def picked(table: pd.DataFrame, line: float = close_value.LINE, chance: float = BASE_CHANCE, stay: float | None = None) -> pd.DataFrame:
     """選んだ馬の行（1レース1頭）。締め切りの見立ての期待値が ``line`` 以上・予想の勝つ確率が ``chance`` 以上・（``stay`` を渡せば）オッズの動きの予想が ``stay`` 以上の馬のうち、期待値がいちばん高い馬。"""
     able = table[table["p"] >= chance]
     if stay is not None:
@@ -43,6 +49,25 @@ def picked(table: pd.DataFrame, line: float = close_value.LINE, chance: float = 
     found = close_value.picks(able, line)
     chosen = pd.DataFrame({"race_id": found.index, "horse_no": found.to_numpy()})
     return table.merge(chosen, on=KEYS, how="inner")
+
+
+def top_chances(table: pd.DataFrame) -> pd.Series:
+    """レースごとの、勝つ確率1位の馬の確率（race_id → 値。通知の型の決まり race_kind.py と同じ式）。
+
+    確率は、列 ``KIND_CHANCE`` があればその列（その値の無い馬 = 走らなかった馬は除く）、無ければ p。
+    """
+    known = table[table[KIND_CHANCE].notna()] if KIND_CHANCE in table else table.assign(**{KIND_CHANCE: table["p"]})
+    return race_kind.top_chance(known[KIND_CHANCE], known["race_id"])
+
+
+def open_races(table: pd.DataFrame) -> pd.DataFrame:
+    """固い型でないレースの馬だけ（線は通知と同じ）。型を決められないレースは入れない。"""
+    return table[table["race_id"].map(top_chances(table)) < race_kind.FIRM_LINE]
+
+
+def by_rule(table: pd.DataFrame, rule: AimRule) -> pd.DataFrame:
+    """決まりのとおりに選んだ馬の行（1レース1頭）。固い型では選ばない決まりなら、固い型のレースを先に除く。"""
+    return picked(open_races(table) if rule.open_only else table, rule.line, rule.chance_min, rule.stay)
 
 
 def losing_streak(live: pd.DataFrame) -> int:

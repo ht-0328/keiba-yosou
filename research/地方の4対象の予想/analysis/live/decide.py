@@ -112,7 +112,10 @@ def decide(args: argparse.Namespace, head: dict) -> int:
         "レースの型": None if kind is None else {"名前": kind.name, "◎": kind.top, "勝つ見込み1位": round(kind.chance, 4), "4番人気以下の勝つ見込みの合計": round(kind.outsiders, 4),
                                              "◎の単勝の期待値": round(kind.value, 4), "文": f"レースの型: {kind.text()}",
                                              "単勝の文": next(iter(notice_text.single_lines(sheet)), None)},   # ◎ の単勝の過去の成績の1行（数えた値が無ければ None）
-        "単勝の狙い馬": None if aimed is None else {"馬番": aimed, "文": notice_text.aimed_lines(sheet)},   # 南関東・高知ファイナル・交流重賞（notice/close_value.py。狙い馬の行と、その選び方の過去の成績の行）
+        # 南関東・高知ファイナル・交流重賞（notice/close_value.py）。「文」は狙い馬の行と、その選び方の過去の成績の行。
+        # 「買い目」「買い目の行」は狙い馬の買い目（南関東だけ。決めた方式の「買い目」とは別で、成績は results.py が別に数える）
+        "単勝の狙い馬": None if aimed is None else {"馬番": aimed, "文": notice_text.aimed_lines(sheet), "買い目": [[bet[0], *map(int, bet[1:])] for bet in notice_text.aimed_bets(sheet)],
+                                             "買い目の行": notice_text.aimed_card_lines(sheet)},
         "注意する人気馬": sheet.marked("消"), "注目の穴馬": sheet.marked("☆"),   # 通知の文の最後の2行と同じ馬（別の印になった馬も入る）
         "買い目": [[bet[0], *map(int, bet[1:])] for bet in made.bets], "根拠": list(made.reasons), "発売": sorted(material.sold),
         "馬": json.loads(sheet.horses.to_json(orient="records", force_ascii=False)),

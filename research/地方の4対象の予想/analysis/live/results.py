@@ -5,6 +5,7 @@
 - 読むのは、判断の記録（reports/発走前の通知/地方4対象/<開催日>/<race_id>.json。decide.py が書いたもの）と、元DB の払戻・返還（読み取り専用）。
 - 精算は、研究と同じ部品（money.settle。返還・同じ枠の返還・特払・同着を、決まりどおりに扱う）。
 - 書くのは、--out の JSON（結果待ちのレースの数・投稿する文・添付する表の場所）と、同じフォルダの <開催日>.csv（レースごとの精算）・成績.md（開催日ごと・対象ごとの表と通算）。
+- 狙い馬の買い目（記録の「単勝の狙い馬」の「買い目」。南関東の単勝の狙い馬の単勝と複勝）は、決めた方式の買い目とは別に数える（aimed_results.py。精算は 狙い馬の買い目/<開催日>.csv）。
 - 払戻のまだ届いていないレースは「結果待ち」に数え、成績には入れない（次に流したときに入る）。馬券は買っていない（通知した買い目を買ったとしたときの成績）。
 """
 
@@ -65,6 +66,7 @@ def main() -> int:
     import duckdb
     import pandas as pd
 
+    import aimed_results
     import b01_extract
     import base
     import money
@@ -74,6 +76,7 @@ def main() -> int:
     folder = args.records or base.PROJECT / "reports" / "発走前の通知" / "地方4対象"
     records = read_records(folder / args.day, base.TARGETS)
     bets = pd.DataFrame([(record["race_id"], *bet) for record in records for bet in record["買い目"]], columns=["race_id", "ticket", "a", "b", "c", "stake"])
+    aimed = aimed_results.bets_of(records)
 
     con = duckdb.connect(str(base.NV_COPY), read_only=True)
     whole, b01_extract.WHERE = b01_extract.WHERE, today.only_day(args.day)
@@ -84,10 +87,12 @@ def main() -> int:
         b01_extract.WHERE = whole
         con.close()
     finished = set(payouts["race_id"]) | set(races.loc[races["stage"] == CANCELLED, "race_id"])
-    waiting = sorted({record["race_id"] for record in records if record["買い目"]} - finished)
-    done = bets[bets["race_id"].isin(finished)]
-    sold = done[["race_id", "ticket"]].drop_duplicates().assign(sold=1)          # 通知した買い目は、売っていた券種として精算する（払戻が無ければ、外れ）
-    settled = money.settle(done, money.Book(payouts, money.with_frames(refunds, entries), sold)) if len(done) else done.assign(paid=[], refunded_stake=[])
+    waiting = sorted(({record["race_id"] for record in records if record["買い目"]} | set(aimed["race_id"])) - finished)
+    done, aimed_done = bets[bets["race_id"].isin(finished)], aimed[aimed["race_id"].isin(finished)]
+    sold = pd.concat([done, aimed_done])[["race_id", "ticket"]].drop_duplicates().assign(sold=1)          # 通知した買い目は、売っていた券種として精算する（払戻が無ければ、外れ）
+    book = money.Book(payouts, money.with_frames(refunds, entries), sold)
+    settled = money.settle(done, book) if len(done) else done.assign(paid=[], refunded_stake=[])
+    aimed_rows = aimed_results.table(args.day, records, money.settle(aimed_done, book) if len(aimed_done) else aimed_done.assign(paid=[], refunded_stake=[]))
     by_race = settled.groupby("race_id").agg(points=("stake", "size"), stake=("stake", "sum"), back=("refunded_stake", "sum"), paid=("paid", "sum")) if len(settled) else pd.DataFrame(columns=["points", "stake", "back", "paid"])
 
     rows = []
@@ -100,6 +105,7 @@ def main() -> int:
     table = pd.DataFrame(rows, columns=RACE_COLUMNS)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     table.to_csv(args.out.with_suffix(".csv"), index=False, encoding="utf-8-sig")
+    aimed_every = aimed_results.saved(args.out.parent / aimed_results.FOLDER, args.day, aimed_rows)
 
     every = pd.concat([pd.read_csv(path, dtype={"race_id": str}) for path in sorted(args.out.parent.glob("????-??-??.csv"))], ignore_index=True)
     every = every[every["開催日"] <= args.day]
@@ -108,6 +114,7 @@ def main() -> int:
         texts += [line("その日", table), *(f"- {line(target, table[table['対象'] == target])}" for target in base.TARGETS if (table["対象"] == target).any())]
     if len(every) and every["開催日"].nunique() > 1:
         texts += [line(f"{every['開催日'].min()} からの通算", every), *(f"- {line(target, every[every['対象'] == target])}" for target in base.TARGETS if (every["対象"] == target).any())]
+    texts += aimed_results.texts(aimed_rows, aimed_every)
     if waiting:
         texts.append(f"その日の結果待ち: {len(waiting)} レース（まだ数えていない）")
 
@@ -116,7 +123,7 @@ def main() -> int:
     for day, part in every.groupby("開催日", sort=True):
         lines += [f"## {day}", "", line("合計", part), "", *(f"- {line(target, part[part['対象'] == target])}" for target in base.TARGETS if (part["対象"] == target).any()), ""]
     lines += ["## 通算", "", line("合計", every), "", *(f"- {line(target, every[every['対象'] == target])}" for target in base.TARGETS if (every["対象"] == target).any()), ""] if len(every) else []
-    report.write_text("\n".join(lines), encoding="utf-8", newline="\n")
+    report.write_text("\n".join(lines + aimed_results.report(aimed_every)), encoding="utf-8", newline="\n")
 
     body = {"開催日": args.day, "レース": len(records), "結果待ち": len(waiting), "文": "\n".join(texts) if len(records) else "", "添付": str(report)}
     args.out.write_text(json.dumps(body, ensure_ascii=False, indent=1), encoding="utf-8", newline="\n")

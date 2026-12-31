@@ -62,12 +62,19 @@ def test_混戦で単勝の狙い馬がいれば_買う馬でなくその馬が�
     assert outlook_marks.shown(skipped, table)[6] == "◎"
 
 
-def test_固いレースの単勝の狙い馬は_本命にせず_上の5頭にいなければ星() -> None:
+def test_南関東の固いレースには_単勝の狙い馬がいない_印は勝つ確率の順のまま() -> None:
     table = horses().assign(**{close_value.COLUMN: [0.8, 0.9, 1.1, 1.2, 1.0, 1.5, 1.35, np.nan]})
     found = outlook_marks.shown(made({4: "◎"}, [("単勝", 4, 0, 0, 100)], base.SOUTH), table)
+    assert found == {1: "◎", 2: "○", 3: "▲", 4: "△", 5: "△"}          # 線を超える 6番にも、☆ を付けない
+
+
+def test_固いレースの単勝の狙い馬は_本命にせず_上の5頭にいなければ星() -> None:
+    """固い型でも狙い馬を選ぶ対象（高知ファイナル）の印。"""
+    table = horses().assign(**{close_value.COLUMN: [0.8, 0.9, 1.1, 1.2, 1.0, 1.5, 1.35, np.nan]})
+    found = outlook_marks.shown(made({4: "◎"}, [("単勝", 4, 0, 0, 100)], base.KOCHI_FINAL), table)
     assert found == {1: "◎", 2: "○", 3: "▲", 4: "△", 5: "△", 6: "☆"}
     near = table.assign(**{close_value.COLUMN: [0.8, 0.9, 1.6, 1.2, 1.0, 1.5, 1.35, np.nan]})          # 狙い馬（3番）が上の5頭にいれば、勝つ確率の印のまま
-    assert outlook_marks.shown(made({4: "◎"}, [("単勝", 4, 0, 0, 100)], base.SOUTH), near) == {1: "◎", 2: "○", 3: "▲", 4: "△", 5: "△"}
+    assert outlook_marks.shown(made({4: "◎"}, [("単勝", 4, 0, 0, 100)], base.KOCHI_FINAL), near) == {1: "◎", 2: "○", 3: "▲", 4: "△", 5: "△"}
 
 
 def test_線を超える馬がいなければ_決めた方式の買う馬のまま() -> None:

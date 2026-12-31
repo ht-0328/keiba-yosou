@@ -32,7 +32,8 @@ FORMS = ("both", "all", "south")
 #: 高知ファイナルと交流重賞で試した形（名前, 期待値の線, 確率の下限, オッズの動きの予想の下限）。
 KOCHI_SHAPE = ("期待値 1.0 以上・確率 3% 以上・オッズが下がらない見込み", 1.0, 0.03, 0.0)
 GRADED_SHAPES = (("期待値 1.0 以上・確率 10% 以上", 1.0, 0.10, None), ("期待値 1.0 以上・確率 15% 以上", 1.0, 0.15, None))
-SOUTH_SHAPE = (f"期待値 {close_value.LINE:g} 以上", close_value.LINE, close_value.CHANCE_MIN, None)
+#: この報告が数える南関東の形（期待値の線だけ。通知の決まりは、これに条件を足したもので、確かめは s06_aimed_bets.py）。
+SOUTH_SHAPE = (f"期待値 {close_value.LINE:g} 以上", close_value.LINE, tally.BASE_CHANCE, None)
 #: 通知に入れた形と並べる、確率の線（対象ごと）。
 NEAR_CHANCES = {base.KOCHI_FINAL: (0.03, 0.05, 0.10), base.GRADED: (0.05, 0.10, 0.15)}
 #: 通知に入れた形の説明（先生の形・頭数）。
@@ -181,7 +182,8 @@ def notice_shape(target: str) -> list[str]:
 def rules() -> list[str]:
     return ["# 単勝の狙い馬（締め切りの見立ての期待値で選ぶ）の成績", "",
             "締め切りの見立ての期待値 = 予想の勝つ確率 × 買う時刻の単勝オッズ × exp(締め切りまでのオッズの動きの予想)。",
-            f"単勝の狙い馬 = この値が {close_value.LINE:g} 以上の馬のうち、レースの中でいちばん高い馬（予想の勝つ確率 {close_value.CHANCE_MIN:.0%} 以上の馬だけ。notice/close_value.py）。これは南関東の決まり。",
+            f"ここで数える南関東の形 = この値が {close_value.LINE:g} 以上の馬のうち、レースの中でいちばん高い馬（予想の勝つ確率 {tally.BASE_CHANCE:.0%} 以上の馬だけ）。"
+            "南関東の通知の決まり（notice/close_value.py）は、これに条件を足したもの（確かめは 狙い馬の買い目.md）。",
             f"{base.KOCHI_FINAL}の決まりは別（線が低く、確率とオッズの動きの条件が付く。下の「{base.KOCHI_FINAL}: 通知に入れた形」）。{base.GRADED}の決まりも別（下の「{base.GRADED}: 通知に入れた形」）。", "",
             "- 回収率は、単勝を同じ額ずつ買ったとき。返還の馬は数えない。除5・除10 は、払戻の大きい 5 件・10 件を除いた回収率。",
             "- 見込みの当たりは、選んだ馬の予想の勝つ確率の合計。当たりの数がこれに近ければ、予想の確率は合っている。",

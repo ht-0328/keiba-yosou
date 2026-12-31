@@ -25,6 +25,7 @@ import s02_table  # noqa: E402
 import s03_teacher  # noqa: E402
 import s04_race_kind  # noqa: E402
 import s05_report  # noqa: E402
+import s06_aimed_bets  # noqa: E402
 import south_seen  # noqa: E402
 import tally  # noqa: E402
 
@@ -35,7 +36,7 @@ def horses() -> pd.DataFrame:
             ("b", 1, "2026-01-01", 0.20, 8.0, 0.0, 0.0), ("b", 2, "2026-01-01", 0.80, 1.3, 0.0, 1.3),
             ("c", 1, "2026-01-02", 0.60, 1.5, 0.0, 1.5), ("c", 2, "2026-01-02", 0.40, 2.5, 0.0, 0.0)]
     table = pd.DataFrame(rows, columns=["race_id", "horse_no", "date", "p", "win", "drift", "back"])
-    table[close_value.COLUMN] = close_value.values(table["p"], table["win"], table["drift"])
+    table[close_value.COLUMN] = close_value.values(table["p"], table["win"], table["drift"], close_value.ANY)
     return table.assign(rank=table.groupby("race_id")["win"].rank(method="first"), refund=False, period="最後")
 
 
@@ -51,6 +52,17 @@ def test_狙い馬を選ぶ_確率の下限と_オッズが下がらない見込
     assert tally.picked(table, chance=0.15)["race_id"].tolist() == ["b"]                              # a の 2番（10%）は下限に届かない
     assert tally.picked(table, stay=0.0)["race_id"].tolist() == ["b"]                                 # a の 2番は下がる見込み
     assert tally.picked(table, line=1.0, stay=0.0)[["race_id", "horse_no"]].values.tolist() == [["a", 3], ["b", 1], ["c", 2]]
+
+
+def test_固い型のレースを除いて_決まりのとおりに選ぶ() -> None:
+    table = horses()          # 勝つ確率1位は a 50%・b 80%・c 60%（どれも固い型）
+    rule = close_value.AimRule(1.3, 0.03, "", open_only=True)
+    assert tally.open_races(table).empty and tally.by_rule(table, rule).empty
+    assert tally.by_rule(table, close_value.AimRule(1.3, 0.03, ""))["race_id"].tolist() == ["a", "b"]          # 型の条件が無い決まりは、固い型のレースでも選ぶ
+    even = table.assign(p=[0.35, 0.30, 0.35, 0.20, 0.80, 0.60, 0.40])          # a だけ固い型でない（1位 35%）
+    assert tally.open_races(even)["race_id"].unique().tolist() == ["a"] and tally.by_rule(even, rule)[["race_id", "horse_no"]].values.tolist() == [["a", 2]]
+    kind = even.assign(p_kind=[0.50, 0.20, 0.30, 0.30, np.nan, 0.60, 0.40])          # 通知が型を決める確率があれば、その列で決める。値の無い馬（走らなかった馬）は除く
+    assert tally.top_chances(kind).to_dict() == {"a": 0.5, "b": 1.0, "c": 0.6} and tally.open_races(kind).empty
 
 
 def test_成績は_返還の馬を数えない() -> None:
@@ -83,10 +95,10 @@ def test_レースの型は_通知と同じ線() -> None:
 
 def test_保存した盤を_数える表の列にする_オッズが古いレースは入れない() -> None:
     seen = pd.DataFrame({"race_id": ["a", "a", "b"], "horse_no": [1, 2, 1], "race_date": ["2025-01-01"] * 3, "win": [2.0, 30.0, 5.0], "p_close": [0.6, 0.05, 0.3], "drift_all": [0.0, 0.0, 0.0],
-                         "ran": [True, False, True], "finish": [1.0, np.nan, 2.0], "win_payout": [200.0, np.nan, 0.0], "old": [False, False, True]})
+                         "ran": [True, False, True], "finish": [1.0, np.nan, 2.0], "win_payout": [200.0, np.nan, 0.0], "place_payout": [110.0, np.nan, 150.0], "old": [False, False, True]})
     table = south_seen.shaped(seen)
     assert table["race_id"].tolist() == ["a", "a"] and table["period"].tolist() == ["作る", "作る"] and table["rank"].tolist() == [1.0, 2.0]
-    assert table["back"].tolist() == [2.0, 0.0] and table["refund"].tolist() == [False, True]
+    assert table["back"].tolist() == [2.0, 0.0] and table["refund"].tolist() == [False, True] and table["place_back"].tolist() == [1.1, 0.0]
     assert table[close_value.COLUMN].tolist() == pytest.approx([1.2, 1.5])
 
 
@@ -95,6 +107,9 @@ def test_通知に添える値は_期間ごとの頭数と回収率() -> None:
     found = aimed_record.span("ある期間", picks)
     assert found == {"name": "ある期間", "count": 2, "rate": 9.0, "hit": 0.5, "without5": 0.0}
     assert aimed_record.span("無い期間", picks.head(0))["count"] == 0
+    place = aimed_record.span("ある期間", picks.assign(place_back=[2.5, 0.0]), "place_back")          # 複勝の成績は、複勝の戻りの列で数える
+    assert (place["rate"], place["hit"]) == (1.25, 0.5)
+    assert aimed_record.place_spans(base.KOCHI_FINAL) is None and aimed_record.place_spans(base.GRADED) is None          # 複勝を買わない対象には無い
 
 
 def test_動きの予想の材料() -> None:
@@ -147,7 +162,7 @@ def test_高知ファイナルの成績は_通知の形の表から_通知と同
             ("b", 1, 0.02, 90.0, 0.1, "2022〜23", 90.0), ("b", 2, 0.10, 9.0, 0.0, "2022〜23", 0.0),         # b: 1番は確率が低い。2番は線に届かない
             ("c", 1, 0.25, 4.4, 0.0, "選ぶ", 0.0), ("c", 2, 0.10, 12.0, 0.0, "最後", 0.0)]
     table = pd.DataFrame(rows, columns=["race_id", "horse_no", "p", "win", "drift", "period", "back"]).assign(refund=False, date="2021-01-01")
-    table[close_value.COLUMN] = close_value.values(table["p"], table["win"], table["drift"])
+    table[close_value.COLUMN] = close_value.values(table["p"], table["win"], table["drift"], close_value.ANY)
     asked = {}
     monkeypatch.setattr(tally, "load", lambda target, form, teacher: asked.update(target=target, form=form, teacher=teacher) or table)
     found = aimed_record.picks_of(base.KOCHI_FINAL)
@@ -162,7 +177,7 @@ def test_交流重賞の成績は_全場と南関東の先生の平均の表か�
     rows = [("a", 1, 0.20, 6.0, -0.1, "2020〜21", 6.0), ("a", 2, 0.09, 30.0, 0.0, "2020〜21", 0.0),         # a: 2番は確率が低い。1番は、オッズが下がる見込みでも選ぶ
             ("b", 1, 0.50, 1.8, 0.0, "2022〜23", 1.8), ("c", 1, 0.25, 4.4, 0.0, "最後", 0.0)]              # b: 線に届かない
     table = pd.DataFrame(rows, columns=["race_id", "horse_no", "p", "win", "drift", "period", "back"]).assign(refund=False, date="2021-01-01")
-    table[close_value.COLUMN] = close_value.values(table["p"], table["win"], table["drift"])
+    table[close_value.COLUMN] = close_value.values(table["p"], table["win"], table["drift"], close_value.ANY)
     asked = {}
     monkeypatch.setattr(tally, "load", lambda target, form, teacher: asked.update(target=target, form=form, teacher=teacher) or table)
     found = aimed_record.picks_of(base.GRADED)
@@ -187,3 +202,15 @@ def test_報告の表の書き方() -> None:
     assert s05_report.lines_of([{"期間": "最後", "頭": 2}], ["期間", "頭"]) == ["| 期間 | 頭 |", "|---|---|", "| 最後 | 2 |", ""]
     table = horses().assign(period=["選ぶ"] * 5 + ["最後"] * 2, date=["2025-08-01"] * 5 + ["2026-05-01"] * 2)
     assert s05_report.race_counts(table).to_dict() == {"選ぶ": 2, "最後": 1} and list(s05_report.race_counts(table).index) == ["選ぶ", "最後"]
+
+
+def test_狙い馬の買い目の報告_形の名前と_単勝と複勝の成績の行() -> None:
+    names = [name for name, _ in s06_aimed_bets.near_shapes()]
+    assert names[0] == "期待値の線だけ（期待値 1.3 以上・確率 1% 以上）" and names[3] == "決まり（全部の条件）（期待値 1.3 以上・確率 3% 以上・オッズが下がらない見込み・固い型を除く）"
+    assert [rule for _, rule in s06_aimed_bets.near_shapes()][3] == close_value.RULES[base.SOUTH] and len(names) == 7
+    picks = tally.picked(horses()).assign(place_back=[2.5, 0.0])
+    row = s06_aimed_bets.row_of("ある期間", picks, 3)
+    assert (row["頭"], row["単勝"], row["複勝"], row["複勝の的中"], row["単勝＋複勝"]) == (2, 9.0, 1.25, 0.5, 5.125) and row["単勝の幅の下"] is None          # 頭数が少なければ、幅は出さない
+    assert s06_aimed_bets.row_of("無い期間", picks.head(0), 3) == {"期間": "無い期間", "頭": 0}
+    cash = s06_aimed_bets.money("架空", picks)
+    assert (cash["買った額"], cash["利益"], cash["月の数"], cash["黒字の月"], cash["買う馬のいる日"], cash["黒字の日の割合"]) == (400, 1650, 1, 1, 1, "100%")
