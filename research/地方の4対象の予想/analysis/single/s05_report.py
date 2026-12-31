@@ -6,7 +6,7 @@
 - 南関東 … 作り直した表（2022 年〜）と、通知と同じ値（盤。2024 年 7 月〜）の両方で数える。
 - 対象外（4対象でない全競馬場のレース。2024 年〜）… 同じ選び方が、別のレースでも成り立つかの確かめ。
 - 高知ファイナル・交流重賞 … 試した形と、その形を対象外のレースに当てた確かめ。
-- 高知ファイナル … 通知に入れた形を、発走前に作れる材料だけで作り直した表（s03_teacher.py の「通知の形」）で数える。
+- 高知ファイナル・交流重賞 … 通知に入れた形を、発走前に作れる材料だけで作り直した表（s03_teacher.py の「通知の形」）で数える。
 """
 
 from __future__ import annotations
@@ -15,7 +15,6 @@ import pandas as pd
 
 import aimed_record
 import places
-import s03_teacher
 import south_seen
 import tally
 
@@ -33,9 +32,12 @@ FORMS = ("both", "all", "south")
 #: 高知ファイナルと交流重賞で試した形（名前, 期待値の線, 確率の下限, オッズの動きの予想の下限）。
 KOCHI_SHAPE = ("期待値 1.0 以上・確率 3% 以上・オッズが下がらない見込み", 1.0, 0.03, 0.0)
 GRADED_SHAPES = (("期待値 1.0 以上・確率 10% 以上", 1.0, 0.10, None), ("期待値 1.0 以上・確率 15% 以上", 1.0, 0.15, None))
-SOUTH_SHAPE = (f"期待値 {close_value.LINE:g} 以上", close_value.LINE, close_value.CHANCE_MIN, None)
-#: 高知ファイナルの通知に入れた形と並べる、確率の線。
-KOCHI_CHANCES = (0.03, 0.05, 0.10)
+#: この報告が数える南関東の形（期待値の線だけ。通知の決まりは、これに条件を足したもので、確かめは s06_aimed_bets.py）。
+SOUTH_SHAPE = (f"期待値 {close_value.LINE:g} 以上", close_value.LINE, tally.BASE_CHANCE, None)
+#: 通知に入れた形と並べる、確率の線（対象ごと）。
+NEAR_CHANCES = {base.KOCHI_FINAL: (0.03, 0.05, 0.10), base.GRADED: (0.05, 0.10, 0.15)}
+#: 通知に入れた形の説明（先生の形・頭数）。
+NOTICE_WORDS = {base.KOCHI_FINAL: "先生は全場で学んだもの。", base.GRADED: "先生は、全場で学んだものと南関東で学んだものの平均（2020・2021 年は、南関東で学んだ先生が無いので、全場で学んだものだけ）。年に約 10 頭しかいない。"}
 SINGLE = "単勝"
 PERCENT = ("購入率", "勝率", "回収率", "除5", "除10", "幅の下", "幅の上")
 HEAD = ["期間", "頭", "購入率", "当たり", "見込みの当たり", "勝率", "回収率", "除5", "除10", "幅の下", "幅の上", "買う時刻のオッズ", "平均人気", "最大連敗"]
@@ -162,24 +164,27 @@ def small(target: str, specs: tuple) -> list[str]:
             "### 買う時刻を替えたとき", "", *wide(table, [(f"{title}・{minutes} 分前", tally.picked(tally.load(target, minutes, "all"), line, chance, stay)) for title, line, chance, stay in specs for minutes in BUY_MINUTES])]
 
 
-def kochi_notice() -> list[str]:
-    """高知ファイナルの、通知に入れた形。似た形（確率の線・オッズの動きの条件を変えたもの）も並べる（選んだ形だけが良く見えていないかを見るため）。"""
-    rule = close_value.RULES[base.KOCHI_FINAL]
-    table = tally.load(base.KOCHI_FINAL, form=aimed_record.KOCHI_FORM, teacher=s03_teacher.NOTICE)
-    near = [(f"確率 {chance:.0%} 以上・オッズの動きの条件{'あり' if stay is not None else 'なし'}", tally.picked(table, rule.line, chance, stay)) for chance in KOCHI_CHANCES for stay in (rule.stay, None)]
-    return [f"## {base.KOCHI_FINAL}: 通知に入れた形（発走前に作れる材料だけで作り直した表）", "",
-            f"締め切りの見立ての期待値が {rule.line:g} 以上・予想の勝つ確率が {rule.chance_min:.0%} 以上・オッズの動きの予想が {rule.stay:g} 以上（下がらない見込み）の馬のうち、いちばん高い馬。先生は全場で学んだもの。",
+def notice_shape(target: str) -> list[str]:
+    """高知ファイナル・交流重賞の、通知に入れた形。似た形（確率の線・オッズの動きの条件を変えたもの）も並べる（選んだ形だけが良く見えていないかを見るため）。"""
+    rule = close_value.RULES[target]
+    table = aimed_record.table_of(target)
+    stays = (rule.stay, None) if rule.stay is not None else (None, 0.0)
+    drift = f"・オッズの動きの予想が {rule.stay:g} 以上（下がらない見込み）" if rule.stay is not None else ""
+    near = [(f"確率 {chance:.0%} 以上・オッズの動きの条件{'あり' if stay is not None else 'なし'}", tally.picked(table, rule.line, chance, stay)) for chance in NEAR_CHANCES[target] for stay in stays]
+    return [f"## {target}: 通知に入れた形（発走前に作れる材料だけで作り直した表）", "",
+            f"締め切りの見立ての期待値が {rule.line:g} 以上・予想の勝つ確率が {rule.chance_min:.0%} 以上{drift}の馬のうち、いちばん高い馬。{NOTICE_WORDS[target]}",
             "発走前の通知は、馬連の時系列と、能力の予想の1つ（lgb_rank）を持たないので、その列を空にして学び、空にして数えた。",
-            "この形は、2020 年からの全部の年の結果を見てから選んだ（選ぶのに使っていない期間が無い）。下の「似た形」は、新しい年ほど低い。これからの成績は、ここの数字より下がる見込み。", "",
-            "### 成績（期間ごと）", "", *lines_of(by_period(table, aimed_record.kochi_picks()), HEAD),
+            "この形は、2020 年からの全部の年の結果を見てから選んだ（選ぶのに使っていない期間が無い）。これからの成績は、ここの数字より下がる見込み。", "",
+            "### 成績（期間ごと）", "", *lines_of(by_period(table, aimed_record.picks_of(target)), HEAD),
             "### 似た形（確率の線・オッズの動きの条件を変えたとき）", "", *wide(table, near)]
 
 
 def rules() -> list[str]:
     return ["# 単勝の狙い馬（締め切りの見立ての期待値で選ぶ）の成績", "",
             "締め切りの見立ての期待値 = 予想の勝つ確率 × 買う時刻の単勝オッズ × exp(締め切りまでのオッズの動きの予想)。",
-            f"単勝の狙い馬 = この値が {close_value.LINE:g} 以上の馬のうち、レースの中でいちばん高い馬（予想の勝つ確率 {close_value.CHANCE_MIN:.0%} 以上の馬だけ。notice/close_value.py）。これは南関東の決まり。",
-            f"{base.KOCHI_FINAL}の決まりは別（線が低く、確率とオッズの動きの条件が付く。下の「{base.KOCHI_FINAL}: 通知に入れた形」）。", "",
+            f"ここで数える南関東の形 = この値が {close_value.LINE:g} 以上の馬のうち、レースの中でいちばん高い馬（予想の勝つ確率 {tally.BASE_CHANCE:.0%} 以上の馬だけ）。"
+            "南関東の通知の決まり（notice/close_value.py）は、これに条件を足したもの（確かめは 狙い馬の買い目.md）。",
+            f"{base.KOCHI_FINAL}の決まりは別（線が低く、確率とオッズの動きの条件が付く。下の「{base.KOCHI_FINAL}: 通知に入れた形」）。{base.GRADED}の決まりも別（下の「{base.GRADED}: 通知に入れた形」）。", "",
             "- 回収率は、単勝を同じ額ずつ買ったとき。返還の馬は数えない。除5・除10 は、払戻の大きい 5 件・10 件を除いた回収率。",
             "- 見込みの当たりは、選んだ馬の予想の勝つ確率の合計。当たりの数がこれに近ければ、予想の確率は合っている。",
             "- 幅は、開催日を入れ替えて 2,000 回数え直した 95% の幅。",
@@ -187,7 +192,7 @@ def rules() -> list[str]:
 
 
 def main() -> None:
-    lines = [*rules(), *south_rebuilt(), *south_live(), *other_races(), *small(base.KOCHI_FINAL, (KOCHI_SHAPE, SOUTH_SHAPE)), *kochi_notice(), *small(base.GRADED, (*GRADED_SHAPES, SOUTH_SHAPE))]
+    lines = [*rules(), *south_rebuilt(), *south_live(), *other_races(), *small(base.KOCHI_FINAL, (KOCHI_SHAPE, SOUTH_SHAPE)), *notice_shape(base.KOCHI_FINAL), *small(base.GRADED, (*GRADED_SHAPES, SOUTH_SHAPE)), *notice_shape(base.GRADED)]
     OUT.write_text("\n".join(lines), encoding="utf-8", newline="\n")
     print(f"書いた: {OUT}")
 

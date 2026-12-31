@@ -43,6 +43,7 @@ import pipeline  # noqa: E402
 import sheet_banei  # noqa: E402
 import stage2  # noqa: E402
 import strategy  # noqa: E402
+import table_values  # noqa: E402
 from live_race import LiveRace  # noqa: E402
 from material import COLUMNS, Material  # noqa: E402
 
@@ -151,6 +152,24 @@ class OneRaceTables:
         return out.astype({"p": "float32", "ev": "float32", "odds_hat": "float32", "a": "int8", "b": "int8", "c": "int8"})
 
 
+def single_values(table: pd.DataFrame) -> dict[int, float]:
+    """馬番 → 単勝の期待値（組の表の値。判断が買う馬を選ぶのに使ったもの）。"""
+    single = table[table["ticket"] == "単勝"]
+    return {int(number): float(value) for number, value in zip(single["a"], single["ev"]) if pd.notna(value)}
+
+
+def place_values(race: LiveRace, material: Material, part: pd.DataFrame) -> dict[int, float]:
+    """馬番 → 複勝の期待値（通知に出す3着以内率（7頭以下の発売は連対率）× 確定の払戻の見込み）。``part`` は判断に渡した馬の表。
+
+    組の表にある複勝の値は使わない（払戻の見込みが仮の式で、高めに出る）。券種の部品の見込みを使う。
+    """
+    seen, pairs, _ = odds.live(base.BANEI, "最後", base.MAIN_MINUTES)
+    seen, pairs = seen[seen["race_id"] == race.race_id], pairs[pairs["race_id"] == race.race_id]
+    frames = dict(zip(part["horse_no"].astype(int), part["waku"].astype(int)))
+    chance = table_values.place_chance(material.horses, table_values.field_size(race.race_id, len(material.horses)))
+    return table_values.place(chance, seen, pairs if len(pairs) else None, frames, base.BANEI, base.MAIN_MINUTES, race.day)
+
+
 def no_forecast(race: LiveRace, reason: str) -> Material:
     made = decision.Decision(race.race_id, base.BANEI, {}, [], decision.SKIP, "－", [reason])
     return Material(made, pd.DataFrame(columns=list(COLUMNS)), set())
@@ -180,7 +199,8 @@ def decide(race: LiveRace) -> Material:
 
     for (horses, pairs), stale in ((forms[last.FORM], False), (backup, True)):
         part = horses[horses["race_id"] == race.race_id]
-        pairs = pairs[(pairs["race_id"] == race.race_id) & pairs["ticket"].isin(list(strategy.PLAN.tickets))]
+        whole = pairs[pairs["race_id"] == race.race_id]
+        pairs = whole[whole["ticket"].isin(list(strategy.PLAN.tickets))]
         if part.empty or pairs.empty:
             continue
         made = strategy.decide(race.race_id, part, pairs, on_sale, strategy.PLAN, None, stale)
@@ -188,5 +208,9 @@ def decide(race: LiveRace) -> Material:
         if wrong:
             raise ValueError(f"{race.race_id}: {wrong}")
         NOTES["オッズ"] = "古いか無い（オッズを使わない形で印だけ）" if stale else "買う時刻に届いていた発表"
-        return sheet_banei.material(part, made, set(on_sale))
+        material = sheet_banei.material(part, made, set(on_sale))
+        if stale:
+            return material
+        placed = table_values.safely(lambda: place_values(race, material, part), NOTES, table_values.PLACE_NOTE)
+        return table_values.attach(material, table_values.safely(lambda: single_values(whole), NOTES, table_values.WIN_NOTE), placed)
     return no_forecast(race, "買う時刻のオッズか独自予想がそろわない")

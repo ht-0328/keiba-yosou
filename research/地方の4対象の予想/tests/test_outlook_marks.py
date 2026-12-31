@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import sys
 from pathlib import Path
 
@@ -62,12 +63,28 @@ def test_混戦で単勝の狙い馬がいれば_買う馬でなくその馬が�
     assert outlook_marks.shown(skipped, table)[6] == "◎"
 
 
-def test_固いレースの単勝の狙い馬は_本命にせず_上の5頭にいなければ星() -> None:
+def test_大井の固いレースの単勝の狙い馬は_本命にせず_上の5頭にいなければ星() -> None:
+    table = horses().assign(**{close_value.COLUMN: [0.8, 0.9, 1.1, 1.19, 1.0, 1.25, 1.21, np.nan]})          # 大井の線（1.2）を超えるのは 6番と 7番
+    judged = decision.Decision("2026010144190101", base.SOUTH, {4: "◎"}, [("単勝", 4, 0, 0, 100)], decision.NORMAL, "B", ["理由"])          # 9〜10 文字目が大井の番号
+    assert outlook_marks.shown(judged, table) == {1: "◎", 2: "○", 3: "▲", 4: "△", 5: "△", 6: "☆"}
+    assert outlook_marks.shown(dataclasses.replace(judged, race_id="2026010145190101"), table) == {1: "◎", 2: "○", 3: "▲", 4: "△", 5: "△"}          # 川崎なら、狙い馬はいない
+    even = horses(EVEN).assign(**{close_value.COLUMN: table[close_value.COLUMN]})
+    assert outlook_marks.own_pick(judged, even) == 6 and outlook_marks.shown(judged, even)[6] == "◎"          # 混戦なら、狙い馬が本命
+
+
+def test_南関東の固いレースには_単勝の狙い馬がいない_印は勝つ確率の順のまま() -> None:
     table = horses().assign(**{close_value.COLUMN: [0.8, 0.9, 1.1, 1.2, 1.0, 1.5, 1.35, np.nan]})
     found = outlook_marks.shown(made({4: "◎"}, [("単勝", 4, 0, 0, 100)], base.SOUTH), table)
+    assert found == {1: "◎", 2: "○", 3: "▲", 4: "△", 5: "△"}          # 線を超える 6番にも、☆ を付けない
+
+
+def test_固いレースの単勝の狙い馬は_本命にせず_上の5頭にいなければ星() -> None:
+    """固い型でも狙い馬を選ぶ対象（高知ファイナル）の印。"""
+    table = horses().assign(**{close_value.COLUMN: [0.8, 0.9, 1.1, 1.2, 1.0, 1.5, 1.35, np.nan]})
+    found = outlook_marks.shown(made({4: "◎"}, [("単勝", 4, 0, 0, 100)], base.KOCHI_FINAL), table)
     assert found == {1: "◎", 2: "○", 3: "▲", 4: "△", 5: "△", 6: "☆"}
     near = table.assign(**{close_value.COLUMN: [0.8, 0.9, 1.6, 1.2, 1.0, 1.5, 1.35, np.nan]})          # 狙い馬（3番）が上の5頭にいれば、勝つ確率の印のまま
-    assert outlook_marks.shown(made({4: "◎"}, [("単勝", 4, 0, 0, 100)], base.SOUTH), near) == {1: "◎", 2: "○", 3: "▲", 4: "△", 5: "△"}
+    assert outlook_marks.shown(made({4: "◎"}, [("単勝", 4, 0, 0, 100)], base.KOCHI_FINAL), near) == {1: "◎", 2: "○", 3: "▲", 4: "△", 5: "△"}
 
 
 def test_線を超える馬がいなければ_決めた方式の買う馬のまま() -> None:

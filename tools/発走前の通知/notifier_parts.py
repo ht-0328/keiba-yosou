@@ -18,6 +18,7 @@ from 発走前の通知.background_program import BackgroundProgram
 from 発走前の通知.banei_forecast_runner import BaneiForecastRunner
 from 発走前の通知.banei_forecast_store import BaneiForecastStore
 from 発走前の通知.banei_race_message import BaneiRaceMessage
+from 発走前の通知.banei_trifecta import BaneiTrifecta
 from 発走前の通知.database_snapshot import DatabaseSnapshot
 from 発走前の通知.day_notifier_protocols import DayResults, Fetcher, Message, Prepared, Runner, SavedAt, Schedule, Win5
 from 発走前の通知.figure_cache_copy import FigureCacheCopy
@@ -92,7 +93,8 @@ class NotifierParts:
         ばんえい（帯広）のレースも同じ一覧に入れ、予想・文・保存先だけを道具「ばんえいの予想」のものに振り分ける（取り込みは地方と同じ nvstore）。
         その日の成績は、勝負のレースの買い目（直前の買い目）の成績（``LocalDayResults``。その日と通算）。
         4対象（ばんえい・交流重賞・高知ファイナル・南関東）のレースは、研究「地方の4対象の予想」の決めた方式の判断を、これまでの予想と同時に作り
-        （``Local4Runner``。朝にその準備もする）、通知の文をその判断のものに差し替える（``Local4Message``）。これまでの予想は記録に残すだけになる。
+        （``Local4Runner``。朝にその準備もする）、通知の文をその判断のものに差し替える（``Local4Message``）。これまでの予想は記録に残すだけになる
+        （ばんえいの予想の3連単の推奨買目だけは、4対象の通知に添える。``BaneiTrifecta``）。
         その日の成績には、4対象の通知した買い目の成績を足す（``Local4DayResults``）。"""
         store = LocalForecastStore()
         local4 = Local4Store()
@@ -103,6 +105,7 @@ class NotifierParts:
         return cls(schedule=schedule, fetcher=StoreFetcher.local(history=store.odds_history_path),
                    runner=Local4Runner(VenueRoutedRunner(LocalForecastRunner(store=store, facts_cache=FACTS_CACHE_FOLDER), BaneiForecastRunner(store=banei_store)),
                                        store=local4),
-                   message=Local4Message(VenueRoutedMessage(message, BaneiRaceMessage(banei_store)), local4, styles=RaceStyles.local()),
+                   message=Local4Message(VenueRoutedMessage(message, BaneiRaceMessage(banei_store)), local4, styles=RaceStyles.local(),
+                                         trifecta=BaneiTrifecta(banei_store)),
                    store=Local4SavedAt(VenueRoutedStore(store, banei_store), local4),
                    results=Local4DayResults(LocalDayResults(), store=local4))

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import sys
 from pathlib import Path
 
@@ -96,22 +97,49 @@ def test_本命の単勝の過去の成績は_型と単勝を買うかで選ん�
     assert notice_text.single_lines(sheet(made(TRIFECTA), table)) == []          # 数えた値が無ければ出さない
 
 
+def test_大井のレースの狙い馬は_大井だけの決まりの言い方と成績で出す_固い型でも出す() -> None:
+    chances = [0.45, 0.17, 0.12, 0.10, 0.07, 0.05, 0.03, 0.01]          # 固い
+    table = horses().assign(p_win=chances, ev_close=[0.8, 0.9, 1.0, 1.1, 1.0, 1.25, 1.2, np.nan])          # 大井の線（1.2）を超えるのは 6番と 7番。南関東の線（1.3）には届かない
+    oi_names = [top_single.aimed_key(name, close_value.OI) for name in (top_single.AIMED, top_single.AIMED_PLACE)]
+    records = {top_single.AIMED: "南関東の狙い馬の成績", top_single.AIMED_PLACE: "南関東の狙い馬の複勝の成績", oi_names[0]: "大井の狙い馬の成績", oi_names[1]: "大井の狙い馬の複勝の成績", "固い・単勝は買わない": "固い ◎ の成績"}
+    judged = dataclasses.replace(made(TRIFECTA, target=base.SOUTH), race_id="2026010144120611")          # 9〜10 文字目が大井の番号
+    one = RaceSheet("大井", 12, "架空の競走", "20:50", judged, table, SOLD, "20:36", roughness.judge(0.5, (0.2, 0.4)), "過去の成績の行", records)
+    rule = close_value.rule_of(base.SOUTH, judged.race_id)
+    assert notice_text.aimed_lines(one) == [f"単勝の狙い馬: 6番（{rule.means}）", "大井の狙い馬の成績", "大井の狙い馬の複勝の成績"] and rule.means != notice_text.AIMED_MEANS
+    bet = "狙い馬の買い目: 単勝 6番・複勝 6番 各 100円（合計 200円。上の買い目とは別に、単勝の狙い馬で買う分）"
+    assert notice_text.aimed_bet_lines(one) == [bet] and bet in notice_text.text(one).split("\n") and "3連単・4点・合計 400円" in notice_text.text(one)
+    assert notice_text.type_lines(one)[-2] == "固い ◎ の成績"          # 固い型の ◎（勝つ確率の順の 3番）は狙い馬でないので、型ごとの ◎ の成績の行も出す
+    bare = dataclasses.replace(one, single_records={top_single.AIMED: "南関東の狙い馬の成績", top_single.AIMED_PLACE: "南関東の狙い馬の複勝の成績"})
+    assert notice_text.aimed_lines(bare) == [f"単勝の狙い馬: 6番（{rule.means}）"]          # 大井の成績が置き場に無ければ、南関東の決まりの成績を代わりに出さない
+    kawasaki = dataclasses.replace(one, venue="川崎", decision=dataclasses.replace(judged, race_id="2026010145120611"))
+    assert notice_text.aimed_lines(kawasaki) == [] and notice_text.aimed_bet_lines(kawasaki) == []          # 同じ馬の表でも、ほかの競馬場は南関東の決まり（固い型では選ばない）
+
+
 def test_単勝の狙い馬がいれば_型の行の下に_その馬と選び方の成績を出す() -> None:
     chances = [0.30, 0.25, 0.15, 0.10, 0.08, 0.06, 0.04, 0.02]          # 混戦
     table = horses().assign(p_win=chances, ev_close=[0.8, 0.9, 1.0, 1.1, 1.0, 1.4, 1.2, np.nan])          # 狙い馬は 6番。◎ になる
-    records = {top_single.AIMED: "狙い馬の成績", "混戦・単勝は買わない": "単勝は買わない ◎ の成績", "固い・単勝は買わない": "固い ◎ の成績"}
+    records = {top_single.AIMED: "狙い馬の成績", top_single.AIMED_PLACE: "狙い馬の複勝の成績", "混戦・単勝は買わない": "単勝は買わない ◎ の成績", "固い・単勝は買わない": "固い ◎ の成績"}
     one = RaceSheet("大井", 12, "架空の競走", "20:50", made(TRIFECTA, target=base.SOUTH), table, SOLD, "20:36", roughness.judge(0.5, (0.2, 0.4)), "過去の成績の行", records)
     lines = notice_text.text(one).split("\n")
     at = next(index for index, line in enumerate(lines) if line.startswith("レースの型: 混戦"))
     assert lines[at].endswith("◎ は期待値で選んだ馬（6番）") and lines[at + 1] == f"単勝の狙い馬: 6番（{notice_text.AIMED_MEANS}）"
-    assert lines[at + 2] == "狙い馬の成績" and lines[at + 3] == notice_text.MARK_NOTE          # ◎ が狙い馬なら、型ごとの ◎ の成績の行は出さない
+    assert lines[at + 2:at + 5] == ["狙い馬の成績", "狙い馬の複勝の成績", notice_text.MARK_NOTE]          # ◎ が狙い馬なら、型ごとの ◎ の成績の行は出さない。南関東は、複勝の成績も出す
+    bet = "狙い馬の買い目: 単勝 6番・複勝 6番 各 100円（合計 200円。上の買い目とは別に、単勝の狙い馬で買う分）"
+    assert lines[lines.index("- 根拠: 理由の文") + 1] == bet and notice_text.aimed_bets(one) == [("単勝", 6, 0, 0, 100), ("複勝", 6, 0, 0, 100)]          # 決めた方式の買い目の下に、別の買い目として出す
+    assert "3連単・4点・合計 400円" in notice_text.text(one)          # 決めた方式の買い目は、1点も変えない
+    assert notice_text.aimed_card_lines(one) == ["狙い馬の単勝: 6 100円", "狙い馬の複勝: 6 100円"]          # 画像の買い目の欄には、券種ごとの短い行
+    both = RaceSheet("大井", 12, "架空の競走", "20:50", made([*TRIFECTA, ("単勝", 6, 0, 0, 100)], target=base.SOUTH), table, SOLD, "20:36", roughness.judge(0.5, (0.2, 0.4)), "", records)
+    assert notice_text.aimed_bet_lines(both) == [bet.removesuffix("）") + "。単勝 6番は上の買い目にもあるので、合わせて 200円）"]          # 決めた方式も同じ単勝を買うときは、重なることを添える
+    skipped = RaceSheet("大井", 12, "架空の競走", "20:50", made([], decision.SKIP, base.SOUTH), table, SOLD, "20:36", roughness.judge(0.5, (0.2, 0.4)), "", records)
+    assert notice_text.bet_part(skipped) == ["買い目: 見送り", "- 理由: 理由の文", bet]          # 決めた方式が見送りでも、狙い馬の買い目は出す
     firm = RaceSheet("大井", 12, "架空の競走", "20:50", made(TRIFECTA, target=base.SOUTH), table.assign(p_win=[0.45, 0.17, 0.12, 0.10, 0.07, 0.05, 0.03, 0.01]), SOLD, "20:36",
                      roughness.judge(0.5, (0.2, 0.4)), "過去の成績の行", records)
-    assert notice_text.type_lines(firm)[1:4] == [f"単勝の狙い馬: 6番（{notice_text.AIMED_MEANS}）", "狙い馬の成績", "固い ◎ の成績"]          # 固い型の ◎ は別の馬。両方の行を出す
+    assert notice_text.type_lines(firm)[1] == "固い ◎ の成績" and notice_text.aimed_lines(firm) == [] and notice_text.aimed_bet_lines(firm) == []          # 固い型のレースには、狙い馬も、狙い馬の買い目も無い
     assert notice_text.aimed_lines(sheet(made(TRIFECTA))) == []          # 締め切りの見立ての期待値の無い対象には出さない
     kochi = RaceSheet("高知", 12, "架空の競走", "20:50", made(TRIFECTA, target=base.KOCHI_FINAL), table.assign(ev_close=[0.8, 0.9, 1.0, 1.1, 1.0, 1.25, 1.2, np.nan]), SOLD, "20:36",
                       roughness.judge(0.5, (0.2, 0.4)), "過去の成績の行", records)
     assert notice_text.aimed_lines(kochi) == [f"単勝の狙い馬: 6番（{close_value.RULES[base.KOCHI_FINAL].means}）", "狙い馬の成績"]          # 高知ファイナルは線が 1.0 で、言い方も別
+    assert notice_text.aimed_bet_lines(kochi) == [] and "狙い馬の買い目" not in notice_text.text(kochi)          # 高知ファイナルの狙い馬は印だけ（買い目も、複勝の成績の行も無い）
     south = RaceSheet("大井", 12, "架空の競走", "20:50", made(TRIFECTA, target=base.SOUTH), kochi.horses, SOLD, "20:36", roughness.judge(0.5, (0.2, 0.4)), "過去の成績の行", records)
     assert notice_text.aimed_lines(south) == []          # 同じ値でも、南関東の線（1.3）には届かない
 

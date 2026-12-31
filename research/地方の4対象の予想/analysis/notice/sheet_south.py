@@ -25,7 +25,7 @@ from material import Material  # noqa: E402
 def horses_of(part: pd.DataFrame) -> pd.DataFrame:
     """``part`` は1レースの馬の表（horse_no・p・odds・rank）。オッズが古いレースでは、その古い値と順位のまま（発表の時刻を通知に添える）。
 
-    締め切りの見立ての期待値（close_value.COLUMN）の列があれば、そのまま渡す（単勝の狙い馬を決めるのに使う）。
+    単勝の狙い馬を選ぶ値（close_value.COLUMN。締め切りの見立ての期待値。大井のレースは、今のオッズの期待値）の列があれば、そのまま渡す（単勝の狙い馬を決めるのに使う）。
     """
     order = pool_order.order(part["p"].to_numpy(float), part["horse_no"].astype(int).to_numpy(), base.SOUTH)
     first, second, third = order.sum(axis=(1, 2)), order.sum(axis=(0, 2)), order.sum(axis=(0, 1))

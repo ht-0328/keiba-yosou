@@ -54,6 +54,18 @@ class RaceKind:
         return f"{self.name}（予想の勝つ見込み: 1位の馬 {self.chance:.0%}・{HOLE_RANK}番人気以下の合計 {self.outsiders:.0%}）→ ◎ は{way}"
 
 
+def top_chance(chance: pd.Series, race: pd.Series) -> pd.Series:
+    """レースごとの、勝つ確率1位の馬の確率（レースの中で足して 1 にそろえたもの。race_id が索引）。確率の欠けた馬のいるレースは空（NaN）。"""
+    total = chance.groupby(race).transform(lambda part: part.sum(min_count=len(part)))
+    return (chance / total).groupby(race).max()
+
+
+def firm(chance: pd.Series) -> bool | None:
+    """1レースが固い型か（``chance`` は走る馬の勝つ確率）。確率の欠けた馬がいて決められなければ None。"""
+    top = top_chance(chance.astype(float).reset_index(drop=True), pd.Series("", index=range(len(chance))))
+    return None if top.empty or top.isna().iloc[0] else bool(top.iloc[0] >= FIRM_LINE)
+
+
 def first(rows: pd.DataFrame, by: str) -> pd.Series:
     """レースごとに、``by`` の値がいちばん高い馬の馬番（同じ値なら、勝つ確率の高い馬、人気の上の馬、馬番の小さい馬）。"""
     ordered = rows.sort_values(["race_id", by, "p", "rank", "horse_no"], ascending=[True, False, False, True, True], kind="stable")

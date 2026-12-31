@@ -26,6 +26,9 @@ KIND_NOTE = {decision.NORMAL: "", decision.FALLBACK: "（代わりの買い目�
 MARK_NOTE = "○▲△△ は ◎ を除いた勝つ見込みの順。買い目は期待値と当たりやすさで別に選ぶ"
 #: 単勝の狙い馬の決め方（通知に出す言い方。南関東の分。対象ごとの言い方は close_value.RULES が持つ）。
 AIMED_MEANS = close_value.RULES[base.SOUTH].means
+#: 狙い馬の買い目の行の見出しと、決めた方式の買い目との関係の断り。
+AIMED_BETS = "狙い馬の買い目"
+AIMED_BETS_NOTE = "上の買い目とは別に、単勝の狙い馬で買う分"
 #: 型を決められないときの1行。
 NO_TYPE = "レースの型: －（人気かオッズの無い馬がいるので決めない。◎ は勝つ見込み1位の馬）"
 NO_CHANCE = "レースの型: －（勝つ見込みを作れなかったので決めない。印は買い目の印で、◎ は買う馬）"
@@ -71,10 +74,15 @@ def bet_lines(sheet: RaceSheet) -> list[str]:
 def bet_part(sheet: RaceSheet) -> list[str]:
     made = sheet.decision
     if made.kind == decision.SKIP:
-        return ["買い目: 見送り", *(f"- 理由: {reason}" for reason in made.reasons)]
+        return ["買い目: 見送り", *(f"- 理由: {reason}" for reason in made.reasons), *aimed_bet_lines(sheet)]
     total = sum(bet[4] for bet in made.bets)
     kinds = "・".join(dict.fromkeys(bet[0] for bet in made.bets))
-    return [f"買い目{KIND_NOTE[made.kind]}: {kinds}・{len(made.bets)}点・合計 {total:,}円", *bet_lines(sheet), *(f"- 根拠: {reason}" for reason in made.reasons)]
+    return [f"買い目{KIND_NOTE[made.kind]}: {kinds}・{len(made.bets)}点・合計 {total:,}円", *bet_lines(sheet), *(f"- 根拠: {reason}" for reason in made.reasons), *aimed_bet_lines(sheet)]
+
+
+def aimed_card_lines(sheet: RaceSheet) -> list[str]:
+    """全頭の表の画像の買い目の欄に出す、狙い馬の買い目の行（券種ごとに1行。例「狙い馬の単勝: 6 100円」）。決めた方式の買い目の行（``bet_lines``）と同じ書き方にする。"""
+    return [f"狙い馬の{ticket}: {number} {stake:,}円" for ticket, number, _, _, stake in aimed_bets(sheet)]
 
 
 def type_lines(sheet: RaceSheet) -> list[str]:
@@ -88,17 +96,39 @@ def type_lines(sheet: RaceSheet) -> list[str]:
 
 
 def aimed_lines(sheet: RaceSheet) -> list[str]:
-    """単勝の狙い馬（close_value.py。南関東と高知ファイナル）の行と、その選び方の単勝の過去の成績の行。狙い馬のいないレースには出さない。
+    """単勝の狙い馬（close_value.py。南関東・高知ファイナル・交流重賞）の行と、その選び方の単勝の過去の成績の行。狙い馬のいないレースには出さない。
 
     期待値の数字は文に入れない（買い目の根拠の期待値・全頭の表の単勝の期待値とは別の計算なので、並ぶと食い違って見える）。
     """
-    target = sheet.decision.target
-    aimed = close_value.pick(sheet.horses, target)
+    made = sheet.decision
+    aimed = close_value.pick(sheet.horses, made.target, made.race_id)
     if aimed is None:
         return []
-    head = f"{top_single.AIMED}: {aimed}番（{close_value.RULES[target].means}）"
-    record = sheet.single_records.get(top_single.AIMED)
-    return [head, record] if record else [head]
+    rule = close_value.rule_of(made.target, made.race_id)
+    head = f"{top_single.AIMED}: {aimed}番（{rule.means}）"
+    records = [sheet.single_records.get(top_single.aimed_key(top_single.AIMED, rule.place))]          # 競馬場だけの決まりのレースには、その決まりの成績
+    if aimed_bets(sheet):          # 複勝の成績は、狙い馬の買い目のある対象にだけ出す
+        records.append(sheet.single_records.get(top_single.aimed_key(top_single.AIMED_PLACE, rule.place)))
+    return [head, *(record for record in records if record)]
+
+
+def aimed_bets(sheet: RaceSheet) -> list[tuple[str, int, int, int, int]]:
+    """狙い馬の買い目（南関東。close_value.bets）。決めた方式の買い目（``sheet.decision.bets``）とは別の買い目で、見送りのレースにも出る。"""
+    return close_value.bets(sheet.horses, sheet.decision.target, sheet.sold, sheet.decision.race_id)
+
+
+def aimed_bet_lines(sheet: RaceSheet) -> list[str]:
+    """狙い馬の買い目の1行。例「狙い馬の買い目: 単勝 6番・複勝 6番 各 100円（合計 200円。上の買い目とは別に、単勝の狙い馬で買う分）」。無ければ空。
+
+    決めた方式の買い目に同じ買い目（その馬の単勝）があれば、重なることと、合わせた額を添える（どちらの買い目も減らさない。成績は別々に数える）。
+    """
+    bets = aimed_bets(sheet)
+    if not bets:
+        return []
+    names = "・".join(f"{ticket} {number}番" for ticket, number, *_ in bets)
+    own = {tuple(bet[:4]): bet[4] for bet in sheet.decision.bets}
+    twice = "".join(f"。{bet[0]} {bet[1]}番は上の買い目にもあるので、合わせて {bet[4] + own[tuple(bet[:4])]:,}円" for bet in bets if tuple(bet[:4]) in own)
+    return [f"{AIMED_BETS}: {names} 各 {bets[0][4]:,}円（合計 {sum(bet[4] for bet in bets):,}円。{AIMED_BETS_NOTE}{twice}）"]
 
 
 def single_lines(sheet: RaceSheet) -> list[str]:
@@ -107,7 +137,7 @@ def single_lines(sheet: RaceSheet) -> list[str]:
     ◎ が単勝の狙い馬のレースには出さない（成績は、狙い馬の行が言う）。
     """
     found = sheet.race_kind
-    if found is None or close_value.pick(sheet.horses, sheet.decision.target) == found.top:
+    if found is None or close_value.pick(sheet.horses, sheet.decision.target, sheet.decision.race_id) == found.top:
         return []
     record = sheet.single_records.get(top_single.key(found.name, top_single.bought(sheet.decision, found.top)))
     return [record] if record else []

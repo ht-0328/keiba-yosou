@@ -6,7 +6,8 @@
 - 期間の全レースの表を作り直さない。判断する1レースの行だけを作り、学び直しの要らないもの（月ごとのモデルと係数）は置いたものを使う（south_models）。
 - 結果の列（着順・確定オッズ・払戻）は、どの段にも空で渡す。
 - 印の空きを埋める（south_marks）。決めた方式の印は買う組の馬にだけ付くので、使っていない ○▲△△ を、印の無い馬に勝つ確率の高い順に付ける。買い目は変えない。
-通知に渡す馬の表には、盤から出した締め切りの見立ての期待値（notice/close_value.py）を足す。通知の ◎ と単勝の狙い馬に使うだけで、買い目には使わない。
+通知に渡す馬の表には、盤から出した、単勝の狙い馬を選ぶ値（notice/close_value.py。締め切りの見立ての期待値。大井のレースは、今のオッズの期待値）を足す。通知の ◎ と単勝の狙い馬に使うだけで、買い目には使わない。
+全頭の表に出す単勝と複勝の期待値（table_values.py）も足す。単勝は、買う馬を選ぶのに使った値付けの値。複勝は同じ作りの値で、買い目には使わない。
 オッズの発表が1つも届いていないレースは、市場の見立てから作る予想が作れないので、買い目は出さず、オッズを使わない能力の予想の順に印だけを付ける。
 """
 
@@ -35,6 +36,7 @@ import south_deck
 import south_marks
 import south_materials
 import south_models
+import table_values
 from arrival import key_of
 from live_race import LiveRace
 from material import Material
@@ -171,11 +173,29 @@ def without_odds(race: LiveRace, facts: pd.DataFrame, reason: str) -> Material:
     return sheet_south.material(horses, made, frozenset(sold.loc[sold["sold"] == 1, "ticket"]))
 
 
-def with_close_value(horses: pd.DataFrame, now: pd.DataFrame) -> pd.DataFrame:
-    """判断に渡した馬の表に、締め切りの見立ての期待値を足す。``now`` は盤（断面が古くない馬だけ）。盤に無い馬（オッズが古いレースの馬）は空。"""
-    value = close_value.values(now["p_close"], now["win"], now["drift_all"])
+def with_close_value(horses: pd.DataFrame, now: pd.DataFrame, race_id: str = "") -> pd.DataFrame:
+    """判断に渡した馬の表に、単勝の狙い馬を選ぶ値（そのレースの決まりの値。大井は今のオッズの期待値、ほかは締め切りの見立ての期待値）を足す。
+
+    ``now`` は盤（断面が古くない馬だけ）。盤に無い馬（オッズが古いレースの馬）は空。
+    """
+    value = close_value.values(now["p_close"], now["win"], now["drift_all"], close_value.rule_of(base.SOUTH, race_id))
     found = dict(zip(now["horse_no"].astype(int), value))
     return horses.assign(**{close_value.COLUMN: horses["horse_no"].astype(int).map(found).astype(float)})
+
+
+def single_values(options: pd.DataFrame) -> dict[int, float]:
+    """馬番 → 単勝の期待値（値付けの値。判断が買う馬を選ぶのに使ったもの）。"""
+    single = options[options["ticket"] == "単勝"]
+    return {int(number): float(value) for number, value in zip(single["a"], single["ev"]) if pd.notna(value)}
+
+
+def place_values(race: LiveRace, material: Material, now: pd.DataFrame) -> dict[int, float]:
+    """馬番 → 複勝の期待値（通知に出す3着以内率（7頭以下の発売は連対率）× 確定の払戻の見込み）。``now`` は盤。"""
+    seen, pairs, _ = odds.live(base.SOUTH, ahead.LAST, MINUTES)
+    seen, pairs = seen[seen["race_id"] == race.race_id], pairs[pairs["race_id"] == race.race_id]
+    frames = dict(zip(now["horse_no"].astype(int), now["frame_no"].astype(int)))
+    chance = table_values.place_chance(material.horses, table_values.field_size(race.race_id, len(material.horses)))
+    return table_values.place(chance, seen, pairs if len(pairs) else None, frames, base.SOUTH, MINUTES, now["race_date"].iloc[0])
 
 
 def timed(name: str, started: float) -> float:
@@ -212,9 +232,12 @@ def decide(race: LiveRace) -> Material:
         return without_odds(race, facts, NO_PRICE)
     if made[0].kind != decision.NORMAL:
         NOTES["見送りの理由"] = made[0].reasons[0]
-    horses = with_close_value(given.horses[race.race_id], now)
+    horses = with_close_value(given.horses[race.race_id], now, race.race_id)
     shown = dataclasses.replace(made[0], marks=south_marks.filled(made[0].marks, horses))
-    return sheet_south.material(horses, shown, given.sold.get(race.race_id, frozenset()))
+    material = sheet_south.material(horses, shown, given.sold.get(race.race_id, frozenset()))
+    with contextlib.redirect_stdout(sys.stderr):
+        placed = table_values.safely(lambda: place_values(race, material, now), NOTES, table_values.PLACE_NOTE)
+    return table_values.attach(material, table_values.safely(lambda: single_values(options), NOTES, table_values.WIN_NOTE), placed)
 
 
 def warm(day: str) -> None:

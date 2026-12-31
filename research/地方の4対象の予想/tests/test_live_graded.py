@@ -151,3 +151,43 @@ def test_見立ての確率は_オッズの無い馬には付けない(tmp_path)
     win = {number: odds for number, odds in zip(race["horse_no"], race["final_win"]) if number != 3}
     found = graded_outlook.chances(model, race, win)
     assert 3 not in found and sum(found.values()) == pytest.approx(1.0)
+
+
+class FakeProcess:
+    """別のプロセスの代わり（すぐ終わる）。"""
+
+    def wait(self, timeout: float | None = None) -> int:
+        return 0
+
+    def poll(self) -> int | None:
+        return 0
+
+
+def test_判断は_買う時刻のオッズが使えないときと_発表の無いときは_狙い馬の値を使わない(monkeypatch, tmp_path):
+    import aimed_run
+    import close_value
+    import decision
+    import live_graded
+    from live_race import LiveRace
+    from material import Material
+
+    def material() -> Material:
+        horses = pd.DataFrame({"horse_no": [1, 2, 3], "rank": [1.0, 2.0, 3.0], "odds": [2.0, 4.0, 9.0], "p_win": [0.5, 0.3, 0.2], "p_top2": [0.7, 0.6, 0.4], "p_top3": [0.9, 0.8, 0.7]})
+        return Material(decision.Decision("2026122944140411", "交流重賞", {1: "◎"}, [("複勝", 1, 0, 0, 100)], decision.NORMAL, "B", ["根拠"]), horses, frozenset({"単勝", "複勝"}))
+
+    out, race = tmp_path / "aimed.json", LiveRace("2026122944140411", "2026-12-29", "交流重賞", 940, None)
+    body = '{"馬": [{"horse_no": 2, "ev_close": 1.1}, {"horse_no": 3, "ev_close": null}], "記録": {"先生の形": "both"}}'
+    out.write_text(body, encoding="utf-8")
+    asked = []
+    monkeypatch.setattr(aimed_run, "start", lambda race, folder: asked.append(folder) or (FakeProcess(), out))
+    monkeypatch.setattr(live_graded, "decided", lambda race: (material(), True))
+    found = live_graded.decide(race)
+    assert found.horses[close_value.COLUMN].iloc[1] == 1.1 and found.horses[close_value.COLUMN].iloc[[0, 2]].isna().all() and not out.exists()          # 読んだら消す
+    assert found.decision.bets == material().decision.bets and live_graded.NOTES[aimed_run.NOTE] == {"先生の形": "both"}          # 買い目は変えない
+    assert asked == [live_graded.AIMED_FOLDER] and live_graded.AIMED_FOLDER.name == "交流重賞"
+    out.write_text(body, encoding="utf-8")
+    monkeypatch.setattr(live_graded, "decided", lambda race: (material(), False))
+    assert close_value.COLUMN not in live_graded.decide(race).horses and "使わない" in live_graded.NOTES[aimed_run.NOTE] and not out.exists()
+    monkeypatch.setattr(aimed_run, "start", lambda race, folder: None)
+    monkeypatch.setattr(live_graded, "decided", lambda race: (material(), True))
+    assert close_value.COLUMN not in live_graded.decide(race).horses and "作らなかった" in live_graded.NOTES[aimed_run.NOTE]

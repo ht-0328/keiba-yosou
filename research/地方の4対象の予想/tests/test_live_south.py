@@ -91,9 +91,51 @@ def test_通知に渡す馬の表に_盤から締め切りの見立ての期待�
     horses = pd.DataFrame({"horse_no": [1, 2, 3], "p": [0.5, 0.3, 0.2], "odds": [2.0, 5.0, 8.0]})
     now = pd.DataFrame({"horse_no": [2, 1], "p_close": [0.25, 0.55], "win": [5.0, 2.0], "drift_all": [0.0, np.log(0.9)]})
     found = live_south.with_close_value(horses, now)
-    assert np.allclose(found[close_value.COLUMN].to_numpy()[:2], [0.55 * 2.0 * 0.9, 1.25]) and np.isnan(found[close_value.COLUMN].iloc[2])
+    assert np.isnan(found[close_value.COLUMN].iloc[0]) and found[close_value.COLUMN].iloc[1] == 1.25 and np.isnan(found[close_value.COLUMN].iloc[2])          # 1番はオッズが下がる見込みなので、選ばない（空）
+    loose = live_south.with_close_value(horses, now.assign(drift_all=[0.0, 0.1]))
+    assert np.allclose(loose[close_value.COLUMN].to_numpy()[:2], [0.55 * 2.0 * np.exp(0.1), 1.25])
     assert found.drop(columns=close_value.COLUMN).equals(horses)
     assert live_south.with_close_value(horses, now.head(0))[close_value.COLUMN].isna().all()          # オッズが古いレース（盤が空）
+    oi = live_south.with_close_value(horses, now.assign(drift_all=[0.2, -0.1]), "2026010144120611")          # 大井のレースは、今のオッズの期待値（動きの予想を掛けない）
+    assert np.allclose(oi[close_value.COLUMN].to_numpy()[:2], [0.55 * 2.0, 1.25]) and np.isnan(oi[close_value.COLUMN].iloc[2])
+    low = live_south.with_close_value(horses, now.assign(drift_all=[0.0, -0.2], p_close=[0.005, 0.55]), "2026010144120611")
+    assert low[close_value.COLUMN].isna().all()          # オッズが大きく下がる見込みの馬（1番）と、確率が下限より低い馬（2番）は選ばない
+    kawasaki = live_south.with_close_value(horses, now, "2026010145120611")
+    assert kawasaki.equals(found)          # ほかの競馬場は、南関東の決まりの値
+
+
+def test_表に出す単勝の期待値は_値付けの単勝の行から():
+    import live_south
+
+    options = pd.DataFrame({"ticket": ["単勝", "単勝", "単勝", "枠連"], "a": [5, 9, 1, 3], "b": [0, 0, 0, 4], "p": [0.017, 0.4, 0.003, 0.1], "ev": [1.14, 0.82, np.nan, 1.3]})
+    assert live_south.single_values(options) == {5: 1.14, 9: 0.82}          # 値の無い馬と、枠連の行は入れない
+    assert live_south.single_values(options.head(0)) == {}
+
+
+def test_表に出す複勝の期待値は_通知の3着以内率と_券種の部品の払戻の見込みから(monkeypatch):
+    import decision
+    import live_south
+    import table_values
+    from material import Material
+
+    race = "2026123144140611"
+    seen = pd.DataFrame({"race_id": [race, race, "ほか"], "horse_no": [1, 2, 1], "win": [2.0, 5.0, 9.0], "place_low": 1.1, "place_high": 1.5})
+    pairs = pd.DataFrame({"race_id": [race], "a": [1], "b": [2], "odds": [5.0]})
+    asked = {}
+
+    def fake(live_horses, live_frames, frames, target, minutes, date, sold):
+        asked.update(horses=live_horses["horse_no"].tolist(), pairs=len(live_frames), frames=frames, target=target, minutes=minutes, date=date, sold=sold)
+        return pd.DataFrame({"ticket": "複勝", "a": [1, 2], "b": 0, "c": 0, "odds_hat": [9.9, 9.9], "payout_hat": [1.2, 3.0]})
+
+    monkeypatch.setattr(live_south.odds, "live", lambda target, period, minutes: (seen, pairs, None))
+    monkeypatch.setattr(table_values.pool_payout, "expected_payout", fake)
+    monkeypatch.setattr(table_values, "field_size", lambda race_id, running: 12)
+    horses = pd.DataFrame({"horse_no": [1, 2], "rank": [1.0, 2.0], "odds": [2.0, 5.0], "p_win": [0.6, 0.4], "p_top2": [0.8, 0.7], "p_top3": [0.9, 0.8]})
+    made = Material(decision.Decision(race, base.SOUTH, {}, [], decision.SKIP, "－", ["架空"]), horses, {"単勝", "複勝"})
+    now = pd.DataFrame({"horse_no": [1, 2], "frame_no": [1.0, 2.0], "race_date": "2026-12-31"})
+    found = live_south.place_values(type("Race", (), {"race_id": race})(), made, now)
+    assert np.allclose([found[1], found[2]], [0.9 * 1.2, 0.8 * 3.0])
+    assert asked == {"horses": [1, 2], "pairs": 1, "frames": {1: 1, 2: 2}, "target": base.SOUTH, "minutes": live_south.MINUTES, "date": "2026-12-31", "sold": ("複勝",)}
 
 
 def test_買う組の馬に付いた印はそのままで_使っていない印だけを埋める():

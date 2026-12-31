@@ -46,12 +46,38 @@ def test_単勝の狙い馬の成績の行は_見出しが変わる() -> None:
     assert text.startswith("単勝の狙い馬の単勝の過去の成績: 線を決めた期間 130%") and text.endswith("→ 単勝を買える（どの期間も 120% 以上）")
 
 
+def test_競馬場だけの決まりの成績は_名前と見出しに競馬場が付く(tmp_path: Path) -> None:
+    single, place = top_single.aimed_key(top_single.AIMED, "大井"), top_single.aimed_key(top_single.AIMED_PLACE, "大井")
+    assert (single, place) == ("単勝の狙い馬（大井）", "単勝の狙い馬・複勝（大井）") and top_single.aimed_key(top_single.AIMED) == top_single.AIMED
+    assert top_single.aimed_parts(single) == (top_single.AIMED, "大井") and top_single.aimed_parts(place) == (top_single.AIMED_PLACE, "大井")
+    assert top_single.aimed_parts(top_single.AIMED) == (top_single.AIMED, "") and top_single.aimed_parts(top_single.AIMED_PLACE) == (top_single.AIMED_PLACE, "")
+    assert top_single.aimed_parts("混戦・単勝は買わない") is None
+    assert top_single.line(single, spans(1.3, 1.25)) == top_single.line(top_single.AIMED, spans(1.3, 1.25)).replace("単勝の狙い馬の単勝の過去の成績", "単勝の狙い馬の単勝の過去の成績（大井）")
+    assert top_single.line(place, spans(1.2, 1.1)).startswith("単勝の狙い馬の複勝の過去の成績（大井）: 線を決めた期間 120%（的中 20%・200頭）")
+    file = tmp_path / "single.json"
+    file.write_text(json.dumps({base.SOUTH: {top_single.AIMED: spans(1.4, 1.3), single: spans(1.9, 1.7), place: spans(1.2, 1.1)}}, ensure_ascii=False), encoding="utf-8")
+    found = top_single.texts(base.SOUTH, file)
+    assert found[single] == f"{top_single.line(single, spans(1.9, 1.7))}（{top_single.PLACE_NOTES[(base.SOUTH, '大井')]}）" and "全部の年" in found[single]          # 分けると決めた経緯の断りを添える
+    assert found[place] == top_single.line(place, spans(1.2, 1.1)) and "大井" not in found[top_single.AIMED]
+
+
+def test_狙い馬の複勝の成績の行は_的中の割合を並べて_100パーセントを超えるかだけを言う(tmp_path: Path) -> None:
+    text = top_single.line(top_single.AIMED_PLACE, spans(1.2, 1.1))
+    assert text == "単勝の狙い馬の複勝の過去の成績: 線を決めた期間 120%（的中 20%・200頭）・確かめの期間 110%（的中 20%・50頭） → 通しでは 118%（どの期間も 100% を超える）"
+    assert top_single.line(top_single.AIMED_PLACE, spans(1.2, 0.95)).endswith("→ 通しでは 115%。ただし 100% に届かない期間がある")
+    assert top_single.line(top_single.AIMED_PLACE, spans(1.2, 1.1, (200, 29))).endswith("→ 頭数が少なくて、良し悪しは言えない")
+    file = tmp_path / "single.json"
+    file.write_text(json.dumps({base.SOUTH: {top_single.AIMED: spans(1.4, 1.3), top_single.AIMED_PLACE: spans(1.2, 1.1)}}, ensure_ascii=False), encoding="utf-8")
+    assert top_single.texts(base.SOUTH, file)[top_single.AIMED_PLACE] == text
+
+
 def test_結果を見てから選んだ対象の狙い馬の行には_断りを添える(tmp_path: Path) -> None:
     file = tmp_path / "single.json"
     saved = {top_single.AIMED: spans(1.4, 1.3), "混戦・単勝は買わない": spans(1.3, 1.2)}
-    file.write_text(json.dumps({base.KOCHI_FINAL: saved, base.SOUTH: saved}, ensure_ascii=False), encoding="utf-8")
-    kochi, south = top_single.texts(base.KOCHI_FINAL, file), top_single.texts(base.SOUTH, file)
+    file.write_text(json.dumps({base.KOCHI_FINAL: saved, base.SOUTH: saved, base.GRADED: saved}, ensure_ascii=False), encoding="utf-8")
+    kochi, south, graded = top_single.texts(base.KOCHI_FINAL, file), top_single.texts(base.SOUTH, file), top_single.texts(base.GRADED, file)
     assert kochi[top_single.AIMED] == f"{south[top_single.AIMED]}（{top_single.AIMED_NOTES[base.KOCHI_FINAL]}）" and "下がる見込み" in kochi[top_single.AIMED]
+    assert graded[top_single.AIMED] == f"{south[top_single.AIMED]}（{top_single.AIMED_NOTES[base.GRADED]}）" and "年に約 10 頭" in graded[top_single.AIMED]
     assert kochi["混戦・単勝は買わない"] == south["混戦・単勝は買わない"]          # 型ごとの ◎ の行には添えない
 
 

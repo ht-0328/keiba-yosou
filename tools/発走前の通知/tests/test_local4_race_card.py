@@ -71,6 +71,18 @@ def test_レースの型は_買い目の欄のいちばん上に出す() -> None
     assert Local4RaceCard.from_record(_record(レースの型=None)).footer.notes == ("複勝 3番: 当たる確率の見込み 80%",)          # 型を決められなかった記録
 
 
+def test_狙い馬の買い目は_決めた方式の買い目の下に出して_合計に足す() -> None:
+    bets = ["狙い馬の単勝: 2 100円", "狙い馬の複勝: 2 100円"]
+    aimed = {"馬番": 2, "文": ["単勝の狙い馬: 2番（…）"], "買い目": [["単勝", 2, 0, 0, 100], ["複勝", 2, 0, 0, 100]], "買い目の行": bets}
+    card = Local4RaceCard.from_record(_record(単勝の狙い馬=aimed))
+    assert card.footer.lines == ("複勝: 3 100円", *bets) and card.footer.total == "合計 3点 300円" and card.footer.notes[0] == "単勝の狙い馬: 2番（…）"
+    RaceImage().draw(card)                                                       # 描ける
+    skipped = Local4RaceCard.from_record(_record(種類="見送り", 推奨度="見送り", 買い目=[], 買い目の行=[], 単勝の狙い馬=aimed))          # 決めた方式が見送りでも、狙い馬の買い目は出す
+    assert skipped.footer.lines == tuple(bets) and skipped.footer.total == "合計 2点 200円" and skipped.badge == "見送り"
+    marked = Local4RaceCard.from_record(_record(単勝の狙い馬={"馬番": 2, "文": ["単勝の狙い馬: 2番（…）"]})).footer          # 狙い馬を印にだけ使う対象・前の形の記録
+    assert marked.lines == ("複勝: 3 100円",) and marked.total == "合計 1点 100円"
+
+
 def test_買い目から外した人気馬は_買い目の欄に出す() -> None:
     card = Local4RaceCard.from_record(_record(見立ての印={"3": "◎", "1": "○", "4": "▲"}, 注意する人気馬=[4]))
     assert card.table[MARK].tolist()[:3] == ["◎", "○", "▲"] and card.footer.notes[-1] == "注意する人気馬（買い目から外した）: 4番"
@@ -83,6 +95,22 @@ def test_複勝の期待値は_3着以内の確率に複勝オッズの低い方
     assert values[3] == pytest.approx(0.88) and values[1] == pytest.approx(0.80)
     assert values[2] != values[2] and values[5] != values[5]                     # 複勝オッズの無い馬と、確率の無い馬は欠損
     RaceImage().draw(card)                                                       # 描ける
+
+
+def test_判断と同じ作りの期待値が記録にあれば_それを出して_断りを添える() -> None:
+    horses = [dict(horse, ev_win=value, ev_place=placed) for horse, value, placed in zip(_record()["馬"], (0.82, 1.14, 0.91, None, None), (0.95, 1.31, 0.88, 1.02, None))]
+    card = Local4RaceCard.from_record(_record(馬=horses, 複勝オッズ={"1": 1.6, "3": 1.1}))
+    win, place = dict(zip(card.table[HORSE_NO], card.table[WIN_VALUE])), dict(zip(card.table[HORSE_NO], card.table[PLACE_VALUE]))
+    assert win[1] == 0.82 and win[2] == 1.14 and win[3] == 0.91 and win[4] != win[4]          # 勝つ確率 × 今のオッズ（2番は 1.5）ではない。値の無い馬は欠損
+    assert place[1] == 0.95 and place[3] == 0.88 and place[4] == 1.02 and place[5] != place[5]   # 3着以内の確率 × 複勝オッズの低い方（1番は 0.80）ではない
+    assert card.footer.notes[-1].startswith("表の単勝・複勝の期待値は、確率 × 確定の払戻の見込み")
+    RaceImage().draw(card)                                                       # 描ける
+    only_win = [{name: value for name, value in horse.items() if name != "ev_place"} for horse in horses]
+    card = Local4RaceCard.from_record(_record(馬=only_win, 複勝オッズ={"1": 1.6, "3": 1.1}))
+    place = dict(zip(card.table[HORSE_NO], card.table[PLACE_VALUE]))
+    assert place[1] == pytest.approx(0.80) and place[3] == pytest.approx(0.88)                    # 複勝の値が無ければ、複勝はこれまでの式
+    assert card.footer.notes[-1].startswith("表の単勝の期待値は、確率 × 確定の払戻の見込み") and "今の複勝オッズ" in card.footer.notes[-1]
+    assert not any(note.startswith("表の単勝") for note in Local4RaceCard.from_record(_record()).footer.notes)   # 値の無い記録には、断りを付けない
 
 
 def test_見送りとオッズの無いレース() -> None:
