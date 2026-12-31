@@ -7,6 +7,7 @@
 - 結果の列（着順・確定オッズ・払戻）は、どの段にも空で渡す。
 - 印の空きを埋める（south_marks）。決めた方式の印は買う組の馬にだけ付くので、使っていない ○▲△△ を、印の無い馬に勝つ確率の高い順に付ける。買い目は変えない。
 通知に渡す馬の表には、盤から出した締め切りの見立ての期待値（notice/close_value.py）を足す。通知の ◎ と単勝の狙い馬に使うだけで、買い目には使わない。
+全頭の表に出す単勝と複勝の期待値（table_values.py）も足す。単勝は、買う馬を選ぶのに使った値付けの値。複勝は同じ作りの値で、買い目には使わない。
 オッズの発表が1つも届いていないレースは、市場の見立てから作る予想が作れないので、買い目は出さず、オッズを使わない能力の予想の順に印だけを付ける。
 """
 
@@ -35,6 +36,7 @@ import south_deck
 import south_marks
 import south_materials
 import south_models
+import table_values
 from arrival import key_of
 from live_race import LiveRace
 from material import Material
@@ -178,6 +180,21 @@ def with_close_value(horses: pd.DataFrame, now: pd.DataFrame) -> pd.DataFrame:
     return horses.assign(**{close_value.COLUMN: horses["horse_no"].astype(int).map(found).astype(float)})
 
 
+def single_values(options: pd.DataFrame) -> dict[int, float]:
+    """馬番 → 単勝の期待値（値付けの値。判断が買う馬を選ぶのに使ったもの）。"""
+    single = options[options["ticket"] == "単勝"]
+    return {int(number): float(value) for number, value in zip(single["a"], single["ev"]) if pd.notna(value)}
+
+
+def place_values(race: LiveRace, material: Material, now: pd.DataFrame) -> dict[int, float]:
+    """馬番 → 複勝の期待値（通知に出す3着以内率（7頭以下の発売は連対率）× 確定の払戻の見込み）。``now`` は盤。"""
+    seen, pairs, _ = odds.live(base.SOUTH, ahead.LAST, MINUTES)
+    seen, pairs = seen[seen["race_id"] == race.race_id], pairs[pairs["race_id"] == race.race_id]
+    frames = dict(zip(now["horse_no"].astype(int), now["frame_no"].astype(int)))
+    chance = table_values.place_chance(material.horses, table_values.field_size(race.race_id, len(material.horses)))
+    return table_values.place(chance, seen, pairs if len(pairs) else None, frames, base.SOUTH, MINUTES, now["race_date"].iloc[0])
+
+
 def timed(name: str, started: float) -> float:
     NOTES.setdefault("秒", {})[name] = round(time.perf_counter() - started, 1)
     return time.perf_counter()
@@ -214,7 +231,10 @@ def decide(race: LiveRace) -> Material:
         NOTES["見送りの理由"] = made[0].reasons[0]
     horses = with_close_value(given.horses[race.race_id], now)
     shown = dataclasses.replace(made[0], marks=south_marks.filled(made[0].marks, horses))
-    return sheet_south.material(horses, shown, given.sold.get(race.race_id, frozenset()))
+    material = sheet_south.material(horses, shown, given.sold.get(race.race_id, frozenset()))
+    with contextlib.redirect_stdout(sys.stderr):
+        placed = table_values.safely(lambda: place_values(race, material, now), NOTES, table_values.PLACE_NOTE)
+    return table_values.attach(material, table_values.safely(lambda: single_values(options), NOTES, table_values.WIN_NOTE), placed)
 
 
 def warm(day: str) -> None:
