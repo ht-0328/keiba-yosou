@@ -101,7 +101,7 @@ def decide(args: argparse.Namespace, head: dict) -> int:
     if found is not None:          # 文に載せる発表の時刻は、届いていた発表そのものの時刻（形の分に合わせてずらした値ではない）
         facts = replace(facts, ages=facts.ages | {race_id: found.minutes_before})
     sheet = facts.sheet(material)
-    made, kind, aimed = material.decision, sheet.race_kind, close_value.pick(sheet.horses, target)
+    made, kind, aimed = material.decision, sheet.race_kind, close_value.pick(sheet.horses, target, race_id)
     body = head | {
         "形": f"K{model}", "買う時刻（分前）": buy, "確かめ（過去のレース）": replay,
         "オッズの発表": None if found is None else {"時刻": f"{found.at // 60:02d}:{found.at % 60:02d}", "発走の何分前": found.minutes_before, "0時からの分": found.at},

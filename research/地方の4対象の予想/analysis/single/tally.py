@@ -41,11 +41,16 @@ def load(target: str, minutes: int = places.MINUTES, form: str = "both", teacher
     return table
 
 
-def picked(table: pd.DataFrame, line: float = close_value.LINE, chance: float = BASE_CHANCE, stay: float | None = None) -> pd.DataFrame:
-    """選んだ馬の行（1レース1頭）。締め切りの見立ての期待値が ``line`` 以上・予想の勝つ確率が ``chance`` 以上・（``stay`` を渡せば）オッズの動きの予想が ``stay`` 以上の馬のうち、期待値がいちばん高い馬。"""
+def picked(table: pd.DataFrame, line: float = close_value.LINE, chance: float = BASE_CHANCE, stay: float | None = None, now: bool = False) -> pd.DataFrame:
+    """選んだ馬の行（1レース1頭）。選ぶ値が ``line`` 以上・予想の勝つ確率が ``chance`` 以上・（``stay`` を渡せば）オッズの動きの予想が ``stay`` 以上の馬のうち、選ぶ値がいちばん高い馬。
+
+    選ぶ値は、締め切りの見立ての期待値。``now`` なら、今のオッズの期待値（予想の勝つ確率 × 買う時刻のオッズ。close_value.py の ``now`` の決まりと同じ）。
+    """
     able = table[table["p"] >= chance]
     if stay is not None:
         able = able[able["drift"] >= stay]
+    if now:
+        able = able.assign(**{close_value.COLUMN: able["p"] * able["win"]})
     found = close_value.picks(able, line)
     chosen = pd.DataFrame({"race_id": found.index, "horse_no": found.to_numpy()})
     return table.merge(chosen, on=KEYS, how="inner")
@@ -67,7 +72,19 @@ def open_races(table: pd.DataFrame) -> pd.DataFrame:
 
 def by_rule(table: pd.DataFrame, rule: AimRule) -> pd.DataFrame:
     """決まりのとおりに選んだ馬の行（1レース1頭）。固い型では選ばない決まりなら、固い型のレースを先に除く。"""
-    return picked(open_races(table) if rule.open_only else table, rule.line, rule.chance_min, rule.stay)
+    return picked(open_races(table) if rule.open_only else table, rule.line, rule.chance_min, rule.stay, rule.now)
+
+
+def of_venue(table: pd.DataFrame, code: str, target: str) -> pd.DataFrame:
+    """その競馬場の番号のレースの馬だけ。空の番号は、競馬場だけの決まりの無い競馬場のレースの全部。"""
+    venues = table["race_id"].map(close_value.venue_of)
+    own = [name for name in close_value.rules_of(target) if name]
+    return table[venues == code] if code else table[~venues.isin(own)]
+
+
+def by_rules(table: pd.DataFrame, target: str) -> pd.DataFrame:
+    """通知と同じ決まりで選んだ馬の行（1レース1頭）。競馬場だけの決まりのある競馬場のレースには、その決まりを使う（close_value.rule_of と同じ）。"""
+    return pd.concat([by_rule(of_venue(table, code, target), rule) for code, rule in close_value.rules_of(target).items()], ignore_index=True)
 
 
 def losing_streak(live: pd.DataFrame) -> int:

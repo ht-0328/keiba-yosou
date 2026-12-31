@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import sys
 from pathlib import Path
 
@@ -94,6 +95,24 @@ def test_本命の単勝の過去の成績は_型と単勝を買うかで選ん�
         at = next(index for index, line in enumerate(lines) if line.startswith("レースの型: 混戦"))
         assert lines[at + 1] == word and lines[at + 2] == notice_text.MARK_NOTE
     assert notice_text.single_lines(sheet(made(TRIFECTA), table)) == []          # 数えた値が無ければ出さない
+
+
+def test_大井のレースの狙い馬は_大井だけの決まりの言い方と成績で出す_固い型でも出す() -> None:
+    chances = [0.45, 0.17, 0.12, 0.10, 0.07, 0.05, 0.03, 0.01]          # 固い
+    table = horses().assign(p_win=chances, ev_close=[0.8, 0.9, 1.0, 1.1, 1.0, 1.25, 1.2, np.nan])          # 大井の線（1.2）を超えるのは 6番と 7番。南関東の線（1.3）には届かない
+    oi_names = [top_single.aimed_key(name, close_value.OI) for name in (top_single.AIMED, top_single.AIMED_PLACE)]
+    records = {top_single.AIMED: "南関東の狙い馬の成績", top_single.AIMED_PLACE: "南関東の狙い馬の複勝の成績", oi_names[0]: "大井の狙い馬の成績", oi_names[1]: "大井の狙い馬の複勝の成績", "固い・単勝は買わない": "固い ◎ の成績"}
+    judged = dataclasses.replace(made(TRIFECTA, target=base.SOUTH), race_id="2026010144120611")          # 9〜10 文字目が大井の番号
+    one = RaceSheet("大井", 12, "架空の競走", "20:50", judged, table, SOLD, "20:36", roughness.judge(0.5, (0.2, 0.4)), "過去の成績の行", records)
+    rule = close_value.rule_of(base.SOUTH, judged.race_id)
+    assert notice_text.aimed_lines(one) == [f"単勝の狙い馬: 6番（{rule.means}）", "大井の狙い馬の成績", "大井の狙い馬の複勝の成績"] and rule.means != notice_text.AIMED_MEANS
+    bet = "狙い馬の買い目: 単勝 6番・複勝 6番 各 100円（合計 200円。上の買い目とは別に、単勝の狙い馬で買う分）"
+    assert notice_text.aimed_bet_lines(one) == [bet] and bet in notice_text.text(one).split("\n") and "3連単・4点・合計 400円" in notice_text.text(one)
+    assert notice_text.type_lines(one)[-2] == "固い ◎ の成績"          # 固い型の ◎（勝つ確率の順の 3番）は狙い馬でないので、型ごとの ◎ の成績の行も出す
+    bare = dataclasses.replace(one, single_records={top_single.AIMED: "南関東の狙い馬の成績", top_single.AIMED_PLACE: "南関東の狙い馬の複勝の成績"})
+    assert notice_text.aimed_lines(bare) == [f"単勝の狙い馬: 6番（{rule.means}）"]          # 大井の成績が置き場に無ければ、南関東の決まりの成績を代わりに出さない
+    kawasaki = dataclasses.replace(one, venue="川崎", decision=dataclasses.replace(judged, race_id="2026010145120611"))
+    assert notice_text.aimed_lines(kawasaki) == [] and notice_text.aimed_bet_lines(kawasaki) == []          # 同じ馬の表でも、ほかの競馬場は南関東の決まり（固い型では選ばない）
 
 
 def test_単勝の狙い馬がいれば_型の行の下に_その馬と選び方の成績を出す() -> None:

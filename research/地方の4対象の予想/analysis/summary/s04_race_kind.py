@@ -69,7 +69,7 @@ AIMED_TARGETS = tuple(close_value.RULES)
 def aimed_picks(target: str) -> dict[str, int]:
     """単勝の狙い馬（race_id → 馬番）。南関東は、通知の計算と同じ値（決めた方式が保存した盤）から選ぶ。高知ファイナルと交流重賞は、通知で作れる形の表から選ぶ。"""
     if target == base.SOUTH:
-        found = tally.by_rule(south_seen.board(), close_value.RULES[base.SOUTH])
+        found = tally.by_rules(south_seen.board(), base.SOUTH)          # 大井は大井の決まり、ほかは南関東の決まり
         return dict(zip(found["race_id"], found["horse_no"].astype(int)))
     if target in aimed_record.REBUILT:
         found = aimed_record.picks_of(target)
@@ -78,11 +78,18 @@ def aimed_picks(target: str) -> dict[str, int]:
 
 
 def aimed_records(target: str) -> dict[str, list[dict[str, float | str]]]:
-    """狙い馬の選び方の成績（単勝と、複勝も買う対象は複勝）。狙い馬の無い対象は空。"""
+    """狙い馬の選び方の成績（単勝と、複勝も買う対象は複勝）。狙い馬の無い対象は空。
+
+    競馬場だけの決まりのある対象（南関東の大井）は、決まりごとに分けて持つ（名前は top_single.aimed_key）。
+    """
     if target not in AIMED_TARGETS:
         return {}
-    place = aimed_record.place_spans(target)
-    return {top_single.AIMED: aimed_record.spans(target)} | ({top_single.AIMED_PLACE: place} if place else {})
+    found = {}
+    for code, rule in close_value.rules_of(target).items():
+        place = aimed_record.place_spans(target, code)
+        found |= {top_single.aimed_key(top_single.AIMED, rule.place): aimed_record.spans(target, code)}
+        found |= {top_single.aimed_key(top_single.AIMED_PLACE, rule.place): place} if place else {}
+    return found
 
 
 def prepared(horses: pd.DataFrame, races: set[str], by_value: bool, single: frozenset[tuple[str, int]] | set[tuple[str, int]] = frozenset(),
@@ -215,6 +222,7 @@ def rules() -> list[str]:
             f"線は「{DECIDED}」の期間の成績で決めた。「{LAST}」の期間は確かめにだけ使う。回収率は 100 円ずつ買ったとき。",
             f"{base.SOUTH}は、{close_value.NAME}（単勝の狙い馬。{close_value.RULES[base.SOUTH].means}馬）のいるレースでは、その馬を「期待値で選んだ馬」にする"
             "（確かめは 単勝の探索/狙い馬の買い目.md）。「◎ の単勝を買ってよいか」の表の型ごとの行は、狙い馬でない ◎ だけを数えたもの。",
+            f"{close_value.OI}のレースの狙い馬は、{close_value.OI}だけの決まりで選ぶ（{close_value.VENUE_RULES[(base.SOUTH, close_value.OI_CODE)].means}馬。確かめは 単勝の探索/大井の狙い馬.md）。",
             f"{base.KOCHI_FINAL}も、単勝の狙い馬（{close_value.RULES[base.KOCHI_FINAL].means}馬）のいるレースでは、その馬を「期待値で選んだ馬」にする。{base.GRADED}も同じ（{close_value.RULES[base.GRADED].means}馬）。", ""]
 
 

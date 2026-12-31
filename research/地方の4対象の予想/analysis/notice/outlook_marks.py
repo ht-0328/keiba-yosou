@@ -49,7 +49,7 @@ def own_pick(made: decision.Decision, horses: pd.DataFrame) -> int | None:
 
     決めた方式の買う馬は、見送りのレースと、買う馬を期待値で選ばない対象（race_kind.NOT_BY_VALUE）には無い。
     """
-    found = close_value.pick(horses, made.target)
+    found = close_value.pick(horses, made.target, made.race_id)
     if found is not None:
         return found
     if made.kind == decision.SKIP or not made.bets or made.target in race_kind.NOT_BY_VALUE:
@@ -74,7 +74,7 @@ def shown(made: decision.Decision, horses: pd.DataFrame) -> dict[int, str]:
     for number, mark in made.marks.items():
         if number not in marks:
             marks[number] = VALUE if mark == TOP else mark if mark in (VALUE, NOTE, OUT) else None
-    aimed = close_value.pick(horses, made.target)
+    aimed = close_value.pick(horses, made.target, made.race_id)
     if aimed is not None and marks.get(aimed) in (None, NOTE, OUT):          # 単勝の狙い馬は、上の5頭にいなければ ☆
         marks[aimed] = VALUE
     for number in sorted(bought(made, frames)):

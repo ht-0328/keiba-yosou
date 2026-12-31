@@ -96,6 +96,12 @@ def test_通知に渡す馬の表に_盤から締め切りの見立ての期待�
     assert np.allclose(loose[close_value.COLUMN].to_numpy()[:2], [0.55 * 2.0 * np.exp(0.1), 1.25])
     assert found.drop(columns=close_value.COLUMN).equals(horses)
     assert live_south.with_close_value(horses, now.head(0))[close_value.COLUMN].isna().all()          # オッズが古いレース（盤が空）
+    oi = live_south.with_close_value(horses, now.assign(drift_all=[0.2, -0.1]), "2026010144120611")          # 大井のレースは、今のオッズの期待値（動きの予想を掛けない）
+    assert np.allclose(oi[close_value.COLUMN].to_numpy()[:2], [0.55 * 2.0, 1.25]) and np.isnan(oi[close_value.COLUMN].iloc[2])
+    low = live_south.with_close_value(horses, now.assign(drift_all=[0.0, -0.2], p_close=[0.005, 0.55]), "2026010144120611")
+    assert low[close_value.COLUMN].isna().all()          # オッズが大きく下がる見込みの馬（1番）と、確率が下限より低い馬（2番）は選ばない
+    kawasaki = live_south.with_close_value(horses, now, "2026010145120611")
+    assert kawasaki.equals(found)          # ほかの競馬場は、南関東の決まりの値
 
 
 def test_表に出す単勝の期待値は_値付けの単勝の行から():

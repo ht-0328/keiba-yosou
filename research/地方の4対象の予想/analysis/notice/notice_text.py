@@ -100,20 +100,21 @@ def aimed_lines(sheet: RaceSheet) -> list[str]:
 
     期待値の数字は文に入れない（買い目の根拠の期待値・全頭の表の単勝の期待値とは別の計算なので、並ぶと食い違って見える）。
     """
-    target = sheet.decision.target
-    aimed = close_value.pick(sheet.horses, target)
+    made = sheet.decision
+    aimed = close_value.pick(sheet.horses, made.target, made.race_id)
     if aimed is None:
         return []
-    head = f"{top_single.AIMED}: {aimed}番（{close_value.RULES[target].means}）"
-    records = [sheet.single_records.get(top_single.AIMED)]
+    rule = close_value.rule_of(made.target, made.race_id)
+    head = f"{top_single.AIMED}: {aimed}番（{rule.means}）"
+    records = [sheet.single_records.get(top_single.aimed_key(top_single.AIMED, rule.place))]          # 競馬場だけの決まりのレースには、その決まりの成績
     if aimed_bets(sheet):          # 複勝の成績は、狙い馬の買い目のある対象にだけ出す
-        records.append(sheet.single_records.get(top_single.AIMED_PLACE))
+        records.append(sheet.single_records.get(top_single.aimed_key(top_single.AIMED_PLACE, rule.place)))
     return [head, *(record for record in records if record)]
 
 
 def aimed_bets(sheet: RaceSheet) -> list[tuple[str, int, int, int, int]]:
     """狙い馬の買い目（南関東。close_value.bets）。決めた方式の買い目（``sheet.decision.bets``）とは別の買い目で、見送りのレースにも出る。"""
-    return close_value.bets(sheet.horses, sheet.decision.target, sheet.sold)
+    return close_value.bets(sheet.horses, sheet.decision.target, sheet.sold, sheet.decision.race_id)
 
 
 def aimed_bet_lines(sheet: RaceSheet) -> list[str]:
@@ -136,7 +137,7 @@ def single_lines(sheet: RaceSheet) -> list[str]:
     ◎ が単勝の狙い馬のレースには出さない（成績は、狙い馬の行が言う）。
     """
     found = sheet.race_kind
-    if found is None or close_value.pick(sheet.horses, sheet.decision.target) == found.top:
+    if found is None or close_value.pick(sheet.horses, sheet.decision.target, sheet.decision.race_id) == found.top:
         return []
     record = sheet.single_records.get(top_single.key(found.name, top_single.bought(sheet.decision, found.top)))
     return [record] if record else []

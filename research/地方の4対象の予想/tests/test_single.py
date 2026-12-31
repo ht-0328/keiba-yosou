@@ -26,6 +26,7 @@ import s03_teacher  # noqa: E402
 import s04_race_kind  # noqa: E402
 import s05_report  # noqa: E402
 import s06_aimed_bets  # noqa: E402
+import s07_oi  # noqa: E402
 import south_seen  # noqa: E402
 import tally  # noqa: E402
 
@@ -52,6 +53,35 @@ def test_狙い馬を選ぶ_確率の下限と_オッズが下がらない見込
     assert tally.picked(table, chance=0.15)["race_id"].tolist() == ["b"]                              # a の 2番（10%）は下限に届かない
     assert tally.picked(table, stay=0.0)["race_id"].tolist() == ["b"]                                 # a の 2番は下がる見込み
     assert tally.picked(table, line=1.0, stay=0.0)[["race_id", "horse_no"]].values.tolist() == [["a", 3], ["b", 1], ["c", 2]]
+
+
+def test_今のオッズの期待値で選ぶ形は_動きの予想を掛けない値で比べる() -> None:
+    table = horses()          # a の 2番は、今のオッズの期待値 2.0・締め切りの見立ての期待値 1.81
+    assert tally.picked(table, line=1.9).empty and tally.picked(table, line=1.9, now=True)[["race_id", "horse_no"]].values.tolist() == [["a", 2]]
+    assert tally.picked(table, line=1.2, chance=0.01, stay=-0.05, now=True)[["race_id", "horse_no"]].values.tolist() == [["a", 3], ["b", 1]]          # 動きの下限は、今のオッズの形でも見る
+    rule = close_value.AimRule(1.2, 0.01, "", stay=-0.1, now=True)
+    assert tally.by_rule(table, rule)[["race_id", "horse_no"]].values.tolist() == [["a", 2], ["b", 1]]          # 固い型のレースでも選ぶ
+
+
+def test_競馬場だけの決まりのある競馬場は_その決まりで選んで合わせる() -> None:
+    names = {"a": "2026010145010101", "b": "2026010144010101", "c": "2026010142010101"}          # a は川崎、b は大井、c は浦和
+    table = horses().assign(race_id=lambda found: found["race_id"].map(names))
+    assert tally.of_venue(table, "44", base.SOUTH)["race_id"].unique().tolist() == [names["b"]]
+    assert tally.of_venue(table, "", base.SOUTH)["race_id"].unique().tolist() == [names["a"], names["c"]]          # 空の番号は、競馬場だけの決まりの無い競馬場
+    assert len(tally.of_venue(table, "", base.KOCHI_FINAL)) == len(table)          # 競馬場だけの決まりの無い対象は、全部
+    assert tally.by_rules(table, base.SOUTH)[["race_id", "horse_no"]].values.tolist() == [[names["b"], 1]]          # 川崎と浦和は固い型なので選ばない。大井は固い型でも選ぶ
+    assert tally.by_rule(table, close_value.RULES[base.SOUTH]).empty
+
+
+def test_大井の報告の_形の名前と_表の書き方() -> None:
+    assert s07_oi.shape_name(s07_oi.RULE) == "今のオッズの期待値 1.2 以上・確率 1% 以上・オッズの動きの予想 -0.1 以上"
+    assert s07_oi.shape_name(s07_oi.SOUTH_RULE) == "締め切りの見立ての期待値 1.3 以上・確率 3% 以上・オッズの動きの予想 0 以上・固い型を除く"
+    assert s07_oi.shape_name(close_value.AimRule(1.1, 0.05, "")) == "締め切りの見立ての期待値 1.1 以上・確率 5% 以上"
+    head = ["形", "前 頭", "前 単勝", "後 頭", "後 単勝"]
+    assert s07_oi.lines_table([{"形": "ある形", "前 頭": 120.0, "前 単勝": 1.234, "後 頭": 1234, "後 単勝": None}], head)[2:] == ["| ある形 | 120 | 123.4% | 1,234 | － |", ""]
+    picks = tally.picked(horses()).assign(place_back=[2.5, 0.0])
+    rows = s07_oi.halves(picks, pd.Series({"最後": 3}))          # 前の半分の期間の無い表（盤）では、その行を出さない
+    assert [row["期間"] for row in rows] == [s07_oi.HALVES[1][0], s06_aimed_bets.ALL] and rows[0]["頭"] == rows[1]["頭"] == 2
 
 
 def test_固い型のレースを除いて_決まりのとおりに選ぶ() -> None:
