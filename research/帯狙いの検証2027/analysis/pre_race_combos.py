@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from ..cycles.research_period import check_before_fix
 from .combo_year import ComboYear
 
 #: 比の上限と下限、1着の確率の下限（本番の ``yosou.shared.combo_value.horse_strength`` と同じ）。
@@ -33,6 +34,7 @@ class PreRaceCombos:
     def build(self) -> tuple[ComboYear, np.ndarray, dict[str, int]]:
         board = pd.read_pickle(self._late / "10分前.pkl")
         board = board[board["kind"] == _TRIFECTA]
+        check_before_fix(pd.to_datetime(board["rid"].astype(str).str[:8], format="%Y%m%d"), "発走10分前の板")
         payouts = pd.read_pickle(self._late / "払戻.pkl")
         payouts = payouts[payouts["kind"] == _TRIFECTA]
         final = self._final(set(board["rid"].astype(np.int64)))

@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from 帯狙いの検証2027.analysis.notice_tickets import NOTICE_CATEGORIES, NoticeTickets  # noqa: E402
 from 帯狙いの検証2027.analysis.paths import LATE, NOTICES, OUT  # noqa: E402
+from 帯狙いの検証2027.cycles.research_period import FIX_DAY  # noqa: E402
 
 _TRIFECTA = "3連単"
 #: 仮想運用の道具が書いた精算の置き場（2026年の写しと、2027年の仮想運用）。
@@ -50,6 +51,8 @@ def _notices() -> dict[str, dict]:
     """rid → 投稿に成功した最後の通知の記録。"""
     latest: dict[str, dict] = {}
     for path in sorted(NOTICES.glob("2*/*.json")):
+        if path.parent.name[:10] > FIX_DAY.isoformat():
+            continue  # 値を固定した日より後の通知は、封をした期間なので研究で読まない
         notice = json.loads(path.read_text(encoding="utf-8"))
         if notice.get("投稿", {}).get("結果") == "成功":
             latest[notice["rid"]] = notice

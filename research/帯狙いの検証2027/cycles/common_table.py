@@ -8,6 +8,7 @@ import pandas as pd
 from ..analysis.paths import REPORTS
 from .h09_market_residual import ODDS_COLUMNS
 from .harville_top3 import harville_top3
+from .research_period import check_research_dates
 
 _LONG = REPORTS / "既存モデルの改善" / "tables" / "ascore_race_day"
 _SHORT = REPORTS / "発走前のオッズで学び直す" / "tables" / "発走前.pkl"
@@ -33,6 +34,7 @@ def common_table() -> tuple[pd.DataFrame, pd.DataFrame, list[str]]:
     if not (settled.ids["レースID"].to_numpy() == short.ids["レースID"].to_numpy()).all() or not (settled.ids["馬番"].to_numpy() == short.ids["馬番"].to_numpy()).all():
         raise ValueError("短い表と、確定のオッズの表の行がそろっていない")
     horses = pd.concat([_horses(long_ids, long_targets, long_eval), _horses(short.ids[extra], settled.targets[extra], settled.evaluation[extra])], ignore_index=True)
+    check_research_dates(horses["date"], "研究の学習用の表")
     features = _categories(pd.concat([long_features[columns], short.features.loc[extra, columns]], ignore_index=True))
     return horses, features, dropped
 

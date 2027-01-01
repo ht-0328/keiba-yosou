@@ -34,5 +34,8 @@
 | ``ticket_boards.py`` | ``load_board``: 馬連・ワイド・3連複の確定の板を、3連単と同じ形で読む |
 | ``frozen_family_models.py`` | ``freeze_year``・``predict_year``: 系統のモデル（1着用・3着以内用）を年ごとに学んで保存し、あとから新しい行に当てる |
 | ``catboost_residual_trainer.py`` | ``CatBoostResidualTrainer``: 市場の読み違いを学ぶモデルを、別の木のライブラリ（CatBoost）で作る |
+| ``research_period.py`` | ``RESEARCH_LAST_DAY``・``FIX_DAY``・``check_research_dates``・``check_before_fix``: 研究に使ってよい日と封をした期間の決まり。破る行があれば止める |
+| ``research_data_audit.py`` | 入口: 研究がとっておいた表に、固定した日より後の行が無いかを点検する |
+| ``forward_fingerprint.py`` | 入口: 固定した値（モデルと重み）の指紋（SHA-256）を書く・今のファイルと突き合わせる |
 | ``forward_freeze.py`` | 入口: 2027年の仮想運用と封をした期間の評価に使う値（モデル・重み・線）を固定して保存する |
 """

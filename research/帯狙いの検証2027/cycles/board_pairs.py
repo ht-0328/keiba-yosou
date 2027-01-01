@@ -8,6 +8,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from .research_period import check_before_fix
+
 _TRIFECTA, _WIN = "3連単", "単勝"
 #: 板と払戻のオッズは 10倍した整数で入っている。
 _SCALE = 10.0
@@ -48,7 +50,9 @@ def load_board_pairs(late: Path, cache: Path) -> BoardPairs:
     if not path.exists():
         _build(late, path)
     with np.load(path) as saved:
-        return BoardPairs(*(saved[name] for name in ("rids", "starts", "dates", "odds10", "final", "q_final", "payout", "h", "win10")))
+        pairs = BoardPairs(*(saved[name] for name in ("rids", "starts", "dates", "odds10", "final", "q_final", "payout", "h", "win10")))
+    check_before_fix(pairs.dates, "発走前と確定の板")
+    return pairs
 
 
 def _build(late: Path, path: Path) -> None:
