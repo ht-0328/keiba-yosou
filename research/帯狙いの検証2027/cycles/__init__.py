@@ -27,4 +27,11 @@
 | ``race_conditions.py`` | ``race_conditions``: オッズを使わないレースの条件（発走前に分かるもの） |
 | ``tier_table.py`` | ``tier_masks``・``tier_rows``: レースを点数の高い順に絞った段ごとの表 |
 | ``combo_scores.py`` | ``attach_scores``: 馬ごとの点数を、3連単の組の 1〜3着の馬にそろえる |
+| ``stacked_score.py`` | ``stack_forward``・``StackedScore``: 系統ごとの倍率を、年ごとの重みで重ねて、馬ごとの確率と点数にする |
+| ``stacked_horses.py`` | ``stacked_horses``・``variant_horses``: 重ねた点数を付けた馬の単位の表（着順・人気・条件・期間の名前つき） |
+| ``horse_bets.py`` | ``win_row``・``place_row``: 選んだ馬の単勝・複勝を 100円ずつ買った成績と、同じオッズの帯の馬との比べ |
+| ``stage_rows.py`` | ``stage_frame``・``winner_gain``: 着順の段（1着・2着・3着）ごとに、その段で選ばれる馬を当てる問題の行 |
+| ``ticket_boards.py`` | ``load_board``: 馬連・ワイド・3連複の確定の板を、3連単と同じ形で読む |
+| ``frozen_family_models.py`` | ``freeze_year``・``predict_year``: 系統のモデル（1着用・3着以内用）を年ごとに学んで保存し、あとから新しい行に当てる |
+| ``forward_freeze.py`` | 入口: 2027年の仮想運用と封をした期間の評価に使う値（モデル・重み・線）を固定して保存する |
 """

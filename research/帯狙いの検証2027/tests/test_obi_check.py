@@ -28,6 +28,7 @@ from 帯狙いの検証2027.analysis.race_result import settle
 from 帯狙いの検証2027.analysis.result_summary import ResultSummary
 from 帯狙いの検証2027.analysis.top_combo_hits import TopComboHits
 from 帯狙いの検証2027.analysis.virtual_replay import VirtualReplay
+from 帯狙いの検証2027.cycles import forward_freeze
 
 _HORSES = 5
 
@@ -149,7 +150,14 @@ def test_仮想運用の道具の決まりは_研究で決めた値と同じ() -
     for name, (source, floor, max_odds, line) in VIRTUAL_STRATEGIES.items():
         assert (tool[name].source, tool[name].floor, tool[name].max_odds) == (names[source], floor, max_odds)
         assert tool[name].line == pytest.approx(line / VIRTUAL_MARGIN)
-    assert tool["市"].follows == VIRTUAL_MARKET_FOLLOWS and set(tool) == {*VIRTUAL_STRATEGIES, "市"}
+    assert tool["市"].follows == VIRTUAL_MARKET_FOLLOWS and set(tool) == {*VIRTUAL_STRATEGIES, "市", "段"}
+
+
+def test_仮想運用の道具の買い方_段_は_研究が値を固定したときの決まりと同じ() -> None:
+    stage = {strategy.name: strategy for strategy in virtual_rules.STRATEGIES}["段"]
+    assert (stage.source, stage.floor, stage.max_odds, stage.follows) == (virtual_rules.STAGE, 0.0, forward_freeze.VIRTUAL_MAX_ODDS, None)
+    assert virtual_rules.MARGIN == forward_freeze.VIRTUAL_MARGIN and stage.line is not None
+    assert set(virtual_rules.STAGE_WEIGHTS) == set(forward_freeze.FREEZE_YEARS) and all(len(weights) == 4 for weights in virtual_rules.STAGE_WEIGHTS.values())
 
 
 @pytest.mark.parametrize(("tickets", "category"), [

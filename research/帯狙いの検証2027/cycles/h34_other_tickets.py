@@ -57,15 +57,16 @@ def kind_tables(kind: str, scores: pd.DataFrame) -> dict[str, pd.DataFrame]:
         current = attach_scores(load_board(COMBOS, CACHE, kind, year), scores, [_CURRENT, *STAGE_COLUMNS])
         if previous is not None:
             for name, columns in FORMS.items():
-                weights = ConditionalLogit().fit(_features(previous, columns), previous[0].payout > 0, previous[0].starts[:-1], np.append(1.0, np.full(len(columns), 0.5)))
-                probability = ConditionalLogit.probability(_features(current, columns), weights, current[0].starts[:-1])
+                weights = ConditionalLogit().fit(sum_features(previous, columns), previous[0].payout > 0, previous[0].starts[:-1], np.append(1.0, np.full(len(columns), 0.5)))
+                probability = ConditionalLogit.probability(sum_features(current, columns), weights, current[0].starts[:-1])
                 tables[name].append(race_rows(current[0], probability))
                 print(kind, year, name, [round(float(value), 2) for value in weights], flush=True)
         previous = current
     return {name: pd.concat(parts, ignore_index=True) for name, parts in tables.items()}
 
 
-def _features(year: tuple, columns: list[str]) -> np.ndarray:
+def sum_features(year: tuple, columns: list[str]) -> np.ndarray:
+    """組の材料: 券種の市場の対数と、列ごとの「組の馬の点数の合計」。"""
     combos, logs = year
     return np.column_stack([np.log(combos.q.astype(np.float64)), *[logs[name].sum(axis=1) for name in columns]])
 

@@ -96,8 +96,7 @@ def build_stage_scores(frame: pd.DataFrame) -> pd.DataFrame:
         part = stage_frame(frame[~late].reset_index(drop=True), place)
         stacked = np.column_stack([np.log(part["q_final"].to_numpy()), part[columns].to_numpy()])
         forward = forward_fit(stacked, part["won"].to_numpy(), part["race_id"].to_numpy(), part["year"].to_numpy(), FORWARD_YEARS)
-        fit = part["year"].to_numpy() >= FORWARD_YEARS[0]
-        fixed = ConditionalLogit().fit(stacked[fit], part["won"].to_numpy()[fit], race_starts(part["race_id"].to_numpy()[fit]), np.append(1.0, np.zeros(len(columns))))
+        fixed = fixed_weights(part, columns)
         frame[name] = np.nan
         for year, weights in forward.weights.items():
             rows = ~late & (years == year)
@@ -105,6 +104,20 @@ def build_stage_scores(frame: pd.DataFrame) -> pd.DataFrame:
         frame.loc[late, name] = values[late] @ fixed[1:]
         print({"段": name, "固定の重み": [round(float(value), 2) for value in fixed]}, flush=True)
     return frame.loc[frame[STAGE_COLUMNS[0]].notna(), ["race_id", "date", "no", *STAGE_COLUMNS]]
+
+
+def fixed_weights(part: pd.DataFrame, columns: list[str]) -> np.ndarray:
+    """1つの段の、10月から先に当てる固定の重み（先頭は市場の指数）。重みを年ごとに決め始めた年から先の行で決める。``part`` は ``stage_frame`` の形。"""
+    fit = part["year"].to_numpy() >= FORWARD_YEARS[0]
+    stacked = np.column_stack([np.log(part["q_final"].to_numpy()), part[columns].to_numpy()])[fit]
+    return ConditionalLogit().fit(stacked, part["won"].to_numpy()[fit], race_starts(part["race_id"].to_numpy()[fit]), np.append(1.0, np.zeros(len(columns))))
+
+
+def fixed_stage_weights(frame: pd.DataFrame) -> dict[str, np.ndarray]:
+    """段の点数の名前（s1・s2・s3）→ 固定の重み。``frame`` は ``stage_inputs`` の形（2026年9月までの行だけを使う）。"""
+    columns = [*G_COLUMNS, *T_COLUMNS]
+    early = frame[frame["date"].to_numpy() < EXTRA_FIRST].reset_index(drop=True)
+    return {name: fixed_weights(stage_frame(early, place), columns) for name, place in zip(STAGE_COLUMNS, STAGES.values())}
 
 
 def features_of(year: tuple, parts: list[tuple[str, int]]) -> np.ndarray:

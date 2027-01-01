@@ -43,7 +43,7 @@ class VirtualReport:
     def _bought(name: str, settled: list[dict[str, Any]], settlements: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
         """その買い方が買ったレースの並び（発走時刻の順）。"""
         return [{**settlements[record["rid"]]["買い方"][name], "見込み": record["買い方"][name]["1レースの帯の確率"]}
-                for record in settled if record["買い方"][name]["買う"]]
+                for record in settled if record["買い方"].get(name, {}).get("買う")]
 
     @staticmethod
     def _noticed(settled: list[dict[str, Any]], settlements: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:

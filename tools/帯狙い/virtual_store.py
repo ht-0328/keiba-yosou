@@ -10,7 +10,7 @@ import pandas as pd
 
 #: 既定の置き場所（指示書の決まりで、帯狙いの 2027年の検証の結果はここにだけ書く）。
 DEFAULT_FOLDER = Path(__file__).resolve().parents[2] / "reports" / "帯狙い" / "2027検証" / "仮想運用"
-_RECORDS, _BOARDS, _SETTLEMENTS = "記録", "板", "精算"
+_RECORDS, _BOARDS, _SETTLEMENTS, _SCORES = "記録", "板", "精算", "点数"
 #: 成績の表のファイル名。
 REPORT_PAGE = "成績.md"
 
@@ -21,6 +21,7 @@ class VirtualStore:
     - ``記録/<開催日>/<rid>.json``: 発走前の入力だけで決めた買い目（1レース1つ。**書いたら上書きしない**）
     - ``板/<開催日>/<rid>.parquet``: そのとき見えていた3連単の全部の組のオッズと確率
     - ``精算/<開催日>/<rid>.json``: 確定の払戻で精算した結果（払戻が届いてから書く。書いたら上書きしない）
+    - ``点数/<開催日>.parquet``: その日の馬ごとの段ごとの点数（列 race_id・no・s1・s2・s3。オッズを使わない点数。**書いたら上書きしない**）
     """
 
     def __init__(self, folder: Path = DEFAULT_FOLDER) -> None:
@@ -59,6 +60,22 @@ class VirtualStore:
         path = self._path(_BOARDS, race_id, "parquet")
         return pd.read_parquet(path) if path.is_file() else None
 
+    def has_scores(self, day: str) -> bool:
+        return self._scores_path(day).is_file()
+
+    def write_scores(self, day: str, scores: pd.DataFrame) -> None:
+        """その日の点数を書く。もうあれば ``FileExistsError``（上書きしない）。"""
+        path = self._scores_path(day)
+        if path.is_file():
+            raise FileExistsError(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        scores.to_parquet(path, compression="zstd", index=False)
+
+    def scores(self, day: str) -> pd.DataFrame | None:
+        """その日の点数（無ければ None）。"""
+        path = self._scores_path(day)
+        return pd.read_parquet(path) if path.is_file() else None
+
     def days(self) -> list[str]:
         root = self._folder / _RECORDS
         return sorted(path.name for path in root.iterdir() if path.is_dir()) if root.is_dir() else []
@@ -71,6 +88,9 @@ class VirtualStore:
     def _path(self, kind: str, race_id: str, suffix: str) -> Path:
         day = f"{race_id[:4]}-{race_id[4:6]}-{race_id[6:8]}"
         return self._folder / kind / day / f"{race_id}.{suffix}"
+
+    def _scores_path(self, day: str) -> Path:
+        return self._folder / _SCORES / f"{day}.parquet"
 
     @staticmethod
     def _write_once(path: Path, content: dict[str, Any]) -> None:

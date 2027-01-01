@@ -10,7 +10,10 @@ from typing import Any
 import pandas as pd
 
 from 帯狙い.virtual_rules import OBI_YEN, UNIT_YEN
+from 帯狙い.virtual_win_report import WIN_PICKS
 
+#: 単勝の払戻を引くときの券種の名前と、組番の桁数（馬番2桁）。
+_WIN, _DIGITS = "単勝", 2
 #: 通知の記録の既定の置き場所（中央）と、投稿に成功した記録の印。
 DEFAULT_NOTICES = Path(__file__).resolve().parents[2] / "reports" / "発走前の通知" / "通知の記録" / "中央"
 _POSTED = "成功"
@@ -39,7 +42,20 @@ class VirtualSettler:
             "rid": race_id, "開催日": record["開催日"], "精算した時刻": now.isoformat(timespec="seconds"), "3連単の当たり": winners,
             "買い方": {name: self._bet(race_id, bet) for name, bet in record.get("買い方", {}).items()},
             "通知の買い目": self._notice(race_id, record["開催日"]),
+            WIN_PICKS: self._win(race_id, record.get(WIN_PICKS)),
         }
+
+    def _win(self, race_id: str, picks: dict[str, dict[str, Any]] | None) -> dict[str, dict[str, Any]] | None:
+        """単勝の見立ての精算（100円ずつ）。見立ての無い記録は None。"""
+        if not picks:
+            return None
+        return {name: {"◎": self._win_bet(race_id, pick["◎"], pick["◎のオッズ"]),
+                       "期待値の馬": [self._win_bet(race_id, horse["馬番"], horse["オッズ"]) for horse in pick["期待値の馬"]]}
+                for name, pick in picks.items()}
+
+    def _win_bet(self, race_id: str, horse_no: int, odds: float) -> dict[str, Any]:
+        yen = self._payouts.yen(race_id, _WIN, f"{horse_no:0{_DIGITS}d}")
+        return {"馬番": horse_no, "買ったときのオッズ": odds, "払戻": int(yen or 0)}
 
     def _bet(self, race_id: str, bet: dict[str, Any]) -> dict[str, Any]:
         hits = [{"組": ticket["組"], "金額": ticket["金額"], "買ったときのオッズ": ticket["オッズ"],
