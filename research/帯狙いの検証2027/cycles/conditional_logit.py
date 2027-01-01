@@ -7,13 +7,13 @@ from scipy.optimize import minimize
 
 
 class ConditionalLogit:
-    """組の確率 ∝ exp(材料 · 重み)。重みは、当たった組の対数尤度が最大になるように決める（``l2`` は重みを 0 に寄せる罰）。
+    """組の確率 ∝ exp(材料 · 重み)。重みは、当たった組の対数尤度が最大になるように決める（``l2`` は重みを 0 に寄せる罰。数1つか、重みごとの並び）。
 
     ``features`` は（行, 材料の数）、``winners`` は行ごとの当たり、``starts`` はレースごとの最初の行（最後に行の総数を付けない）。
     """
 
-    def __init__(self, l2: float = 0.0) -> None:
-        self._l2 = l2
+    def __init__(self, l2: float | np.ndarray = 0.0) -> None:
+        self._l2 = np.asarray(l2, dtype=np.float64)
 
     def fit(self, features: np.ndarray, winners: np.ndarray, starts: np.ndarray, start: np.ndarray | None = None) -> np.ndarray:
         first = np.zeros(features.shape[1]) if start is None else np.asarray(start, dtype=np.float64)
@@ -24,7 +24,7 @@ class ConditionalLogit:
         probability, log_total, score = _softmax(features, weights, starts)
         per_race = np.add.reduceat(winners.astype(np.float64), starts)
         won = winners.sum()
-        loss = -(score[winners].sum() - (log_total * per_race).sum()) / won + self._l2 * float(weights @ weights)
+        loss = -(score[winners].sum() - (log_total * per_race).sum()) / won + float((self._l2 * weights * weights).sum())
         expected = np.add.reduceat(features * probability[:, None], starts, axis=0)
         gradient = -(features[winners].sum(axis=0) - (expected * per_race[:, None]).sum(axis=0)) / won + 2.0 * self._l2 * weights
         return float(loss), gradient

@@ -18,4 +18,13 @@
 | ``harville_top3.py`` | ``harville_top3``: 1着の確率から3着以内の確率を出す |
 | ``residual_trainer.py`` | ``ResidualTrainer``: 市場の確率を出発点に、市場の読み違いだけを学ぶ木のモデル |
 | ``full_speed.py`` | ``full_speed``: 重い計算の入口で、省電力の絞りを外す |
+| ``board_buying.py`` | ``settle_races`` など: 板の組に点数を付け、高い順に1レースの上限まで買って見込みと実際を数える |
+| ``common_table.py`` | ``common_table``: 長い表と短い表を、両方にある材料だけでつないだ学習用の表 |
+| ``signal_families.py`` | ``family_columns``: 材料を、出どころの違う5つの系統（指数・近走・人血統・調教・展開）に分ける |
+| ``walk_forward_multipliers.py`` | 入口（H19〜H23 の下ごしらえ）: 全部の材料と系統ごとの倍率を、年ごとに学び直して付ける |
+| ``forward_weights.py`` | ``forward_fit``: 年ごとに、その年より前のレースで重みを決めて、その年に当てる |
+| ``race_signals.py`` | ``scored_horses``・``race_table``: レースごとの見込みの上積みと実際の上積み |
+| ``race_conditions.py`` | ``race_conditions``: オッズを使わないレースの条件（発走前に分かるもの） |
+| ``tier_table.py`` | ``tier_masks``・``tier_rows``: レースを点数の高い順に絞った段ごとの表 |
+| ``combo_scores.py`` | ``attach_scores``: 馬ごとの点数を、3連単の組の 1〜3着の馬にそろえる |
 """
