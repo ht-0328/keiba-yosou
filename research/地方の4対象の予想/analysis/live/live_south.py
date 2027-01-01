@@ -207,7 +207,7 @@ def decide(race: LiveRace) -> Material:
     """1レースの判断と、通知に載せる馬ごとの値。"""
     NOTES.clear()
     at = time.perf_counter()
-    facts, NOTES["能力のモデル"] = south_materials.build(race)
+    facts, NOTES["能力のモデル"], NOTES["届いていた前のレースの結果"] = south_materials.build(race)
     NOTES["前の日までの事実表"] = south_materials.past_file(race.day).name
     at = timed("材料", at)
     if race.arrival is None:

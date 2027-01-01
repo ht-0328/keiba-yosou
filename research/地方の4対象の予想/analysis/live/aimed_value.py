@@ -159,7 +159,7 @@ def values(args: argparse.Namespace, day: str) -> dict:
     rule = close_value.RULES[args.target]
     race = LiveRace(args.race_id, day, args.target, post, found)
     with contextlib.redirect_stdout(sys.stderr):
-        facts, abilities = south_materials.build(race)
+        facts, abilities, earlier = south_materials.build(race)
         table = with_race(market_of(race, args.buy), row, day, facts)
         if table.empty:
             return {"失敗": f"届いている発表が古い（発走 {found.minutes_before} 分前の発表）"}
@@ -170,7 +170,7 @@ def values(args: argparse.Namespace, day: str) -> dict:
     table[close_value.COLUMN] = close_value.values(table["p"], table["win"], table["drift"], rule)
     horses = table[["horse_no", "win", "p", "drift", close_value.COLUMN]].astype({"horse_no": int})
     notes = {"対象": args.target, "先生の形": rule.teacher, "発表（発走の何分前）": found.minutes_before, "買う時刻（分前）": args.buy, "オッズの動きのモデル": name, "先生のモデル": teachers, "能力のモデル": abilities,
-             "秒": round(time.perf_counter() - started, 1)}
+             "届いていた前のレースの結果": earlier, "秒": round(time.perf_counter() - started, 1)}
     return {"馬": json.loads(horses.to_json(orient="records")), "記録": notes}
 
 

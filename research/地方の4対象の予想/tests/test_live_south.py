@@ -78,6 +78,16 @@ def test_前のレースの勝ち馬の位置がどのレースにも無けれ�
     assert np.isnan(corner) and np.isclose(post, (2 / 4 + 4 / 3) / 2) and count == 2.0
 
 
+def test_前のレースの結果がどこまで届いていたかを_記録に残せる():
+    rows = day_rows().astype({"corner4": object})
+    assert south_day_bias.arrived(rows, "44", 3) == {"着順": [1, 2], "4コーナーの位置": [1, 2], "直前のレース": "全部"}
+    rows.loc[rows["race_id"] == "r442", "corner4"] = pd.NA          # 2R は着順だけ届いている
+    assert south_day_bias.arrived(rows, "44", 3) == {"着順": [1, 2], "4コーナーの位置": [1], "直前のレース": "着順だけ"}
+    late = rows[rows["race_id"] != "r442"]                          # 2R の結果が、まだ届いていない
+    assert south_day_bias.arrived(late, "44", 3) == {"着順": [1], "4コーナーの位置": [1], "直前のレース": "届いていない"}
+    assert south_day_bias.arrived(rows, "44", 1) == {"着順": [], "4コーナーの位置": [], "直前のレース": "無い（最初のレース）"}
+
+
 def test_単勝1点だけのレースの印は_空いている印を_勝つ確率の高い順に埋める():
     horses = pd.DataFrame({"horse_no": [1, 2, 3, 4, 5, 6, 7], "p": [0.05, 0.20, 0.30, 0.10, 0.25, 0.07, 0.03]})
     found = south_marks.filled({7: "◎", 2: "消"}, horses)

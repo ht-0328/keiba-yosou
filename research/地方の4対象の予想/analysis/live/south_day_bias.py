@@ -18,18 +18,37 @@ def _number(column: pd.Series) -> pd.Series:
     return pd.to_numeric(column, errors="coerce").astype(float)
 
 
+def _earlier(today: pd.DataFrame, venue: str, race_no: int) -> tuple[pd.DataFrame, np.ndarray]:
+    """同じ競馬場の、前のレースの行（出走取消を除く）と、そのうち勝ち馬の着順が届いている行。"""
+    rows = today[(today["venue_code"] == venue) & (today["race_no"] < race_no) & (today["abnormal"] != SCRATCHED)]
+    return rows, (rows["finish"] == 1).fillna(False).to_numpy(bool) & rows["ran"].fillna(False).to_numpy(bool)
+
+
 def before(today: pd.DataFrame, venue: str, race_no: int) -> tuple[float, float, float]:
     """（前のレースの勝ち馬の、4コーナーの位置 ÷ 頭数の平均, 馬番 ÷ 頭数の平均, 前のレースの数）。``today`` はその日の事実表の行。前のレースが無ければ、平均は欠損。
     当日の速報には、勝ち馬の4コーナーの位置がまだ入っていないレースがある。そのレースは位置取りの平均から外す（どのレースにも無ければ、位置取りの平均は欠損）。"""
-    rows = today[(today["venue_code"] == venue) & (today["race_no"] < race_no) & (today["abnormal"] != SCRATCHED)]
+    rows, won = _earlier(today, venue, race_no)
     field = rows.groupby("race_id")["horse_no"].transform("size").astype(float)
-    won = (rows["finish"] == 1).fillna(False).to_numpy(bool) & rows["ran"].fillna(False).to_numpy(bool)
     winners = pd.DataFrame({"race_no": rows["race_no"], "w_corner": _number(rows["corner4"]) / field, "w_post": _number(rows["horse_no"]) / field})[won]
     races = winners.groupby("race_no")[["w_corner", "w_post"]].mean()
     count = len(races)
     if not count:
         return float("nan"), float("nan"), 0.0
     return float(races["w_corner"].mean()), float(races["w_post"].mean()), float(count)
+
+
+def arrived(today: pd.DataFrame, venue: str, race_no: int) -> dict[str, object]:
+    """決める時刻に、同じ日・同じ競馬場の前のレースの結果がどこまで届いていたか（通知の記録に残すだけで、材料には使わない）。
+
+    過去の確かめは、直前のレースまで全部届いていると仮定している。本番でもそうかを、あとで記録から数えられるようにする。
+    例: {"着順": [1, 2], "4コーナーの位置": [1], "直前のレース": "着順だけ"}（数はレース番号。3R を決めるとき、2R は着順だけ届いていた）。
+    """
+    rows, won = _earlier(today, venue, race_no)
+    finish = sorted({int(number) for number in rows["race_no"][won]})
+    corner = sorted({int(number) for number in rows["race_no"][won & _number(rows["corner4"]).notna().to_numpy()]})
+    last = race_no - 1
+    state = "無い（最初のレース）" if last < 1 else "全部" if last in corner else "着順だけ" if last in finish else "届いていない"
+    return {"着順": finish, "4コーナーの位置": corner, "直前のレース": state}
 
 
 def filled(rows: pd.DataFrame, today: pd.DataFrame, race_no: int) -> pd.DataFrame:
