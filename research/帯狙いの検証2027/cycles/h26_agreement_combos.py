@@ -114,11 +114,11 @@ def _report(title: str, groups: pd.DataFrame, bought: pd.DataFrame) -> list[str]
     gap = day_ratio_gap_interval(high["払戻"].to_numpy(), high["組"].to_numpy() * 100.0, low["払戻"].to_numpy(), low["組"].to_numpy() * 100.0, days.to_numpy())
     return [f"## {title}", "", f"### 主な指標: 一致の数 {AGREE_LINE} 以上の組の回収率 − {AGREE_LINE} 未満の組の回収率", "",
             pd.DataFrame([{key: round(value, 4) for key, value in gap.items()}]).to_markdown(index=False), "",
-            "### 一致の数ごと（100円ずつ買ったとき）", "", pd.DataFrame(_count_rows(groups)).to_markdown(index=False), "",
-            "### 帯の買い目（選び方ごと。買える組のあるレースを 1万円まで）", "", pd.DataFrame(_bought_summary(bought)).to_markdown(index=False), ""]
+            "### 一致の数ごと（100円ずつ買ったとき）", "", pd.DataFrame(count_rows(groups)).to_markdown(index=False), "",
+            "### 帯の買い目（選び方ごと。買える組のあるレースを 1万円まで）", "", pd.DataFrame(bought_summary(bought)).to_markdown(index=False), ""]
 
 
-def _count_rows(groups: pd.DataFrame) -> list[dict[str, object]]:
+def count_rows(groups: pd.DataFrame) -> list[dict[str, object]]:
     rows = []
     for count, part in groups.groupby("一致の数"):
         interval = day_ratio_interval(part["払戻"].to_numpy(), part["組"].to_numpy() * 100.0, part["day"].to_numpy())
@@ -128,7 +128,7 @@ def _count_rows(groups: pd.DataFrame) -> list[dict[str, object]]:
     return rows
 
 
-def _bought_summary(bought: pd.DataFrame) -> list[dict[str, object]]:
+def bought_summary(bought: pd.DataFrame) -> list[dict[str, object]]:
     span = max((bought["day"].max() - bought["day"].min()) / np.timedelta64(1, "D") / 365.25, 1e-9)
     rows = []
     for name, part in bought.groupby("選び方", sort=False):

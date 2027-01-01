@@ -17,6 +17,7 @@ PERIODS = {"探す": ("2021-01-01", "2024-12-31"), "確かめる": ("2025-01-01"
 #: 系統ごとの倍率の列。
 G_COLUMNS = [f"g_{family}" for family in FAMILIES]
 _DETAILS = ["出走頭数", "class_order", "芝ダ", "距離"]
+_MARKET = ["won", "placed", "final_odds", "q_final", "top3_final", "rank", "popularity", "place_pay"]
 
 
 def stacked_horses() -> pd.DataFrame:
@@ -28,10 +29,13 @@ def stacked_horses() -> pd.DataFrame:
 
 
 def detailed(multipliers: pd.DataFrame) -> pd.DataFrame:
-    """馬ごとの倍率の表に、着順・人気・複勝の払戻・レースの条件の列を足す（学習用の表から）。"""
+    """馬ごとの倍率の表に、着順・人気・複勝の払戻・レースの条件の列を足す（学習用の表から）。
+
+    勝ち負け・確定の単勝オッズ・市場の確率も、学習用の表の今の値に置き直す（とっておいた表の 2026年10月から先の行は、発走前のオッズが入っていた）。
+    """
     horses, features, _ = common_table()
-    details = pd.concat([horses[["race_id", "no", "rank", "popularity", "place_pay"]], features[_DETAILS].reset_index(drop=True)], axis=1)
-    return multipliers.drop(columns=["rank", "popularity", "place_pay"], errors="ignore").merge(details, on=["race_id", "no"], how="left")
+    details = pd.concat([horses[["race_id", "no", *_MARKET]], features[_DETAILS].reset_index(drop=True)], axis=1)
+    return multipliers.drop(columns=_MARKET, errors="ignore").merge(details, on=["race_id", "no"], how="left")
 
 
 def with_scores(multipliers: pd.DataFrame, columns: list[str]) -> pd.DataFrame:

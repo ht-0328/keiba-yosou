@@ -11,6 +11,9 @@ from .harville_top3 import harville_top3
 
 _LONG = REPORTS / "既存モデルの改善" / "tables" / "ascore_race_day"
 _SHORT = REPORTS / "発走前のオッズで学び直す" / "tables" / "発走前.pkl"
+#: 短い表と同じ行で、オッズの列が確定の値のままの表。短い表は「確定の単勝オッズ」の列にも発走前のオッズが入っているので、精算と市場の確率はこちらから取る。
+_SHORT_FINAL = REPORTS / "発走前のオッズで学び直す" / "tables" / "確定.pkl"
+_MARKET = ["won", "placed", "final_odds", "q_final", "top3_final", "rank", "popularity", "place_pay"]
 #: 長い表に無い期間（短い表から足す行）の最初の日と、列を外す食い違いの割合。
 EXTRA_FIRST, _MISMATCH = np.datetime64("2026-10-01"), 0.01
 _KEY = ["鍵_レース", "鍵_馬番"]
@@ -20,14 +23,28 @@ def common_table() -> tuple[pd.DataFrame, pd.DataFrame, list[str]]:
     """（馬の単位の表, 材料の表, 値が食い違うので外した列）。行は長い表の全部 ＋ 短い表の ``EXTRA_FIRST`` から先。
 
     両方の表にある同じ馬の行で、値が食い違う列（行の 1% 以上）は材料から外す（同じ名前でも作り方が違う列を入れないため）。
+    短い表から足す行の、確定の単勝オッズ・着順・払戻は、オッズを確定の値のままにした表（``_SHORT_FINAL``）から取る。
     """
     long_ids, long_features, long_targets, long_eval = (pd.read_pickle(_LONG / f"{name}.pkl") for name in ("ids", "features", "targets", "evaluation"))
     short = pd.read_pickle(_SHORT)
     columns, dropped = _common_columns(long_ids, long_features, short)
     extra = (short.ids["開催日"].to_numpy().astype("datetime64[D]") >= EXTRA_FIRST)
-    horses = pd.concat([_horses(long_ids, long_targets, long_eval), _horses(short.ids[extra], short.targets[extra], short.evaluation[extra])], ignore_index=True)
+    settled = pd.read_pickle(_SHORT_FINAL)
+    if not (settled.ids["レースID"].to_numpy() == short.ids["レースID"].to_numpy()).all() or not (settled.ids["馬番"].to_numpy() == short.ids["馬番"].to_numpy()).all():
+        raise ValueError("短い表と、確定のオッズの表の行がそろっていない")
+    horses = pd.concat([_horses(long_ids, long_targets, long_eval), _horses(short.ids[extra], settled.targets[extra], settled.evaluation[extra])], ignore_index=True)
     features = _categories(pd.concat([long_features[columns], short.features.loc[extra, columns]], ignore_index=True))
     return horses, features, dropped
+
+
+def refresh_market(frame: pd.DataFrame) -> pd.DataFrame:
+    """``frame``（race_id・no のある馬の表）の、勝ち負け・確定の単勝オッズ・市場の確率・着順・払戻の列を、今の ``common_table`` の値に置き直す。
+
+    前にとっておいた表は、2026年10月から先の行の「確定の単勝オッズ」に発走前のオッズが入っていた。読むたびに置き直して使う。
+    """
+    horses = common_table()[0]
+    kept = frame.drop(columns=[name for name in _MARKET if name in frame.columns])
+    return kept.merge(horses[["race_id", "no", *_MARKET]], on=["race_id", "no"], how="left")
 
 
 def _common_columns(long_ids: pd.DataFrame, long_features: pd.DataFrame, short) -> tuple[list[str], list[str]]:

@@ -55,8 +55,8 @@ def main() -> None:
         current = attach_scores(cache.load(year), scores, [_CURRENT, *STAGE_COLUMNS])
         if previous is not None:
             for name, parts in FORMS.items():
-                weights = ConditionalLogit().fit(_features(previous, parts), previous[0].payout > 0, previous[0].starts[:-1], np.array([1.0, 1.0, 0.5, 0.5]))
-                probability = ConditionalLogit.probability(_features(current, parts), weights, current[0].starts[:-1])
+                weights = ConditionalLogit().fit(features_of(previous, parts), previous[0].payout > 0, previous[0].starts[:-1], np.array([1.0, 1.0, 0.5, 0.5]))
+                probability = ConditionalLogit.probability(features_of(current, parts), weights, current[0].starts[:-1])
                 tables[name].append(race_rows(current[0], probability))
                 print(year, name, [round(float(value), 2) for value in weights], flush=True)
         previous = current
@@ -64,8 +64,8 @@ def main() -> None:
     text = ["# H37 段ごとの点数を、確定の3連単の市場に足す", "", "JV-Data 由来の値を含むため Git の対象外。", ""]
     for period in ("探す", "確かめる"):
         text += [f"# 期間: {period}", "", "## 形ごとの上積み・割安の組（合わせた確率 ÷ 市場 1.2 以上・100〜1,000倍）・帯の買い目（全レースを 1万円まで）", "",
-                 pd.DataFrame([_form_row(name, _period(table, period), _period(joined["今の形（1着用の点数を3頭に）"], period)) for name, table in joined.items()]).to_markdown(index=False), "",
-                 f"## {_MAIN}: 見込みの回収率の高い順に絞った段ごと", "", pd.DataFrame(tier_summary(_period(joined[_MAIN], period))).to_markdown(index=False), ""]
+                 pd.DataFrame([form_row(name, in_period(table, period), in_period(joined["今の形（1着用の点数を3頭に）"], period)) for name, table in joined.items()]).to_markdown(index=False), "",
+                 f"## {_MAIN}: 見込みの回収率の高い順に絞った段ごと", "", pd.DataFrame(tier_summary(in_period(joined[_MAIN], period))).to_markdown(index=False), ""]
     out = OUT / "研究"
     out.mkdir(parents=True, exist_ok=True)
     (out / "H37-段ごとの点数を3連単に.md").write_text("\n".join(text), encoding="utf-8")
@@ -76,15 +76,20 @@ def stage_scores() -> pd.DataFrame:
     """馬ごとの、今の形の点数（e_stack）と段ごとの点数（s1・s2・s3）。とっておいた表があれば読む。"""
     path = CACHE / FILE
     if not path.exists():
-        _build_scores().to_parquet(path, index=False)
+        build_stage_scores(stage_inputs()).to_parquet(path, index=False)
     return pd.read_parquet(path).merge(pd.read_parquet(CACHE / SCORES, columns=["race_id", "no", _CURRENT]), on=["race_id", "no"], how="inner")
 
 
-def _build_scores() -> pd.DataFrame:
-    """段ごとに重みを決めて（前の年まで。10月から先は固定）、その年の全部の馬に当てる。"""
-    columns = [*G_COLUMNS, *T_COLUMNS]
-    frame = complete_races(variant_horses(), ["q_final", *columns])
+def stage_inputs() -> pd.DataFrame:
+    """段ごとの点数の元になる馬の表（1着用 g_ と3着以内用 t_ のそろったレースだけ。レース・馬番の順）。"""
+    frame = complete_races(variant_horses(), ["q_final", *G_COLUMNS, *T_COLUMNS])
     frame["year"] = frame["date"].dt.year
+    return frame
+
+
+def build_stage_scores(frame: pd.DataFrame) -> pd.DataFrame:
+    """段ごとに重みを決めて（前の年まで。10月から先は固定）、その年の全部の馬に当てる。``frame`` は ``stage_inputs`` の形。"""
+    columns = [*G_COLUMNS, *T_COLUMNS]
     late, years = frame["date"].to_numpy() >= EXTRA_FIRST, frame["year"].to_numpy()
     values = frame[columns].to_numpy()
     for name, (_, place) in zip(STAGE_COLUMNS, STAGES.items()):
@@ -102,17 +107,17 @@ def _build_scores() -> pd.DataFrame:
     return frame.loc[frame[STAGE_COLUMNS[0]].notna(), ["race_id", "date", "no", *STAGE_COLUMNS]]
 
 
-def _features(year: tuple, parts: list[tuple[str, int]]) -> np.ndarray:
+def features_of(year: tuple, parts: list[tuple[str, int]]) -> np.ndarray:
     combos, logs = year
     return np.column_stack([np.log(combos.q.astype(np.float64)), *[logs[name][:, position] for name, position in parts]])
 
 
-def _period(table: pd.DataFrame, name: str) -> pd.DataFrame:
+def in_period(table: pd.DataFrame, name: str) -> pd.DataFrame:
     first, last = (pd.Timestamp(value) for value in PERIODS[name])
     return table[(table["date"] >= first) & (table["date"] <= last)].reset_index(drop=True)
 
 
-def _form_row(name: str, table: pd.DataFrame, current: pd.DataFrame) -> dict[str, object]:
+def form_row(name: str, table: pd.DataFrame, current: pd.DataFrame) -> dict[str, object]:
     days = table["date"].to_numpy()
     gain = day_mean_interval(table["上積み"].to_numpy(), days)
     both = table.merge(current[["rid", "上積み"]], on="rid", suffixes=("", "_今"))

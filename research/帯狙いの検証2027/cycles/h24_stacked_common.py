@@ -20,7 +20,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from 帯狙いの検証2027.analysis.paths import CACHE, OUT  # noqa: E402
-from 帯狙いの検証2027.cycles.common_table import EXTRA_FIRST, common_table  # noqa: E402
+from 帯狙いの検証2027.cycles.common_table import EXTRA_FIRST, common_table, refresh_market  # noqa: E402
 from 帯狙いの検証2027.cycles.conditional_logit import ConditionalLogit  # noqa: E402
 from 帯狙いの検証2027.cycles.day_bootstrap import day_mean_interval, day_ratio_interval  # noqa: E402
 from 帯狙いの検証2027.cycles.forward_weights import forward_fit, race_starts  # noqa: E402
@@ -89,7 +89,7 @@ def _multipliers() -> pd.DataFrame:
     """系統ごとの倍率（馬ごと）。とっておいた表があれば読み、無ければ学び直して作る。"""
     path = CACHE / MULTIPLIERS
     if path.exists():
-        return pd.read_parquet(path)
+        return refresh_market(pd.read_parquet(path))
     full_speed()
     horses, features, _ = common_table()
     usable = horses["q_final"].notna().to_numpy()
