@@ -45,14 +45,7 @@ _SPECS = {
 
 
 def main() -> None:
-    folder = REPORTS / "発走前のオッズで学び直す"
-    horses = horse_rows(DecisionLoader(RelearnedModelHorses(folder / "印の成績の予測", LATE, HORSES, folder), LATE, CACHE).load())
-    rids = DecisionLoader(RelearnedModelHorses(folder / "印の成績の予測", LATE, HORSES, folder), LATE, CACHE).load().combos.rids
-    horses["race_id"] = rids[horses["race"].to_numpy()].astype(str)
-    for minutes in _MINUTES:
-        horses = horses.merge(snapshot_share(minutes), on=["race_id", "no"], how="left")
-    complete = horses.groupby("race")[[f"q{minutes}" for minutes in _MINUTES]].transform(lambda column: column.notna().all()).all(axis=1)
-    horses = horses[complete].reset_index(drop=True)
+    horses = snapshot_horses()
     materials = {
         "確定": np.log(horses["q_final"].to_numpy()), "発走前": np.log(horses["q10"].to_numpy()),
         "30→10": np.log(horses["q10"] / horses["q30"]).to_numpy(), "60→30": np.log(horses["q30"] / horses["q60"]).to_numpy(),
@@ -84,6 +77,18 @@ def main() -> None:
     (out / "H07-発走前の単勝の動き.md").write_text("\n".join(text), encoding="utf-8", newline="\n")
     sys.stdout.reconfigure(encoding="utf-8")
     print("\n".join(text))
+
+
+def snapshot_horses() -> pd.DataFrame:
+    """発走 120・60・30分前の断面が全部の馬でそろったレースの馬の表（``horse_rows`` の列 ＋ race_id・q120・q60・q30。レースごとにまとまった並び）。"""
+    folder = REPORTS / "発走前のオッズで学び直す"
+    decision = DecisionLoader(RelearnedModelHorses(folder / "印の成績の予測", LATE, HORSES, folder), LATE, CACHE).load()
+    horses = horse_rows(decision)
+    horses["race_id"] = decision.combos.rids[horses["race"].to_numpy()].astype(str)
+    for minutes in _MINUTES:
+        horses = horses.merge(snapshot_share(minutes), on=["race_id", "no"], how="left")
+    complete = horses.groupby("race")[[f"q{minutes}" for minutes in _MINUTES]].transform(lambda column: column.notna().all()).all(axis=1)
+    return horses[complete].reset_index(drop=True)
 
 
 def snapshot_share(minutes: int) -> pd.DataFrame:

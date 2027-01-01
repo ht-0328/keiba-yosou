@@ -87,12 +87,15 @@ def stage_inputs() -> pd.DataFrame:
     return frame
 
 
-def build_stage_scores(frame: pd.DataFrame) -> pd.DataFrame:
-    """段ごとに重みを決めて（前の年まで。10月から先は固定）、その年の全部の馬に当てる。``frame`` は ``stage_inputs`` の形。"""
-    columns = [*G_COLUMNS, *T_COLUMNS]
+def build_stage_scores(frame: pd.DataFrame, more: dict[str, list[str]] | None = None) -> pd.DataFrame:
+    """段ごとに重みを決めて（前の年まで。10月から先は固定）、その年の全部の馬に当てる。``frame`` は ``stage_inputs`` の形。
+
+    ``more`` は、段の点数の名前（s1・s2・s3）→ その段でだけ足して重ねる列（省くと、1着用 ＋ 3着以内用の 10個だけ）。
+    """
     late, years = frame["date"].to_numpy() >= EXTRA_FIRST, frame["year"].to_numpy()
-    values = frame[columns].to_numpy()
     for name, (_, place) in zip(STAGE_COLUMNS, STAGES.items()):
+        columns = [*G_COLUMNS, *T_COLUMNS, *(more or {}).get(name, [])]
+        values = frame[columns].to_numpy()
         part = stage_frame(frame[~late].reset_index(drop=True), place)
         stacked = np.column_stack([np.log(part["q_final"].to_numpy()), part[columns].to_numpy()])
         forward = forward_fit(stacked, part["won"].to_numpy(), part["race_id"].to_numpy(), part["year"].to_numpy(), FORWARD_YEARS)

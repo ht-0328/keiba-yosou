@@ -30,10 +30,10 @@ from 帯狙いの検証2027.cycles.stacked_horses import G_COLUMNS, period_names
 from 帯狙いの検証2027.cycles.stacked_score import stack_forward  # noqa: E402
 
 _PLAIN = [*G_COLUMNS, *T_COLUMNS]
-_CURRENT = "今の形（1着用の5つ＋3着以内用の5つ）"
+CURRENT = "今の形（1着用の5つ＋3着以内用の5つ）"
 #: 候補の名前 → 重ねる列（頭の文字: s = ならした・l = 低い学習率・c = 別のライブラリ・m = 今の版と別のライブラリの平均）。
 CANDIDATES = {
-    _CURRENT: _PLAIN,
+    CURRENT: _PLAIN,
     "止めどきをならす": [f"s{name}" for name in _PLAIN],
     "学習率を 1/3 にする": [f"l{name}" for name in _PLAIN],
     "別のライブラリに置き換える": [f"c{name}" for name in _PLAIN],
@@ -49,7 +49,7 @@ def main() -> None:
     probabilities = {name: stack_forward(frame, columns).probability for name, columns in CANDIDATES.items()}
     gains = race_gains(frame, probabilities)
     search = gains[gains["period"] == _SEARCH]
-    chosen = max((name for name in CANDIDATES if name != _CURRENT), key=lambda name: float(search[name].mean()))
+    chosen = max((name for name in CANDIDATES if name != CURRENT), key=lambda name: float(search[name].mean()))
     text = ["# H43 系統のモデルの学び方を変える（止めどきをならす・学習率・別のライブラリ）", "", "JV-Data 由来の値を含むため Git の対象外。", "",
             f"探す期間の上積みでいちばん高い候補: **{chosen}**（これを確かめる期間の主な指標にする）", "",
             f"「長い木」で今の決まりの止めどきを再現した値と、とっておいた今の版（H27）との差の最大: {replay_gap:.6f}", "",
@@ -93,13 +93,13 @@ def race_gains(frame: pd.DataFrame, probabilities: dict[str, np.ndarray]) -> pd.
     for name, probability in probabilities.items():
         table[name] = np.log(probability[won]) - market
     table["period"] = period_names(table["date"])
-    return table[table[_CURRENT].notna()].reset_index(drop=True)
+    return table[table[CURRENT].notna()].reset_index(drop=True)
 
 
 def gain_row(part: pd.DataFrame, period: str, name: str) -> dict[str, object]:
     days = part["date"].to_numpy()
     gain = day_mean_interval(part[name].to_numpy(), days)
-    gap = day_mean_interval((part[name] - part[_CURRENT]).to_numpy(), days)
+    gap = day_mean_interval((part[name] - part[CURRENT]).to_numpy(), days)
     return {"期間": period, "候補": name, "レース": len(part), "上積み": round(gain["平均"], 5), "今の形との差": round(gap["平均"], 5),
             "90%の幅（下）": round(gap["90%の幅（下）"], 5), "90%の幅（上）": round(gap["90%の幅（上）"], 5), "片側のp": round(gap["片側のp"], 5)}
 

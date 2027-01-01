@@ -21,7 +21,7 @@ class ConditionalLogit:
         return result.x
 
     def _loss(self, weights: np.ndarray, features: np.ndarray, winners: np.ndarray, starts: np.ndarray) -> tuple[float, np.ndarray]:
-        probability, log_total, score = _softmax(features, weights, starts)
+        probability, log_total, score = race_softmax(features, weights, starts)
         per_race = np.add.reduceat(winners.astype(np.float64), starts)
         won = winners.sum()
         loss = -(score[winners].sum() - (log_total * per_race).sum()) / won + float((self._l2 * weights * weights).sum())
@@ -32,10 +32,10 @@ class ConditionalLogit:
     @staticmethod
     def probability(features: np.ndarray, weights: np.ndarray, starts: np.ndarray) -> np.ndarray:
         """重みから、レースごとに合計 1 の組の確率を作る。"""
-        return _softmax(features, np.asarray(weights, dtype=np.float64), starts)[0]
+        return race_softmax(features, np.asarray(weights, dtype=np.float64), starts)[0]
 
 
-def _softmax(features: np.ndarray, weights: np.ndarray, starts: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def race_softmax(features: np.ndarray, weights: np.ndarray, starts: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """（レースごとに合計 1 の確率, レースごとの合計の対数, 行ごとの点数）。"""
     score = features @ weights
     sizes = np.diff(np.append(starts, len(score)))

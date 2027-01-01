@@ -38,4 +38,20 @@
 | ``research_data_audit.py`` | 入口: 研究がとっておいた表に、固定した日より後の行が無いかを点検する |
 | ``forward_fingerprint.py`` | 入口: 固定した値（モデルと重み）の指紋（SHA-256）を書く・今のファイルと突き合わせる |
 | ``forward_freeze.py`` | 入口: 2027年の仮想運用と封をした期間の評価に使う値（モデル・重み・線）を固定して保存する |
+| ``material_runs.py`` | ``research_runs``・``prepared``・``blinded``: 新しい材料の元になる出走の表と、あるレースの買い目を決める時点で見えていた形の表 |
+| ``material_parts.py`` | ``sum_before``・``earlier_mean``・``recent_mean`` など: 今回の値を計算に通さずに、前の行だけから合計や平均を作る小さな関数 |
+| ``rating_materials.py`` | ``rating_materials``: 出走馬どうしの強さの比べと、過去の相手の強さ（多頭数の対戦から付ける強さの点数） |
+| ``bias_materials.py`` | ``bias_materials``: 当日の馬場傾向（発走の25分前までに終わったレース）と馬場状態の変化 |
+| ``pace_course_materials.py`` | ``pace_course_materials``: 展開と脚質・コースの組み合わせ |
+| ``training_materials.py`` | ``training_materials``: 今回の調教と、過去に好走したときの調教の比べ |
+| ``speed_materials.py`` | ``speed_materials``: 前の年の終わりまでで当てはめた時計の指数から作る材料 |
+| ``h44_new_materials.py`` | 入口（H44 の下ごしらえ）: 新しい材料の5系統を作る。``--audit`` は実データで未来を消す試験 |
+| ``h44_new_families.py`` | 入口（H44 の下ごしらえ）: 新しい系統ごとのモデル（1着用・3着以内用）を年ごとに学ぶ |
+| ``stage_forms.py`` | ``stage_form_gains``: 列の組（形）ごとに、着順の段の上積みを前の年までの重みで数える |
+| ``h45_place_models.py`` | 入口（H45 の下ごしらえ）: 2着専用・3着専用のモデル（着順そのものを当てる形と、段を当てる形） |
+| ``softmax_residual_trainer.py`` | ``SoftmaxResidualTrainer``: レースの中の softmax を損失にして、市場の読み違いを学ぶ木のモデル |
+| ``h46_softmax_families.py`` | 入口（H46 の下ごしらえ）: レースの中の比べで学んだ系統のモデル |
+| ``miss_race_table.py`` | ``miss_race_table``: レースごとの外れの度合いと、発走前に分かるレースの材料 |
+| ``market_forecast_logit.py`` | ``MarketForecastLogit``: 正解が確率の並び（確定の市場）のときの、レースの中のロジットの当てはめ |
+| ``score_tail_check.py`` | ``tail_checks``: 点数の両端の馬の実際の数が、点数から見た数より極端でないかの見張り（漏れの見張り） |
 """
