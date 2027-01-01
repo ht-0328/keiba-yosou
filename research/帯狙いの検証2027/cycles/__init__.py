@@ -54,4 +54,16 @@
 | ``miss_race_table.py`` | ``miss_race_table``: レースごとの外れの度合いと、発走前に分かるレースの材料 |
 | ``market_forecast_logit.py`` | ``MarketForecastLogit``: 正解が確率の並び（確定の市場）のときの、レースの中のロジットの当てはめ |
 | ``score_tail_check.py`` | ``tail_checks``: 点数の両端の馬の実際の数が、点数から見た数より極端でないかの見張り（漏れの見張り） |
+| ``source_tables.py`` | 入口（下ごしらえ）: 元DB の写しから、材料の元になる5つの表（出走・レース・スピード指数の元・マイニング予想・除外）を、研究に使ってよい日までの分だけ取り出す |
+| ``mining_materials.py`` | ``mining_materials``: マイニング予想（タイム型・対戦型）から作る材料 |
+| ``exclusion_materials.py`` | ``exclusion_materials``: 競走馬除外情報（出たかったのに出られなかった）から作る材料 |
+| ``h53_unified_models.py`` | 入口（H53 の下ごしらえ）: 1着・2着・3着の3つの段を1つのモデルで学ぶ |
+| ``race_cells.py`` | ``race_cells``: レースを、クラス・頭数・距離・芝ダ・馬場・季節・1番人気の確率で区分する |
+| ``combo_pool_gaps.py`` | ``pool_gaps``: 3連単の組ごとの、ほかの券種の板から見た確率との差 |
+| ``trifecta_final_forecast.py`` | ``TrifectaFinalForecast``: 10分前の全券種の板から、確定の3連単のオッズと、帯に要る倍率に届く確率を見立てる |
+| ``season_scale.py`` | ``day_posteriors``・``mixed_probability``: 点数の大きさを、その年の前の開催日までの成績で直していく計算 |
+| ``h59_final_odds_freeze.py`` | 入口: 確定の単勝オッズの見立ての重みを固定して保存する |
+| ``sequential_evidence.py`` | ``stake_rates``・``evidence_logs``・``crossing``: 途中で何度見ても誤りの確率が保たれる数え方（docs/04 の 4.1） |
+| ``evidence_rehearsal.py`` | 入口（練習）: その数え方を過去の年に当てて、線に届くまでの月数を見る |
+| ``evidence_budget.py`` | 入口（見積もり）: 確かめるのに要るレースの数と、封をした期間で決着する見込み（値を固定する前に見る） |
 """

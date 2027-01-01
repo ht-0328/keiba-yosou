@@ -39,6 +39,23 @@ def common_table() -> tuple[pd.DataFrame, pd.DataFrame, list[str]]:
     return horses, features, dropped
 
 
+def pre_race_horses(columns: list[str]) -> pd.DataFrame:
+    """短い表（2021年8月から）の全部の行の馬の表に、``columns`` の発走前の値と、同じ列の確定の値（名前の後ろに「（確定）」）を付ける。
+
+    ``win10`` は発走前の単勝オッズ。``columns`` はそのレースのオッズから作った列（``ODDS_COLUMNS``）を想定している。
+    """
+    short, settled = pd.read_pickle(_SHORT), pd.read_pickle(_SHORT_FINAL)
+    if not (settled.ids["レースID"].to_numpy() == short.ids["レースID"].to_numpy()).all() or not (settled.ids["馬番"].to_numpy() == short.ids["馬番"].to_numpy()).all():
+        raise ValueError("短い表と、確定のオッズの表の行がそろっていない")
+    horses = _horses(short.ids, settled.targets, settled.evaluation)
+    check_research_dates(horses["date"], "発走前のオッズの表")
+    horses["win10"] = short.features["単勝オッズ"].to_numpy(dtype=float)
+    for name in columns:
+        horses[name] = short.features[name].to_numpy(dtype=float)
+        horses[f"{name}（確定）"] = settled.features[name].to_numpy(dtype=float)
+    return horses
+
+
 def refresh_market(frame: pd.DataFrame) -> pd.DataFrame:
     """``frame``（race_id・no のある馬の表）の、勝ち負け・確定の単勝オッズ・市場の確率・着順・払戻の列を、今の ``common_table`` の値に置き直す。
 

@@ -56,14 +56,15 @@ def new_family_scores() -> pd.DataFrame:
     return pd.concat([pd.read_parquet(CACHE / FOLDER / f"{year}.parquet") for year in YEARS], ignore_index=True)
 
 
-def one_year(horses: pd.DataFrame, base: pd.DataFrame, materials: pd.DataFrame, test_year: int, folder: Path) -> None:
+def one_year(horses: pd.DataFrame, base: pd.DataFrame, materials: pd.DataFrame, test_year: int, folder: Path, families: dict[str, list[str]] | None = None) -> None:
+    """``families``（系統の名前 → その系統の列）ごとに、1着用と3着以内用を学んで当てる。省くと H44 の5系統。"""
     usable, year = horses["q_final"].notna().to_numpy(), horses["date"].dt.year.to_numpy()
     rows = {"train": usable & (year <= test_year - 2), "valid": usable & (year == test_year - 1), "test": usable & (year == test_year)}
     known = {"g": np.ones(len(horses), dtype=bool), "t": horses["top3_final"].notna().to_numpy()}
     starts = {"g": logit(horses["q_final"].to_numpy()), "t": logit(horses["top3_final"].fillna(0.5).to_numpy())}
     labels = {"g": horses["won"].to_numpy(), "t": horses["placed"].to_numpy()}
     table, counts = horses.loc[rows["test"], _KEYS].copy(), {}
-    for family, columns in NEW_FAMILIES.items():
+    for family, columns in (families or NEW_FAMILIES).items():
         part = pd.concat([base, materials[columns].reset_index(drop=True)], axis=1)
         for kind in KINDS:
             name = f"{kind}_{family}"

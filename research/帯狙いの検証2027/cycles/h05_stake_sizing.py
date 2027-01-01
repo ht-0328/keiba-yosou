@@ -25,26 +25,26 @@ from 帯狙いの検証2027.analysis.paths import CACHE, LATE, OUT  # noqa: E402
 from 帯狙いの検証2027.cycles.board_pairs import BoardPairs, load_board_pairs  # noqa: E402
 from 帯狙いの検証2027.cycles.day_bootstrap import day_mean_interval  # noqa: E402
 
-_EXPLORE_LAST, _CONFIRM_FIRST = np.datetime64("2026-11-29"), np.datetime64("2026-12-05")
+EXPLORE_LAST, CONFIRM_FIRST = np.datetime64("2026-11-29"), np.datetime64("2026-12-05")
 _MARGINS = (1.0, 1.05, 1.1, 1.15, 1.2, 1.25, 1.35, 1.5)
 #: 見積もりの式を当てはめる組（発走10分前の板のオッズの範囲）と、3連単の払戻率（単勝から作るオッズに掛ける）。
-_FIT_RANGE, _PAYBACK = (50.0, 10000.0), 0.725
+FIT_RANGE, _PAYBACK = (50.0, 10000.0), 0.725
 
 
 def main() -> None:
     pairs = load_board_pairs(LATE, CACHE)
     race = pairs.race_of_row()
-    explore, confirm = pairs.dates <= _EXPLORE_LAST, pairs.dates >= _CONFIRM_FIRST
+    explore, confirm = pairs.dates <= EXPLORE_LAST, pairs.dates >= CONFIRM_FIRST
     material = _materials(pairs, race)
     beta = _fit(pairs, material, explore[race])
     estimate = np.exp(material @ beta)
     board = pairs.odds10.astype(np.float64)
-    rules = {"今の決まり（市・余裕 1.25）": lambda at: _market_rule(pairs, at)}
-    tables = {name: _races(pairs, rule) for name, rule in rules.items()}
+    rules = {"今の決まり（市・余裕 1.25）": lambda at: market_rule(pairs, at)}
+    tables = {name: stake_table(pairs, rule) for name, rule in rules.items()}
     chosen = {}
     sweep = []
     for label, odds in (("低い順（板のまま）", board), ("低い順（見積もり）", estimate)):
-        by_margin = {margin: _races(pairs, lambda at, odds=odds, margin=margin: _low_first(pairs, at, odds, margin)) for margin in _MARGINS}
+        by_margin = {margin: stake_table(pairs, lambda at, odds=odds, margin=margin: low_first(pairs, at, odds, margin)) for margin in _MARGINS}
         sweep += [{"決まり": label, "余裕": margin, "探す期間の帯の見込み（1レース）": round(float(table["帯の見込み"][explore].mean()), 5),
                    "探す期間の投資（1レース）": round(float(table["投資"][explore].mean()))} for margin, table in by_margin.items()]
         best = max(_MARGINS, key=lambda margin: by_margin[margin]["帯の見込み"][explore].mean())
@@ -77,12 +77,12 @@ def _materials(pairs: BoardPairs, race: np.ndarray) -> np.ndarray:
 def _fit(pairs: BoardPairs, material: np.ndarray, explore: np.ndarray) -> np.ndarray:
     """確定オッズの対数を、材料に当てはめる（探す期間。確定の市場の確率で重み付け = 当たる組の分布で見る）。"""
     board = pairs.odds10.astype(np.float64)
-    inside = explore & (board >= _FIT_RANGE[0]) & (board < _FIT_RANGE[1])
+    inside = explore & (board >= FIT_RANGE[0]) & (board < FIT_RANGE[1])
     weight = np.sqrt(pairs.q_final[inside])
     return np.linalg.lstsq(material[inside] * weight[:, None], np.log(pairs.final[inside].astype(np.float64)) * weight, rcond=None)[0]
 
 
-def _market_rule(pairs: BoardPairs, at: int) -> tuple[np.ndarray, np.ndarray]:
+def market_rule(pairs: BoardPairs, at: int) -> tuple[np.ndarray, np.ndarray]:
     """今の決まり: 板のオッズ × 余裕 1.25 の金額で、市場の確率 ÷ 金額の高い順に積む（入らない組は飛ばす）。"""
     part = slice(int(pairs.starts[at]), int(pairs.starts[at + 1]))
     odds = pairs.odds10[part].astype(np.float64)
@@ -90,20 +90,20 @@ def _market_rule(pairs: BoardPairs, at: int) -> tuple[np.ndarray, np.ndarray]:
     chance = (1.0 / odds) / (1.0 / odds).sum()
     candidates = np.flatnonzero(stake <= RACE_BUDGET_YEN)
     order = candidates[np.argsort(-(chance[candidates] / stake[candidates]), kind="stable")]
-    return _fill(order, stake, part.start)
+    return fill_race(order, stake, part.start)
 
 
-def _low_first(pairs: BoardPairs, at: int, odds_all: np.ndarray, margin: float) -> tuple[np.ndarray, np.ndarray]:
+def low_first(pairs: BoardPairs, at: int, odds_all: np.ndarray, margin: float) -> tuple[np.ndarray, np.ndarray]:
     """オッズ（板か見積もり）の低い組から、余裕 ``margin`` の金額で積む（入らない組は飛ばす）。"""
     part = slice(int(pairs.starts[at]), int(pairs.starts[at + 1]))
     odds = odds_all[part]
     stake = obi_stake(odds, margin)
     candidates = np.flatnonzero(stake <= RACE_BUDGET_YEN)
     order = candidates[np.argsort(odds[candidates], kind="stable")]
-    return _fill(order, stake, part.start)
+    return fill_race(order, stake, part.start)
 
 
-def _fill(order: np.ndarray, stake: np.ndarray, offset: int) -> tuple[np.ndarray, np.ndarray]:
+def fill_race(order: np.ndarray, stake: np.ndarray, offset: int) -> tuple[np.ndarray, np.ndarray]:
     """並びの順に、1レースの予算に入る組だけを積む。（行の番号, 金額）。"""
     rows, stakes, remaining = [], [], float(RACE_BUDGET_YEN)
     for row in order:
@@ -116,7 +116,7 @@ def _fill(order: np.ndarray, stake: np.ndarray, offset: int) -> tuple[np.ndarray
     return np.array(rows, dtype=np.int64), np.array(stakes, dtype=np.float64)
 
 
-def _races(pairs: BoardPairs, rule) -> pd.DataFrame:
+def stake_table(pairs: BoardPairs, rule) -> pd.DataFrame:
     """レースごとの、投資・帯の見込み・市場の見込みの払戻・買った組の数・実際の払戻・実際に帯に届いたか。"""
     rows = []
     for at in range(pairs.race_count):

@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 
 from 帯狙いの検証2027.cycles import research_data_audit
-from 帯狙いの検証2027.cycles.forward_fingerprint import changed_files, fingerprints
+from 帯狙いの検証2027.cycles.forward_fingerprint import changed_files, fingerprints, with_new_files
 from 帯狙いの検証2027.cycles.research_period import (BEFORE_FIX, FIX_DAY, LATER, RESEARCH, RESEARCH_LAST_DAY, SEALED, SEALED_FIRST_DAY, check_before_fix,
                                                      check_research_dates, period_of, sealed_rows)
 
@@ -60,3 +60,15 @@ def test_指紋は_中身を変えたファイルと増えたファイルを見�
     (tmp_path / "a.txt").write_text("model2", encoding="utf-8")
     (tmp_path / "c.txt").write_text("new", encoding="utf-8")
     assert changed_files(tmp_path, expected) == ["a.txt", "c.txt"]
+
+
+def test_指紋を足すときは_新しいファイルだけが増え_前のファイルが変わっていれば止まる(tmp_path) -> None:
+    (tmp_path / "a.txt").write_text("model", encoding="utf-8")
+    recorded = fingerprints(tmp_path)
+    (tmp_path / "b.json").write_text("{}", encoding="utf-8")
+    added = with_new_files(tmp_path, recorded)
+    assert set(added) == {"a.txt", "b.json"} and added["a.txt"] == recorded["a.txt"]
+    assert changed_files(tmp_path, added) == []
+    (tmp_path / "a.txt").write_text("model2", encoding="utf-8")
+    with pytest.raises(ValueError, match="前に固定したファイルが、指紋と違う"):
+        with_new_files(tmp_path, added)

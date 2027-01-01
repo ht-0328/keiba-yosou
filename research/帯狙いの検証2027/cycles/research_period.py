@@ -11,7 +11,7 @@ import pandas as pd
 RESEARCH_LAST_DAY = date(2026, 12, 13)
 #: 段ごとの点数のモデルと重みを固定した日（``forward_freeze.py`` を動かした日）。
 FIX_DAY = date(2027, 1, 2)
-#: 封をした期間（値を固定したあとに起きたレースだけ）。最終の確かめ（H40〜H42）は、この期間のレースだけで数える。
+#: 封をした期間（値を固定したあとに起きたレースだけ）。最終の確かめ（H40〜H42・H59）は、この期間のレースだけで数える。
 SEALED_FIRST_DAY, SEALED_LAST_DAY = date(2027, 1, 3), date(2027, 6, 30)
 
 RESEARCH, BEFORE_FIX, SEALED, LATER = "研究", "固定前の未使用", "封をした期間", "その後"

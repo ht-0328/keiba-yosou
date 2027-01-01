@@ -32,24 +32,20 @@ _FOLDER = REPORTS / "発走前のオッズで学び直す"
 #: 期間の名前 →（最初の日, 最後の日）。重みは「決める」で決め、「当てる」で主な指標を数える。
 _SPANS = {"決める": ("2025-09-01", "2025-12-31"), "当てる": ("2026-01-01", "2026-09-30"), "参考": ("2026-10-01", "2026-12-13")}
 #: 形の名前 → 足す点数の列。
-FORMS = {"予想だけ（指数を当てはめる）": [], "＋ 重ねた点数（登録した形）": ["e_stack"], "＋ 1着の段の点数（3着以内用も入れた点数）": ["s1"]}
+#: 1着の段の点数を足した形の名前（H52・H54 が通常予想の確率として使う）。
+STAGE_FORM = "＋ 1着の段の点数（3着以内用も入れた点数）"
+FORMS = {"予想だけ（指数を当てはめる）": [], "＋ 重ねた点数（登録した形）": ["e_stack"], STAGE_FORM: ["s1"]}
 _VALUE_LINE = 1.0
 
 
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
-    frame = _horses()
-    fit = _span(frame, "決める")
-    probabilities = {"予想そのまま": frame["model"].to_numpy()}
-    weights = {}
-    for name, columns in FORMS.items():
-        features = np.column_stack([np.log(frame["model"].to_numpy()), *[frame[column].to_numpy() for column in columns]])
-        weights[name] = ConditionalLogit().fit(features[fit], frame["won"].to_numpy()[fit], race_starts(frame["race_id"].to_numpy()[fit]), np.append(1.0, np.zeros(len(columns))))
-        probabilities[name] = ConditionalLogit.probability(features, weights[name], race_starts(frame["race_id"].to_numpy()))
+    frame = regular_horses()
+    probabilities, weights = form_probabilities(frame)
     text = ["# H36 重ねた点数を通常予想に足す", "", "JV-Data 由来の値を含むため Git の対象外。", "",
             f"決めた重み（予想の指数・点数）: { {name: [round(float(value), 3) for value in values] for name, values in weights.items()} }", ""]
     for span in ("当てる", "参考"):
-        keep = _span(frame, span)
+        keep = in_span(frame, span)
         part = frame[keep].reset_index(drop=True)
         chosen = {name: values[keep] for name, values in probabilities.items()}
         text += [f"# 期間: {span}（{_SPANS[span][0]}〜{_SPANS[span][1]}・{part['race_id'].nunique()}レース）", "",
@@ -62,7 +58,19 @@ def main() -> None:
     print("\n".join(text))
 
 
-def _horses() -> pd.DataFrame:
+def form_probabilities(frame: pd.DataFrame) -> tuple[dict[str, np.ndarray], dict[str, np.ndarray]]:
+    """形の名前 → 馬ごとの1着の確率（全部の行）と、形の名前 → 「決める」期間で決めた重み。"""
+    fit = in_span(frame, "決める")
+    probabilities = {"予想そのまま": frame["model"].to_numpy()}
+    weights = {}
+    for name, columns in FORMS.items():
+        features = np.column_stack([np.log(frame["model"].to_numpy()), *[frame[column].to_numpy() for column in columns]])
+        weights[name] = ConditionalLogit().fit(features[fit], frame["won"].to_numpy()[fit], race_starts(frame["race_id"].to_numpy()[fit]), np.append(1.0, np.zeros(len(columns))))
+        probabilities[name] = ConditionalLogit.probability(features, weights[name], race_starts(frame["race_id"].to_numpy()))
+    return probabilities, weights
+
+
+def regular_horses() -> pd.DataFrame:
     """今の予想（レースで合計 1 にそろえた1着の確率 model）・点数・勝ち負け・発走前と確定の単勝オッズ。全部そろったレースだけ。"""
     model = RelearnedModelHorses(_FOLDER / "印の成績の予測", LATE, HORSES, _FOLDER, "発走前").horses()
     model["race_id"] = model["race_id"].astype(str)
@@ -73,7 +81,8 @@ def _horses() -> pd.DataFrame:
     return frame
 
 
-def _span(frame: pd.DataFrame, name: str) -> np.ndarray:
+def in_span(frame: pd.DataFrame, name: str) -> np.ndarray:
+    """``frame`` の行が、期間 ``name``（決める・当てる・参考）に入るか。"""
     first, last = (pd.Timestamp(value) for value in _SPANS[name])
     return ((frame["date"] >= first) & (frame["date"] <= last)).to_numpy()
 

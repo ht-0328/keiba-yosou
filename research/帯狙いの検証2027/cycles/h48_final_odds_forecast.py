@@ -38,12 +38,9 @@ _BANDS = {"1番人気": (1, 1), "2〜5番人気": (2, 5), "6番人気から下":
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     horses = snapshot_horses()
-    materials = {"発走前": np.log(horses["q10"].to_numpy()), "120→60": np.log(horses["q60"] / horses["q120"]).to_numpy(),
-                 "60→30": np.log(horses["q30"] / horses["q60"]).to_numpy(), "30→10": np.log(horses["q10"] / horses["q30"]).to_numpy(),
-                 "120→10": np.log(horses["q10"] / horses["q120"]).to_numpy()}
     forecasts, weights = {}, {}
-    for name, names in SPECS.items():
-        forecasts[name], weights[name] = forward_forecast(horses, np.column_stack([materials[item] for item in names]))
+    for name in SPECS:
+        forecasts[name], weights[name] = spec_forecast(horses, name)
     tested = np.isfinite(forecasts[MAIN])
     horses, forecasts = horses[tested].reset_index(drop=True), {name: value[tested] for name, value in forecasts.items()}
     horses["rank10"] = horses.groupby("race")["q10"].rank(ascending=False, method="first")
@@ -59,6 +56,14 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     (out / "H48-確定のオッズの見立て.md").write_text("\n".join(text), encoding="utf-8")
     print("\n".join(text))
+
+
+def spec_forecast(horses: pd.DataFrame, name: str) -> tuple[np.ndarray, list[np.ndarray]]:
+    """形 ``name``（``SPECS`` の名前）の、確定の市場の見立て（当てていない行は NaN）と、期間ごとの重み。"""
+    materials = {"発走前": np.log(horses["q10"].to_numpy()), "120→60": np.log(horses["q60"] / horses["q120"]).to_numpy(),
+                 "60→30": np.log(horses["q30"] / horses["q60"]).to_numpy(), "30→10": np.log(horses["q10"] / horses["q30"]).to_numpy(),
+                 "120→10": np.log(horses["q10"] / horses["q120"]).to_numpy()}
+    return forward_forecast(horses, np.column_stack([materials[item] for item in SPECS[name]]))
 
 
 def forward_forecast(horses: pd.DataFrame, features: np.ndarray) -> tuple[np.ndarray, list[np.ndarray]]:
