@@ -49,7 +49,7 @@ def main() -> None:
     rids = DecisionLoader(RelearnedModelHorses(folder / "印の成績の予測", LATE, HORSES, folder), LATE, CACHE).load().combos.rids
     horses["race_id"] = rids[horses["race"].to_numpy()].astype(str)
     for minutes in _MINUTES:
-        horses = horses.merge(_share(minutes), on=["race_id", "no"], how="left")
+        horses = horses.merge(snapshot_share(minutes), on=["race_id", "no"], how="left")
     complete = horses.groupby("race")[[f"q{minutes}" for minutes in _MINUTES]].transform(lambda column: column.notna().all()).all(axis=1)
     horses = horses[complete].reset_index(drop=True)
     materials = {
@@ -67,8 +67,8 @@ def main() -> None:
             train, test = np.flatnonzero(date < np.datetime64(first)), np.flatnonzero((date >= np.datetime64(first)) & (date < np.datetime64(last)))
             if len(np.unique(race[train])) < _MIN_TRAIN_RACES or len(test) == 0:
                 continue
-            weights = ConditionalLogit().fit(features[train], won[train], _starts(race[train]), start=np.eye(len(names))[0])
-            probability[test] = ConditionalLogit.probability(features[test], weights, _starts(race[test]))
+            weights = ConditionalLogit().fit(features[train], won[train], race_starts(race[train]), start=np.eye(len(names))[0])
+            probability[test] = ConditionalLogit.probability(features[test], weights, race_starts(race[test]))
             fitted.append(np.round(weights, 2).tolist())
         tested = np.isfinite(probability) & won
         gain = pd.Series(np.log(probability[tested]) - materials[names[0]][tested], index=race[tested]).groupby(level=0).mean()
@@ -85,7 +85,7 @@ def main() -> None:
     print("\n".join(text))
 
 
-def _share(minutes: int) -> pd.DataFrame:
+def snapshot_share(minutes: int) -> pd.DataFrame:
     """発走の ``minutes`` 分前の単勝オッズの逆数を、レースで合計 1 にそろえた値（列 ``q<分>``）。"""
     frame = pd.read_parquet(_SNAPSHOTS / f"pre{minutes}_win.parquet")
     frame = frame[frame["odds"] > 0].drop_duplicates(["race_id", "combo"])
@@ -94,7 +94,7 @@ def _share(minutes: int) -> pd.DataFrame:
                          f"q{minutes}": (inverse / inverse.groupby(frame["race_id"]).transform("sum")).to_numpy()})
 
 
-def _starts(race: np.ndarray) -> np.ndarray:
+def race_starts(race: np.ndarray) -> np.ndarray:
     return np.flatnonzero(np.append(True, race[1:] != race[:-1]))
 
 
