@@ -15,4 +15,28 @@
 | `tests/` | 架空の値で部品を確かめるテスト |
 | `reports/帯狙い/2027検証/`（Git 対象外） | 実測の数値。JV-Data 由来の値はここにだけ置く |
 
-動かし方は、入口のスクリプトを足すたびにここへ書く。
+## 結論（くわしくは docs/02）
+
+- 本線にできる買い方は無い。帯の回数は「投資 × 回収率 ÷ 帯1回の払戻」で決まり、今の予算では回収率が 100% でも年に1回ほど。
+- 回収率の手がかりは、市場と予想を合わせた確率の期待値 1.2 以上・100〜1,000倍の組（確定オッズでは 100% を上回る）。発走前のオッズでは確かめられていない。
+- 2027年は、合2・合・予・市の4つを仮想運用（`tools/帯狙い/virtual.py`）で記録して確かめる。実際には買わない。
+
+## 動かし方
+
+どれも元DB を読まない（保存済みの表だけを使う）。上から順に動かす。
+
+```powershell
+uv run python research/帯狙いの検証2027/prepare.py           # 年ごとの組の表を小さい形にし、合わせた確率の重みを年ごとに推定する
+uv run python research/帯狙いの検証2027/compare.py books     # 全レースに買い方を当てて精算する
+uv run python research/帯狙いの検証2027/compare.py report    # 線を決め、1日の上限を当てて、買い方の比べを書く
+uv run python research/帯狙いの検証2027/calibration.py       # 全部の組の当たり方（オッズの帯 × 期待値の帯）
+uv run python research/帯狙いの検証2027/pre_race.py          # 発走前の確かめ（2026年10〜12月）
+uv run python research/帯狙いの検証2027/facts.py             # 事実の表（百万馬券の条件・選別・上位3頭・人気薄・危険な人気馬）
+uv run python research/帯狙いの検証2027/ticket_types.py      # 券種ごとの市場の回収率
+uv run python research/帯狙いの検証2027/misses.py            # 取りこぼしの分類と、着順ごとの当たり方
+uv run python research/帯狙いの検証2027/notices.py           # 通知の買い目の突合
+```
+
+仮想運用の道具（元DB を読む。その日の最終レースのあとに動かす）の使い方は [docs/03](docs/03-仮想運用の記録.md)。
+
+テスト: `uv run python -m pytest -q research/帯狙いの検証2027/tests tools/帯狙い/tests`
