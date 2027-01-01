@@ -15,6 +15,7 @@ for folder in (ANALYSIS, ANALYSIS / "south"):
 
 import candidates  # noqa: E402
 import decision  # noqa: E402
+import materials  # noqa: E402
 import pools  # noqa: E402
 import pricing  # noqa: E402
 import strategy  # noqa: E402
@@ -150,3 +151,12 @@ def test_買う時刻より後の発表を足しても_市場と動きの材料�
     early, whole = market([row for row in rows if row[2] <= "07011146"]), market(rows)
     pd.testing.assert_frame_equal(early, whole)
     assert (whole["m_snaps"] == 5).all()
+
+
+def test_前の日までの平均は_その日の値を変えても1桁も動かない():
+    """積み上げた合計からその日の分を引くと、小数の丸めの誤差にその日の結果が残る（完全一致で比べる）。"""
+    days = ["2025-01-01", "2025-01-02", "2025-01-03"]
+    table = pd.DataFrame({"jockey_code": "a", "race_date": days, "gap": [0.1, 0.2, 0.0]})
+    made = [materials.past_mean(table.assign(gap=[0.1, 0.2, last]), ["jockey_code"], "gap").to_numpy() for last in (0.0, 0.3, 0.77, -0.9, 12.3)]
+    assert made[0].tolist() == [0.0, 0.1 / (1 + materials.SHRINK), (0.1 + 0.2) / (2 + materials.SHRINK)]
+    assert all(np.array_equal(made[0], other) for other in made[1:])

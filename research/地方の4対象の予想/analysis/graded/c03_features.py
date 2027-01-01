@@ -27,9 +27,10 @@ def lag(table: pd.DataFrame, column: str) -> np.ndarray:
 
 
 def before_sum(table: pd.DataFrame, value: pd.Series, keys: list[str]) -> np.ndarray:
-    """同じ組（``keys``）の、これより前の行の合計。"""
-    filled = value.astype(float).fillna(0.0)
-    return (filled.groupby([table[key] for key in keys]).cumsum() - filled).to_numpy()
+    """同じ組（``keys``）の、これより前の行の合計（累計から今回の分を引かない。小数の丸めの誤差に今回の結果が残るので、累計を1行ずらす）。"""
+    groups = [table[key] for key in keys]
+    total = value.astype(float).fillna(0.0).groupby(groups).cumsum()
+    return total.groupby(groups).shift(1).fillna(0.0).to_numpy()
 
 
 def people(table: pd.DataFrame, code: str, days: int = 365) -> pd.DataFrame:

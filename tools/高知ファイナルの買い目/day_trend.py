@@ -33,7 +33,8 @@ class DayTrend:
         r = r.sort_values(["race_date", "race_no"])
         day = r.groupby("race_date")
         for column in _SUMS:
-            r["c_" + column] = day[column].cumsum() - r[column]
+            # 累計から自分のレースの分を引くと、小数の丸めの誤差にそのレースの結果が残るので、1つ前までの累計をずらして使う
+            r["c_" + column] = day[column].cumsum().groupby(r["race_date"]).shift(1).fillna(0.0)
         finished = (r["n"] > 0).astype(float)
         r["day_races"] = finished.groupby(r["race_date"]).cumsum() - finished
         heads = r["c_n"].replace(0, np.nan)

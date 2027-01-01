@@ -38,6 +38,18 @@ def test_先のレースの傾きは同じ日_同じ競馬場_同じ芝ダの前
     assert pd.isna(result.loc["b1", "prior_inner"])               # ダートは別に数える
 
 
+def test_先のレースの傾きの平均は_自分のレースの傾きを変えても1桁も動かない():
+    """累計から自分の分を引くと、小数の丸めの誤差に自分のレースの結果が残る（完全一致で比べる）。"""
+    def mean_before(last: float) -> float:
+        slopes = pd.DataFrame({
+            "race_id": ["a1", "a2", "a3"], "race_date": ["2024-01-01"] * 3, "venue_code": ["06"] * 3, "surface": ["芝"] * 3,
+            "race_no": [1, 2, 3], "内の傾き": [0.1, 0.2, last], "前の傾き": [0.1, 0.2, last],
+        })
+        return PriorRaceBias().of(slopes).set_index("race_id").loc["a3", "prior_inner"]
+
+    assert {mean_before(last) for last in (0.0, 0.3, 0.77, -0.9, 12.3)} == {(0.1 + 0.2) / 2}
+
+
 def test_材料は展開の型を数にし_当日だけ傾きと体重比を足す():
     runners = RunnerEnrichment(date(2024, 1, 1)).build(history(), SideTables(**side_tables()))
     runners = runners.assign(prior_inner=0.2, prior_front=0.1)

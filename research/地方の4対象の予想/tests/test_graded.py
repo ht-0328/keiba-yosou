@@ -14,6 +14,7 @@ for folder in (ROOT, ROOT / "graded"):
     sys.path.insert(0, str(folder))
 
 import base  # noqa: E402
+import c03_features  # noqa: E402
 import decision  # noqa: E402
 import strategy  # noqa: E402
 from g_card import Card, place_probability, runners  # noqa: E402
@@ -92,3 +93,11 @@ def test_通知の確率は_見立ての確率があればそれで作る() -> N
     assert market["p_win"].idxmax() == 0 and shifted["p_win"].idxmax() == 1
     assert shifted["p_win"].tolist() == pytest.approx([0.2, 0.5, 0.2, 0.1]) and shifted["p_top3"].sum() == pytest.approx(3.0)
     assert shifted[["rank", "odds"]].equals(market[["rank", "odds"]])          # 人気とオッズは変わらない
+
+
+def test_前の行までの合計は_今回の値を変えても1桁も動かない():
+    """累計から今回の分を引くと、小数の丸めの誤差に今回の結果が残る（完全一致で比べる）。欠損値は 0 として足す。"""
+    table = pd.DataFrame({"horse_id": ["a", "a", "a", "a", "b"]})
+    made = [c03_features.before_sum(table, pd.Series([0.1, np.nan, 0.2, last, 5.0]), ["horse_id"]) for last in (0.0, 0.3, 0.77, -0.9, 12.3)]
+    assert made[0].tolist() == [0.0, 0.1, 0.1, 0.1 + 0.2, 0.0]
+    assert all(np.array_equal(made[0], other) for other in made[1:])

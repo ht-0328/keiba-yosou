@@ -49,10 +49,15 @@ class TrackBiasFeatures:
         ordered = races.assign(race_no=pd.to_numeric(races["race_no"], errors="coerce")).sort_values([*_DAY_KEY, "race_no"])
         grouped = ordered.groupby(_DAY_KEY, sort=False)
         count = grouped.cumcount()
-        corner_sum = grouped["corner"].cumsum() - ordered["corner"].fillna(0)
-        inside_sum = grouped["inside"].cumsum() - ordered["inside"].fillna(0)
+        corner_sum, inside_sum = self._sum_before(ordered, "corner"), self._sum_before(ordered, "inside")
         return pd.DataFrame({
             "race_id": ordered["race_id"], EARLIER_RACES: count.astype(float),
             FRONT_BIAS: (corner_sum / count).where(count > 0, np.nan),
             INSIDE_BIAS: (inside_sum / count).where(count > 0, np.nan),
         })
+
+    @staticmethod
+    def _sum_before(ordered: pd.DataFrame, column: str) -> pd.Series:
+        """前のレースまでの合計（累計から自分の分を引くと、小数の丸めの誤差に自分のレースの結果が残るので、累計を1行ずらす）。"""
+        keys = [ordered[name] for name in _DAY_KEY]
+        return ordered[column].fillna(0.0).groupby(keys, sort=False).cumsum().groupby(keys, sort=False).shift(1)

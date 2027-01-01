@@ -52,7 +52,25 @@ def test_材料は後の日や当日の結果を変えても変わらない() ->
     cut, _ = features.build(changed, fit_until="2018-03-01")
     left = full[(full["date"] == day) & (full["race_no"] == 4)].set_index("horse_no")[names]
     right = cut[(cut["date"] == day) & (cut["race_no"] == 4)].set_index("horse_no")[names]
-    pd.testing.assert_frame_equal(left, right, check_dtype=False, rtol=1e-4)
+    pd.testing.assert_frame_equal(left, right, check_dtype=False, check_exact=True)          # 丸めの誤差に残る漏れも見つけるため、少しの違いも許さない
+
+
+def test_前の行までの合計は今回の値を変えても1桁も動かない() -> None:
+    """「累計 − 今回の値」で作ると、今回の値を足してから引くので、丸めの誤差に今回の結果が残る。"""
+    keys = pd.Series(["a", "a", "a", "b", "b"])
+    values = pd.Series([0.1, 0.2, 0.3, 0.7, 0.1])
+    changed = values.copy()
+    changed[[2, 4]] = [0.77, 123.4]          # それぞれの馬の最後の走の値だけを変える
+    first, second = features.sum_before(values, [keys]), features.sum_before(changed, [keys])
+    assert first.tolist() == [0.0, 0.1, 0.1 + 0.2, 0.0, 0.7]
+    assert np.array_equal(first.to_numpy(), second.to_numpy())
+    subtracted = [(part.groupby(keys).cumsum() - part).to_numpy() for part in (values, changed)]
+    assert not np.array_equal(*subtracted)          # 前の書き方では、変えた値が残る
+
+
+def test_前の行までの合計は欠損値を0として足す() -> None:
+    values = pd.Series([1.0, np.nan, 2.0])
+    assert features.sum_before(values, [pd.Series(["a", "a", "a"])]).tolist() == [0.0, 1.0, 1.0]
 
 
 def test_着順の表は合計1で同じ馬が重ならない() -> None:

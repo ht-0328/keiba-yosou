@@ -60,6 +60,14 @@ def load(facts: Path = common.FACTS) -> pd.DataFrame:
     return frame
 
 
+def totals_before(yearly: pd.DataFrame) -> pd.DataFrame:
+    """コースと年の表（古い年から順）の、その年より前の年の合計（走の数・タイム・タイムの2乗）。前の年が無ければ欠損値。
+
+    累計から今年の分を引くと、小数の丸めの誤差に今年の時計が残るので、前の年までの累計をずらして使う。
+    """
+    return yearly.groupby("unit")[["n", "s", "ss"]].cumsum().groupby(yearly["unit"]).shift(1)
+
+
 def speed_figures(frame: pd.DataFrame) -> pd.Series:
     """スピード指数: コース（競馬場・トラック・距離）の基準より、散らばり何個ぶん速く走ったか。その日の馬場差を引く。大きいほど速い。"""
     timed = frame["ran"] & frame["finish_time"].gt(0) & frame["finish"].notna()
@@ -70,8 +78,7 @@ def speed_figures(frame: pd.DataFrame) -> pd.Series:
     runs = runs[(runs["finish_time"] - middle).abs() <= middle * 0.12]
     yearly = runs.groupby(["unit", "year"])["finish_time"].agg(n="size", s="sum", ss=lambda v: float((v * v).sum())).reset_index()
     yearly = yearly.sort_values(["unit", "year"])
-    cumulative = yearly.groupby("unit")[["n", "s", "ss"]].cumsum()
-    before = cumulative - yearly[["n", "s", "ss"]].to_numpy()          # その年より前の年の合計
+    before = totals_before(yearly)
     warm = yearly[yearly["year"] <= WARMUP_UNTIL].groupby("unit")[["n", "s", "ss"]].sum()
     warm = warm.reindex(yearly["unit"]).to_numpy()
     use_warm = (yearly["year"] <= WARMUP_UNTIL).to_numpy()[:, None]
@@ -329,8 +336,10 @@ def day_bias(frame: pd.DataFrame, out: dict[str, np.ndarray]) -> None:
         w_corner=lambda t: t["corner4"] / field[t.index], w_post=lambda t: t["horse_no"] / field[t.index])
     races = winners.groupby(["race_date", "venue_code", "race_no"], sort=True)[["w_corner", "w_post"]].mean().reset_index()
     group = races.groupby(["race_date", "venue_code"], sort=False)
+    day = [races["race_date"], races["venue_code"]]
     for name in ("w_corner", "w_post"):
-        total = group[name].cumsum() - races[name]
+        # 累計から自分のレースの分を引くと、小数の丸めの誤差に、そのレースの勝ち馬の位置が残る。1つ前までの累計をずらして使う
+        total = races[name].fillna(0.0).groupby(day, sort=False).cumsum().groupby(day, sort=False).shift(1)
         count = group.cumcount()
         races[f"{name}_before"] = np.where(count > 0, total / np.maximum(count, 1), np.nan)
     races["races_before"] = group.cumcount().astype(float)
