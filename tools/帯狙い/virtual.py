@@ -4,6 +4,7 @@
     uv run python tools/帯狙い/virtual.py --date 2027-01-05                # その日だけ
     uv run python tools/帯狙い/virtual.py --from 2026-12-19 --to 2026-12-27   # 保存してある予想のある日をまとめて
     uv run python tools/帯狙い/virtual.py --report-only                    # 元DB を開かず、今ある記録と精算から成績だけ作り直す
+    uv run python tools/帯狙い/virtual.py --task                           # 自動実行用: 直近14日のまだ記録していない日を記録して精算する
 
 帯 = 1レースの的中した券の払戻の合計が 100万円以上。決まりは研究「帯狙いの検証2027」（research/帯狙いの検証2027/docs/）で決めた値で、
 この道具の中では変えられない（引数で線や余裕を替えない。替えるときは研究で決め直して virtual_rules.py を直す）。
@@ -16,13 +17,16 @@
 
 この道具は、実際の購入・自動投票・通知・本番の設定に何も書かない（読むだけ）。出力は reports/帯狙い/2027検証/仮想運用/ の下だけ。
 通知が動いている時間は元DB を使う処理が遅れの元になるので、その日の最終レースのあとに動かす。
+``--task``（タスク スケジューラ用。``virtual_task.bat`` が付ける）は、中央の通知が動いていれば何もせずに終わる（次の回が追いかける）。
 """
 
 from __future__ import annotations
 
+import contextlib
 import os
 import sys
-from datetime import date, datetime
+import traceback
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -32,6 +36,7 @@ from 共通 import cli, db, render  # noqa: E402
 
 from その日の結果.day_payouts import DayPayouts  # noqa: E402
 from 今週の予想.forecast_store import DEFAULT_FOLDER as DEFAULT_FORECASTS, ForecastStore  # noqa: E402
+from 帯狙い.notice_watch import NoticeWatch  # noqa: E402
 from 帯狙い.virtual_board import VirtualBoard  # noqa: E402
 from 帯狙い.virtual_board_check import VirtualBoardCheck  # noqa: E402
 from 帯狙い.virtual_recorder import VirtualRecorder  # noqa: E402
@@ -40,7 +45,40 @@ from 帯狙い.virtual_settler import DEFAULT_NOTICES, VirtualSettler  # noqa: E
 from 帯狙い.virtual_store import DEFAULT_FOLDER, REPORT_PAGE, VirtualStore  # noqa: E402
 
 
+#: ``--task`` がさかのぼって記録する日数（PC が止まっていた日の分を、次の回が拾う）と、仮想運用の最初の日（これより前の日は記録しない。
+#: 2026年の分は、研究が別の置き場所に写しを作る）。
+TASK_DAYS = 14
+TASK_FIRST_DAY = date(2027, 1, 1)
+
+
+#: ``--task`` の進み具合を残すフォルダ（記録の置き場所の下）。
+TASK_LOGS = "logs"
+
+
 def main(args) -> None:
+    if args.task:
+        _run_task(args, NoticeWatch())
+        return
+    _run(args)
+
+
+def _run_task(args, watch: NoticeWatch) -> None:
+    """自動実行の1回分。進み具合（標準エラーに出す文）を ``<置き場所>/logs/task-<今日>.log`` に足す。中央の通知が動いていれば何もしない。"""
+    folder = VirtualStore(args.out_dir).folder / TASK_LOGS
+    folder.mkdir(parents=True, exist_ok=True)
+    with (folder / f"task-{date.today().isoformat()}.log").open("a", encoding="utf-8") as log, contextlib.redirect_stderr(log):
+        print(f"--- {datetime.now().isoformat(timespec='seconds')} ---", file=sys.stderr)
+        if watch.jra_running():
+            print("中央の発走前の通知が動いているので、何もせずに終わります（元DB を開くと通知の取り込みが失敗するため）。", file=sys.stderr)
+            return
+        try:
+            _run(args)
+        except Exception:
+            traceback.print_exc(file=log)
+            raise
+
+
+def _run(args) -> None:
     store = VirtualStore(args.out_dir)
     if not args.report_only:
         _record_and_settle(store, args)
@@ -60,7 +98,7 @@ def _record_and_settle(store: VirtualStore, args) -> None:
     with db.open_db(args.db) as con:
         board = VirtualBoard(con)
         recorder = VirtualRecorder(store, board)
-        for day in _days(forecasts.folder, args):
+        for day in days(forecasts.folder, args, date.today()):
             written = recorder.record_day(forecasts.load_day(day))
             print(f"{day}: {written} レースを記録しました", file=sys.stderr, flush=True)
         for day in _unsettled_days(store):
@@ -72,11 +110,15 @@ def _record_and_settle(store: VirtualStore, args) -> None:
             print(f"{day}: {len(settled)} レースを精算しました", file=sys.stderr, flush=True)
 
 
-def _days(forecasts: Path, args) -> list[date]:
-    """記録する開催日。``--from``・``--to`` があれば、その間で保存してある予想のある日。無ければ ``--date``（省略すると今日）。"""
-    if args.date_from is None and args.date_to is None:
-        return [date.fromisoformat(args.date) if args.date else date.today()]
-    low, high = args.date_from or "0000-00-00", args.date_to or "9999-99-99"
+def days(forecasts: Path, args, today: date) -> list[date]:
+    """記録する開催日。``--from``・``--to`` があれば、その間で保存してある予想のある日。``--task`` は今日までの ``TASK_DAYS`` 日（``TASK_FIRST_DAY`` より前は除く）。
+    どれも無ければ ``--date``（省略すると今日）。"""
+    if args.task and args.date_from is None and args.date_to is None:
+        low, high = max(today - timedelta(days=TASK_DAYS), TASK_FIRST_DAY).isoformat(), today.isoformat()
+    elif args.date_from is None and args.date_to is None:
+        return [date.fromisoformat(args.date) if args.date else today]
+    else:
+        low, high = args.date_from or "0000-00-00", args.date_to or "9999-99-99"
     names = sorted(path.name for path in forecasts.iterdir() if path.is_dir() and low <= path.name <= high) if forecasts.is_dir() else []
     return [date.fromisoformat(name) for name in names if _is_day(name)]
 
@@ -104,6 +146,7 @@ def _parser():
     parser.add_argument("--from", dest="date_from", default=None, help="この日から（保存してある予想のある日をまとめて記録する）")
     parser.add_argument("--to", dest="date_to", default=None, help="この日まで")
     parser.add_argument("--report-only", action="store_true", help="元DB を開かず、今ある記録と精算から成績だけ作り直す")
+    parser.add_argument("--task", action="store_true", help="自動実行用: 中央の通知が動いていれば何もしない。動いていなければ直近14日のまだ記録していない日を記録して精算する")
     parser.add_argument("--forecasts", type=Path, default=DEFAULT_FORECASTS, help="今週の予想が保存した結果の置き場所（既定: reports/今週の予想）")
     parser.add_argument("--notices", type=Path, default=DEFAULT_NOTICES, help="通知の記録の置き場所（既定: reports/発走前の通知/通知の記録/中央）")
     parser.add_argument("--out-dir", type=Path, default=DEFAULT_FOLDER, help="記録を書く置き場所（既定: reports/帯狙い/2027検証/仮想運用）")
