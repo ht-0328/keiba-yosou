@@ -26,6 +26,7 @@ from 帯狙いの検証2027.cycles.relearned_model_horses import RelearnedModelH
 #: 発走の何分前の断面か（研究「的中実績の公開ルール」が取り出した表）。
 _MINUTES = (120, 60, 30)
 _SNAPSHOTS = REPORTS / "tmp" / "公開ルール"
+_MORE_SNAPSHOTS = OUT / "cache" / "単勝の断面"
 _TEST_STARTS = ("2026-01-01", "2026-04-01", "2026-07-01", "2026-10-01", "2027-01-01")
 _RATIO_BOUNDS = (0.2, 5.0)
 #: 重みを決めるのに要るレースの数（足りない区切りは当てない）。
@@ -86,9 +87,13 @@ def main() -> None:
 
 
 def snapshot_share(minutes: int) -> pd.DataFrame:
-    """発走の ``minutes`` 分前の単勝オッズの逆数を、レースで合計 1 にそろえた値（列 ``q<分>``）。"""
-    frame = pd.read_parquet(_SNAPSHOTS / f"pre{minutes}_win.parquet")
-    frame = frame[frame["odds"] > 0].drop_duplicates(["race_id", "combo"])
+    """発走の ``minutes`` 分前の単勝オッズの逆数を、レースで合計 1 にそろえた値（列 ``q<分>``）。
+
+    前に取り出してあった断面（2026年9月まで）と、``tools/帯狙い/win_snapshots.py`` が取り出した断面の両方を読む（同じレースは後者を使う）。
+    """
+    files = [folder / f"pre{minutes}_win.parquet" for folder in (_SNAPSHOTS, _MORE_SNAPSHOTS)]
+    frame = pd.concat([pd.read_parquet(file) for file in files if file.exists()], ignore_index=True)
+    frame = frame[frame["odds"] > 0].drop_duplicates(["race_id", "combo"], keep="last")
     inverse = 1.0 / frame["odds"].astype(float)
     return pd.DataFrame({"race_id": frame["race_id"].astype(str).to_numpy(), "no": frame["combo"].astype(int).to_numpy(),
                          f"q{minutes}": (inverse / inverse.groupby(frame["race_id"]).transform("sum")).to_numpy()})
