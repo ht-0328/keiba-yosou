@@ -16,7 +16,7 @@
 | ``conditional_logit.py`` | ``ConditionalLogit``: レースの中で1つが当たる条件付きロジットの当てはめ |
 | ``day_bootstrap.py`` | ``day_mean_interval``・``day_ratio_interval``: 開催日を単位に引き直した幅と片側の p 値 |
 | ``harville_top3.py`` | ``harville_top3``: 1着の確率から3着以内の確率を出す |
-| ``residual_trainer.py`` | ``ResidualTrainer``: 市場の確率を出発点に、市場の読み違いだけを学ぶ木のモデル |
+| ``residual_trainer.py`` | ``ResidualTrainer``・``stopping_point``: 市場の確率を出発点に、市場の読み違いだけを学ぶ木のモデル（止めどきをあとから決める学び方も） |
 | ``full_speed.py`` | ``full_speed``: 重い計算の入口で、省電力の絞りを外す |
 | ``board_buying.py`` | ``settle_races`` など: 板の組に点数を付け、高い順に1レースの上限まで買って見込みと実際を数える |
 | ``common_table.py`` | ``common_table``: 長い表と短い表を、両方にある材料だけでつないだ学習用の表 |
@@ -33,5 +33,6 @@
 | ``stage_rows.py`` | ``stage_frame``・``winner_gain``: 着順の段（1着・2着・3着）ごとに、その段で選ばれる馬を当てる問題の行 |
 | ``ticket_boards.py`` | ``load_board``: 馬連・ワイド・3連複の確定の板を、3連単と同じ形で読む |
 | ``frozen_family_models.py`` | ``freeze_year``・``predict_year``: 系統のモデル（1着用・3着以内用）を年ごとに学んで保存し、あとから新しい行に当てる |
+| ``catboost_residual_trainer.py`` | ``CatBoostResidualTrainer``: 市場の読み違いを学ぶモデルを、別の木のライブラリ（CatBoost）で作る |
 | ``forward_freeze.py`` | 入口: 2027年の仮想運用と封をした期間の評価に使う値（モデル・重み・線）を固定して保存する |
 """

@@ -9,12 +9,13 @@ import pandas as pd
 import pytest
 
 from 帯狙いの検証2027.analysis.combo_year import ComboYear
+from 帯狙いの検証2027.cycles.catboost_residual_trainer import CatBoostResidualTrainer
 from 帯狙いの検証2027.cycles.combo_parts import between, take_races, winner_log, without
 from 帯狙いの検証2027.cycles.conditional_logit import ConditionalLogit
 from 帯狙いの検証2027.cycles.day_bootstrap import day_mean_interval, day_ratio_interval
 from 帯狙いの検証2027.cycles.harville_top3 import harville_top3
 from 帯狙いの検証2027.cycles.race_day_table import complete_races
-from 帯狙いの検証2027.cycles.residual_trainer import ResidualTrainer, as_categories, logit
+from 帯狙いの検証2027.cycles.residual_trainer import ResidualTrainer, as_categories, logit, stopping_point
 
 
 def _combos() -> ComboYear:
@@ -117,6 +118,40 @@ def test_読み違いを学ぶモデルは_市場が見ていない材料を拾�
     train, valid, test = np.arange(rows) < 4000, (np.arange(rows) >= 4000) & (np.arange(rows) < 5000), np.arange(rows) >= 5000
     multiplier, rounds = ResidualTrainer().fit_predict(features, label, logit(market), train, valid, test)
     assert rounds >= 1 and np.corrcoef(multiplier, hidden[test])[0, 1] > 0.8
+
+
+def _hidden_signal() -> tuple[pd.DataFrame, np.ndarray, np.ndarray, np.ndarray, tuple[np.ndarray, np.ndarray, np.ndarray]]:
+    """市場（勝率 0.3 で一定）が見ていない材料で勝ち負けが決まる架空の表。返すのは 材料・勝ち負け・出発点・効く材料・（学習, 止めどき, 当てる）の行。"""
+    rng = np.random.default_rng(11)
+    rows = 6000
+    hidden = rng.normal(size=rows)
+    market = np.full(rows, 0.3)
+    label = rng.random(rows) < 1.0 / (1.0 + np.exp(-(logit(market) + 1.0 * hidden)))
+    features = as_categories(pd.DataFrame({"効く材料": hidden, "効かない材料": rng.normal(size=rows), "種類": rng.choice(["x", "y"], size=rows)}))
+    index = np.arange(rows)
+    return features, label, logit(market), hidden, (index < 4000, (index >= 4000) & (index < 5000), index >= 5000)
+
+
+def test_止めどきは_いちばん良い損失が待ちの本数のあいだ更新されなければ決まる() -> None:
+    assert stopping_point(np.array([5.0, 4.0, 3.0, 3.5, 3.2, 3.1, 2.0]), patience=3) == 3
+    assert stopping_point(np.array([5.0, 4.0, 3.0, 3.5, 2.9, 3.1, 3.0]), patience=3) == 5
+    assert stopping_point(np.array([5.0, 4.0, 3.0]), patience=3) == 3
+
+
+def test_止めずに学んで止めどきを当て直すと_途中で止めた学び方と同じ値になる() -> None:
+    features, label, start, _, (train, valid, test) = _hidden_signal()
+    stopped, rounds = ResidualTrainer().fit_predict(features, label, start, train, valid, test)
+    model, losses = ResidualTrainer(rounds=rounds + 150).fit_curve(features, label, start, train, valid)
+    assert stopping_point(losses) == rounds
+    assert model.predict(features[test], raw_score=True, num_iteration=rounds) == pytest.approx(stopped)
+
+
+def test_別のライブラリの読み違いを学ぶモデルも_出発点を除いた分だけを返す() -> None:
+    features, label, start, hidden, (train, valid, test) = _hidden_signal()
+    multiplier, rounds = CatBoostResidualTrainer().fit_predict(features, label, start, train, valid, test)
+    assert rounds >= 1 and np.corrcoef(multiplier, hidden[test])[0, 1] > 0.8
+    # 出発点（logit(0.3) = −0.85）が足されていれば、平均は大きく負になる。
+    assert abs(float(multiplier.mean())) < 0.3
 
 
 def test_レースごとに合計1にそろえる() -> None:
