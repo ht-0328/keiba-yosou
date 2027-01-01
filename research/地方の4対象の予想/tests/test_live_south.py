@@ -53,7 +53,16 @@ def test_これから走るレースの当日の傾向は_走ったあとの表�
     found = south_day_bias.filled(target, before_race, 3)
     for name in ("winner_corner4", "winner_post", "races_before", "front_fit", "post_fit"):
         assert np.allclose(found[f"f_today_{name}"].to_numpy(float), wanted[f"today_{name}"], atol=1e-6), name
-    assert found["f_today_races_before"].tolist() == [2.0] * 4          # 別の競馬場のレースと、自分のレースは数えない
+    assert found["f_today_races_before"].tolist() == [1.0] * 4          # 2つ前（1R）まで。別の競馬場のレース・直前のレース・自分のレースは数えない
+
+
+def test_直前のレースの結果が_届いていても届いていなくても_当日の傾向は同じ():
+    rows = day_rows().astype({"corner4": object})
+    target = pd.DataFrame({"venue_code": ["44"], "f_early_share_mean3": [np.float32(0.3)], "f_post_share": [np.float32(0.5)]})
+    everything = south_day_bias.filled(target, rows, 3)
+    late = south_day_bias.filled(target, rows[rows["race_id"] != "r442"], 3)
+    half = south_day_bias.filled(target, rows.assign(corner4=rows["corner4"].where(rows["race_id"] != "r442")), 3)
+    assert everything.equals(late) and everything.equals(half)
 
 
 def test_その日の最初のレースは_前のレースの数が0で_平均は欠損():
@@ -65,8 +74,8 @@ def test_その日の最初のレースは_前のレースの数が0で_平均�
 def test_前のレースの勝ち馬の4コーナーの位置が速報にまだ無くても_止まらずに_あるレースだけで平均する():
     rows = day_rows().astype({"corner4": object})
     rows.loc[rows["race_id"] == "r441", "corner4"] = pd.NA          # 1R は着順だけ届いていて、コーナーの順位がまだ無い
-    corner, post, count = south_day_bias.before(rows, "44", 3)
-    assert count == 2.0                                              # 前のレースの数は、位置の無いレースも数える
+    corner, post, count = south_day_bias.before(rows, "44", 4)
+    assert count == 2.0                                              # レースの数は、位置の無いレースも数える（4R が使うのは 1R と 2R）
     assert np.isclose(corner, 3 / 3)                                 # 2R（3頭立て・勝ち馬は3番手）だけの平均
     assert np.isclose(post, (2 / 4 + 4 / 3) / 2)                     # 枠は両方のレースの平均
 
@@ -74,7 +83,7 @@ def test_前のレースの勝ち馬の4コーナーの位置が速報にまだ�
 def test_前のレースの勝ち馬の位置がどのレースにも無ければ_位置取りの平均だけが欠損():
     rows = day_rows().astype({"corner4": object})
     rows["corner4"] = pd.NA
-    corner, post, count = south_day_bias.before(rows, "44", 3)
+    corner, post, count = south_day_bias.before(rows, "44", 4)
     assert np.isnan(corner) and np.isclose(post, (2 / 4 + 4 / 3) / 2) and count == 2.0
 
 

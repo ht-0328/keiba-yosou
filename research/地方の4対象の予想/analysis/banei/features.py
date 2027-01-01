@@ -6,7 +6,7 @@
 - 止まった疑い: 走った馬の中で勝ち馬から大きく離された走（時計の差がレースの中央の差の 2 倍 かつ 25 秒以上）と、競走中止・失格。
 - 障害と重さへの強さ: 重い荷（自分のこれまでの平均より重い）・乾いた馬場（水分の少ない日）での指数。
 - 競り合いの強さ: 勝ち馬から 3 秒以内だった走のうち、勝ち切った割合。
-過去の走の値は、その走より前の日の分だけ。当日の傾向は、発走の 30 分より前に発走したレースの分だけ。
+過去の走の値は、その走より前の日の分だけ。当日の傾向は、発走の 45 分以上前に発走したレースの分だけ。
 """
 
 from __future__ import annotations
@@ -17,7 +17,9 @@ import pandas as pd
 GONE = (1, 2, 3)                      # 取消・発走除外・競走除外
 WET = 2.0                             # 軽い馬場の境（水分 %）
 STOP_SECONDS, CLOSE_SECONDS = 25.0, 3.0
-SEEN_AFTER = 30                       # 当日のレースの結果が使える、発走の時刻の差（分）
+#: 当日のレースの結果が使える、発走の時刻の差（分）。買い目を決めるのは発走の 10 分前なので、そのレースの発走から 35 分たっている。
+#: 通知の記録で数えると、全馬の着順は、発走から 20 分では1度も届いておらず、25 分で約半分、30 分で全部届いていた（30 分は数が少ないので、余裕を見る）。
+SEEN_AFTER = 45
 RESULT = ["fin_ratio", "tdiff", "index", "logodds", "top3", "win", "gap", "stop", "surprise"]
 
 
@@ -246,7 +248,7 @@ def rating(runs: pd.DataFrame, groups: dict[str, list[str]], step: float = 0.22,
 
 
 def today(runs: pd.DataFrame, groups: dict[str, list[str]]) -> pd.DataFrame:
-    """当日の、発走の 30 分より前に発走したレースの結果から: 馬場の速さ・内外・人気どおりか・騎手の当日の成績。"""
+    """当日の、発走の 45 分以上前（``SEEN_AFTER``）に発走したレースの結果から: 馬場の速さ・内外・人気どおりか・騎手の当日の成績。"""
     minutes = runs["post"].str[:2].astype(int) * 60 + runs["post"].str[2:].astype(int)
     runs = runs.assign(minutes=minutes)
     logt = np.log(runs["time"])

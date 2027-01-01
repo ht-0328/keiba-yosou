@@ -126,7 +126,7 @@ def test_まだ走っていないレースの当日の傾向は_走り終えた�
         waiting = a01_features.load()
     assert (waiting.loc[waiting["race_id"] == "r3", "finish"] == 1).sum() == 1
     found, wanted = today_values(waiting), today_values(day_frame(finished=True))
-    assert set(found) == set(wanted) and found["today_races_before"].tolist() == [2.0] * 4
+    assert set(found) == set(wanted) and found["today_races_before"].tolist() == [1.0] * 4          # 2つ前（1R）まで
     for name in wanted:
         np.testing.assert_allclose(found[name], wanted[name], rtol=1e-12, err_msg=name)
     assert np.isnan(today_values(a01_features.load())["today_races_before"]).all()          # 抜けたら元に戻る
