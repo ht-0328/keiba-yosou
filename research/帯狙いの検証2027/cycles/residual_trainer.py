@@ -22,11 +22,15 @@ class ResidualTrainer:
 
     def fit_predict(self, features: pd.DataFrame, label: np.ndarray, start: np.ndarray, train: np.ndarray, valid: np.ndarray,
                     test: np.ndarray) -> tuple[np.ndarray, int]:
+        model, rounds = self.fit(features, label, start, train, valid)
+        return model.predict(features[test], raw_score=True, num_iteration=rounds), rounds
+
+    def fit(self, features: pd.DataFrame, label: np.ndarray, start: np.ndarray, train: np.ndarray, valid: np.ndarray) -> tuple[lgb.Booster, int]:
+        """学んだモデルと、止めどきの行で決めた木の数を返す（当てる行をいくつも変えて使うとき用）。"""
         train_set = lgb.Dataset(features[train], label=label[train].astype(int), init_score=start[train], free_raw_data=False)
         valid_set = lgb.Dataset(features[valid], label=label[valid].astype(int), init_score=start[valid], reference=train_set)
         model = lgb.train(PARAMS, train_set, num_boost_round=_ROUNDS, valid_sets=[valid_set], callbacks=[lgb.early_stopping(_PATIENCE, verbose=False)])
-        rounds = int(model.best_iteration)
-        return model.predict(features[test], raw_score=True, num_iteration=rounds), rounds
+        return model, int(model.best_iteration)
 
 
 def logit(probability: np.ndarray) -> np.ndarray:

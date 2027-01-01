@@ -30,6 +30,11 @@ def family_columns(names: list[str]) -> dict[str, list[str]]:
     return {family: base + columns for family, columns in own.items()}
 
 
+def base_columns(names: list[str]) -> list[str]:
+    """どの系統にも入れる基本の列（レースの条件と馬の基本）。"""
+    return [name for name in names if _is_base(name)]
+
+
 def _is_base(name: str) -> bool:
     return name in _BASE or name.startswith(_BASE_PREFIXES)
 

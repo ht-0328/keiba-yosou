@@ -53,10 +53,15 @@ def _keyed(ids: pd.DataFrame, features: pd.DataFrame) -> pd.DataFrame:
 
 
 def _horses(ids: pd.DataFrame, targets: pd.DataFrame, evaluation: pd.DataFrame) -> pd.DataFrame:
-    """馬の単位の表: race_id・date・no・won・placed・final_odds・q_final（レースで合計 1）・top3_final（Harville の3着以内の確率）。"""
+    """馬の単位の表: race_id・date・no・won・placed・final_odds・q_final（レースで合計 1）・top3_final（Harville の3着以内の確率）。
+
+    精算と診断に使う列も付ける: rank（確定着順。無ければ NaN）・popularity（確定の単勝人気）・place_pay（複勝の払戻。100円あたり・外れは 0）。
+    """
     frame = pd.DataFrame({
         "race_id": ids["レースID"].to_numpy(), "date": ids["開催日"].to_numpy().astype("datetime64[D]"), "no": ids["馬番"].to_numpy(),
         "won": targets["1着"].to_numpy() == 1, "placed": targets["3着以内"].to_numpy() == 1, "final_odds": evaluation["確定の単勝オッズ"].to_numpy(dtype=float),
+        "rank": evaluation["確定着順"].to_numpy(dtype=float, na_value=np.nan), "popularity": evaluation["確定の単勝人気"].to_numpy(dtype=float, na_value=np.nan),
+        "place_pay": evaluation["複勝の払戻"].to_numpy(dtype=float),
     })
     inverse = 1.0 / frame["final_odds"].where(frame["final_odds"] > 0)
     frame["q_final"] = inverse / inverse.groupby(frame["race_id"]).transform("sum")
