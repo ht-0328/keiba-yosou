@@ -66,4 +66,9 @@
 | ``sequential_evidence.py`` | ``stake_rates``・``evidence_logs``・``crossing``: 途中で何度見ても誤りの確率が保たれる数え方（docs/04 の 4.1） |
 | ``evidence_rehearsal.py`` | 入口（練習）: その数え方を過去の年に当てて、線に届くまでの月数を見る |
 | ``evidence_budget.py`` | 入口（見積もり）: 確かめるのに要るレースの数と、封をした期間で決着する見込み（値を固定する前に見る） |
+| ``final_boards.py`` | ``FinalBoards``: 元DB の写しから、期間の確定の3連単・3連複の板と払戻を、組の表の形で読む |
+| ``sealed_measures.py`` | ``combo_races``・``win_rows``・``main_rows``: 封をした期間の最終の確かめ（H40〜H42）の数え方 |
+| ``sealed_evaluation.py`` | 入口（2027年7月に1回だけ）: 封をした期間の最終の確かめ（H40〜H42）。``--rehearsal`` は、もう結果を見た期間での練習 |
+| ``pool_snapshots.py`` | ``PoolSnapshots``: 発走の N 分前の馬連・複勝の板から、馬ごとの「組に入る確率」を読む |
+| ``h59_final_odds_check.py`` | 入口（時系列オッズを取り直してから1回だけ）: 確定オッズの見立ての最終の確かめ（H59） |
 """

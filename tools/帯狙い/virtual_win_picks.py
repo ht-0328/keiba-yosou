@@ -11,11 +11,13 @@ from 帯狙い.virtual_rules import REGULAR_WEIGHTS, WIN_VALUE_LINE
 
 #: 見立ての名前（予想そのまま・予想に点数を足したもの）。
 PLAIN, PLUS = "予想", "予想＋点数"
+#: 全部の馬の確率の並びの名前（封をした期間の最終の確かめ H42 が、勝ち馬に置いた確率を比べるのに使う）。
+ALL_HORSES = "全部の馬"
 _NEEDED = ["horse_no", "win_probability", "win_odds"]
 
 
 class VirtualWinPicks:
-    """``picks`` は、見立ての名前 → ◎（いちばん確率の高い馬）と、期待値（確率 × 発走前の単勝オッズ）が線以上の馬の並び、を返す。
+    """``picks`` は、見立ての名前 → ◎（いちばん確率の高い馬）・期待値（確率 × 発走前の単勝オッズ）が線以上の馬の並び・全部の馬の確率、を返す。
 
     - 予想: 保存してある当日の予想の1着の確率を、レースで合計 1 にそろえた値。
     - 予想＋点数: 予想^a × exp(b × その馬の1着の段の点数 s1) を、レースで合計 1 にそろえた値（重みは ``REGULAR_WEIGHTS``。研究の H36）。
@@ -41,4 +43,5 @@ class VirtualWinPicks:
         top = int(np.argmax(chance))
         valued = np.flatnonzero(chance * odds >= WIN_VALUE_LINE)
         return {"◎": int(numbers[top]), "◎の確率": round(float(chance[top]), 5), "◎のオッズ": float(odds[top]),
-                "期待値の馬": [{"馬番": int(numbers[at]), "確率": round(float(chance[at]), 5), "オッズ": float(odds[at])} for at in valued]}
+                "期待値の馬": [{"馬番": int(numbers[at]), "確率": round(float(chance[at]), 5), "オッズ": float(odds[at])} for at in valued],
+                ALL_HORSES: [{"馬番": int(number), "確率": round(float(value), 8)} for number, value in zip(numbers, chance)]}

@@ -28,7 +28,7 @@ from 帯狙い.virtual_recorder import VirtualRecorder
 from 帯狙い.virtual_rules import MARKET, REGULAR_WEIGHTS, STAGE, STAGE_WEIGHTS, STRATEGIES
 from 帯狙い.virtual_settler import VirtualSettler
 from 帯狙い.virtual_store import VirtualStore
-from 帯狙い.virtual_win_picks import PLAIN, PLUS, VirtualWinPicks
+from 帯狙い.virtual_win_picks import ALL_HORSES, PLAIN, PLUS, VirtualWinPicks
 from 帯狙い.virtual_win_report import WIN_PICKS, VirtualWinReport
 
 _DAY = "2026-12-27"
@@ -168,7 +168,7 @@ def test_段は点数のあるレースで_点数の高い馬を1着に置いた
     record = store.records(_DAY)[0]
     bet = record["買い方"]["段"]
     assert bet["買う"] and all(ticket["組"].startswith(f"{_PICK:02d}") and ticket["金額"] == 1600 for ticket in bet["買い目"])
-    assert record["版"] == 2 and record["段の重み"] == list(STAGE_WEIGHTS[2026]) and STAGE in store.board(record["rid"]).columns
+    assert record["版"] == 3 and record["段の重み"] == list(STAGE_WEIGHTS[2026]) and STAGE in store.board(record["rid"]).columns
 
 
 def test_段は点数の無いレースでは買わず_ほかの買い方は今までどおり記録する(tmp_path: Path) -> None:
@@ -218,6 +218,11 @@ def test_単勝の見立ては_予想そのままと_点数を足したものを
     lifted[_PICK - 1] *= np.exp(weights[1] * _HIGH)
     assert picks[PLUS]["◎"] == _PICK and picks[PLUS]["◎の確率"] == pytest.approx(float(lifted[_PICK - 1] / lifted.sum()), abs=1e-5)
     assert [horse["馬番"] for horse in picks[PLUS]["期待値の馬"]] == [_PICK]
+    # 全部の馬の確率も残る（あとで、勝ち馬に置いた確率を比べるため）。合計は 1
+    for name, chance in ((PLAIN, 0.4), (PLUS, float(lifted[0] / lifted.sum()))):
+        horses = picks[name][ALL_HORSES]
+        assert [horse["馬番"] for horse in horses] == list(range(1, _HORSES + 1))
+        assert horses[0]["確率"] == pytest.approx(chance, abs=1e-7) and sum(horse["確率"] for horse in horses) == pytest.approx(1.0, abs=1e-6)
 
 
 def test_単勝の見立ては_点数の無いレースと_単勝オッズの無い馬がいるレースでは作らない() -> None:

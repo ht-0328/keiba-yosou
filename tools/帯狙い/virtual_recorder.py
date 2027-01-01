@@ -16,8 +16,8 @@ from 帯狙い.virtual_store import VirtualStore
 from 帯狙い.virtual_win_picks import VirtualWinPicks
 from 帯狙い.virtual_win_report import WIN_PICKS
 
-#: 記録の版。項目を変えたら上げる。
-RECORD_VERSION = 2
+#: 記録の版。項目を変えたら上げる（3: 単勝の見立てに、全部の馬の確率を足した）。
+RECORD_VERSION = 3
 #: 障害のレースの見分け（予想の見出しのコースの頭）と、買い目を決められる予想の時点。
 _JUMP, _ON_THE_DAY = "障", "当日"
 #: 対象から外す理由の言い方。
