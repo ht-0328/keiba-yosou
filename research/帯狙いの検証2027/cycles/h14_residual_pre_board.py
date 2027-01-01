@@ -64,9 +64,9 @@ def main() -> None:
     text = ["# H14 倍率で選んだ組を、発走前の板で買う（通しの確かめ）", "", "JV-Data 由来の値を含むため Git の対象外。", "",
             f"レース: {combos.race_count}（{combos.dates.min()}〜{combos.dates.max()}。開催日 {len(np.unique(combos.dates))}）。予想の都合で除いたレース: {dropped}。", "",
             "## 1. 線ごとの、買える組のあるレースの数（探す期間。これで線を選んだ）", "", counts.to_markdown(index=False), "", f"選んだ線: {chosen}", "",
-            "## 2. 買い方ごとの成績（全部の期間。買える組のあるレースを全部、1万円まで買ったとして）", "", _summary(tables).to_markdown(index=False), "",
+            "## 2. 買い方ごとの成績（全部の期間。買える組のあるレースを全部、1万円まで買ったとして）", "", summary_table(tables).to_markdown(index=False), "",
             "## 3. 買った組の「確定オッズ ÷ 発走前のオッズ」（確定の市場の確率で重み付け）の、同じレースの 100〜1,000倍の全部の組との差", "",
-            _drift(combos, final, q_final, tables).to_markdown(index=False), "",
+            drift_table(combos, final, q_final, tables).to_markdown(index=False), "",
             "## 4. 倍率の効き目の診断（確定の市場 × 倍率 の、当たった組の対数の確率の、確定の市場そのままとの差）", "",
             pd.DataFrame([_ratio_check(combos, q_final, p_ref)]).to_markdown(index=False), ""]
     out = OUT / "研究"
@@ -97,7 +97,7 @@ def _choose_line(tables: dict[str, pd.DataFrame], dates: np.ndarray, explore: np
     return counts, float(counts.loc[(counts["1開催日あたり"] - RACES_PER_DAY).abs().idxmin(), "線"])
 
 
-def _summary(tables: dict[str, pd.DataFrame]) -> pd.DataFrame:
+def summary_table(tables: dict[str, pd.DataFrame]) -> pd.DataFrame:
     rows = []
     for name, table in tables.items():
         bought = table[table["投資"] > 0]
@@ -113,7 +113,7 @@ def _summary(tables: dict[str, pd.DataFrame]) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def _drift(combos, final: np.ndarray, q_final: np.ndarray, tables: dict[str, pd.DataFrame]) -> pd.DataFrame:
+def drift_table(combos, final: np.ndarray, q_final: np.ndarray, tables: dict[str, pd.DataFrame]) -> pd.DataFrame:
     """買い方ごとに、レースごとの（買った組の平均 − そのレースの 100〜1,000倍の全部の組の平均）を、開催日の引き直しで見る。"""
     odds = combos.odds.astype(np.float64)
     moved = np.where(odds > 0, final / np.maximum(odds, _FLOOR), 0.0)
