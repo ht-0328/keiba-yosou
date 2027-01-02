@@ -31,8 +31,8 @@ import raw_odds
 
 LIST, DONE = places.WORK / "0B41の一覧.txt", places.WORK / "0B41の取得の記録.csv"
 SPEC, NOTHING = "0B41", "なし"
-#: 過去のオッズを取る道具（nvstore fetch-history）のある置き場の候補（前から順に探す）。
-STORES = (base.PROJECT.parent / "nvdata-store-worktree-odds-recorder", base.PROJECT.parent / "nvdata-store")
+#: 過去のオッズを取る道具（nvstore fetch-history）のある置き場の候補（前から順に探す）。nvdata-store の本体だけ。
+STORES = (base.PROJECT.parent / "nvdata-store",)
 NOTIFY_LOGS = base.PROJECT.parent / "keiba-yosou" / "reports" / "発走前の通知" / "logs"
 MOST, FETCH_MINUTES = 600, 40
 #: 発走からこの分数がたつまでは、取りに行かない（確定の断面が入るのを待つ）。発走時刻の読めないレースは、開催日の次の日になってから。
