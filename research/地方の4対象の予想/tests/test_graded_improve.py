@@ -210,6 +210,33 @@ def test_格の無い交流重賞にも予想を付け_足りない年だけ作�
     assert list(ability.saved_year(table, 2026, "")["race_id"]) == ["r1", "r3", "r4"] and len(calls) == 2
 
 
+def test_年の初めで_交流重賞がまだ走っていなければ_前の年までの予想だけを書く(monkeypatch, tmp_path):
+    import c04_ability as ability
+
+    monkeypatch.setattr(ability.g, "DATA", tmp_path)
+    monkeypatch.setattr(ability.g, "graded_races", lambda end: pd.DataFrame({"race_id": ["r1", "r3"]}))
+    monkeypatch.setattr(ability.common, "lower_priority", lambda: None)
+    monkeypatch.setattr(ability.sys, "argv", ["c04_ability.py", "最後"])
+
+    def predicted(table: pd.DataFrame, first: str, end: str) -> pd.DataFrame:
+        rows = table[(table["race_date"] >= first) & (table["race_date"] < end) & ability.wanted(table)]
+        if rows.empty:
+            raise ValueError("当てる行が無い")          # 木のモデルは、0 行の表を渡すと止まる
+        return rows.assign(code=0)
+
+    monkeypatch.setattr(ability, "predict_year", predicted)
+    # 2027 年は、交流重賞でない重賞（r2）だけが走っている
+    table = pd.DataFrame({"race_id": ["r1", "r2"], "race_date": ["2026-12-29", "2027-01-01"], "kind": ["交流重賞", "地方の重賞"]})
+    table.to_parquet(tmp_path / "features-最後.parquet")
+    ability.main()
+    assert list(pd.read_parquet(tmp_path / "ability-最後.parquet")["race_id"]) == ["r1"]
+    # その年の最初の交流重賞（r3）が走ったら、その年の予想も入る
+    table = pd.concat([table, pd.DataFrame({"race_id": ["r3"], "race_date": ["2027-01-13"], "kind": ["交流重賞"]})], ignore_index=True)
+    table.to_parquet(tmp_path / "features-最後.parquet")
+    ability.main()
+    assert list(pd.read_parquet(tmp_path / "ability-最後.parquet")["race_id"]) == ["r1", "r3"]
+
+
 def test_決めた方式の係数は_ダートグレードだけで決める(monkeypatch, tmp_path):
     import c08_board as board
 

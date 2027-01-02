@@ -144,3 +144,36 @@ def test_結果の速報は速報レース情報だけを取り_取れなくて�
     logs: list[str] = []
     _fetcher(_Run(returncode=1, output="認証エラー"), logs).fetch_results("2025-04-19")
     assert "速報 0B15 を取れませんでした" in logs[0]
+
+
+class _Link:
+    """JV-Link を使う順番の代わり（同じ糸の中で重ねて取れる）。いちばん外で取った・離したを、コマンドと同じ列に残す。"""
+
+    def __init__(self, events: list[str]) -> None:
+        self._events = events
+        self._depth = 0
+
+    def __enter__(self) -> None:
+        self._depth += 1
+        if self._depth == 1:
+            self._events.append("取る")
+
+    def __exit__(self, *_) -> None:
+        self._depth -= 1
+        if self._depth == 0:
+            self._events.append("離す")
+
+
+def test_発走前の取り込みは_終わるまでJVLinkを使う順番を離さない() -> None:
+    events: list[str] = []
+
+    def run(command, **_) -> subprocess.CompletedProcess:
+        events.append(command[7])
+        return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+
+    fetcher = StoreFetcher(store_project=Path("store"), db_name="x.duckdb", log=lambda _: None, run=run, uv="uv", link=_Link(events))
+    fetcher.fetch_race("2025-04-19", "2025041905010101")
+    assert events == ["取る", "0B15", "0B14", "0B11", "0B13", "0B17", "0B30", "離す"]
+    events.clear()
+    fetcher.fetch_win5("2025-04-20")
+    assert events == ["取る", "0B51", "離す"]

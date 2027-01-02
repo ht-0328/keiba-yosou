@@ -19,6 +19,9 @@ from 検索画面 import server
 
 #: 出馬表のテストの「今日」。合成DB の確定前のレース（2025-04-19）の前の木曜。
 CARD_TODAY = date(2025, 4, 17)
+#: 応答を待つ上限（秒）。サーバーが自分で止める時間（DB のロック 15 秒と SQL 60 秒）より長くする。
+#: 短いと、ほかのテストで計算機が重いときに、サーバーの理由でなくテストの時間切れで落ちる。
+REPLY_TIMEOUT_SECONDS = 120
 
 
 def serve(db_path: Path, **options):
@@ -47,7 +50,7 @@ def get(base: str, path: str, params: dict | None = None, headers: dict | None =
     url = base + path + ("?" + urllib.parse.urlencode(params, doseq=True) if params else "")
     request = urllib.request.Request(url, headers=headers or {})
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:
+        with urllib.request.urlopen(request, timeout=REPLY_TIMEOUT_SECONDS) as response:
             return response.status, dict(response.headers), response.read()
     except urllib.error.HTTPError as error:
         return error.code, dict(error.headers), error.read()
@@ -57,7 +60,7 @@ def post(base: str, path: str, body: dict, headers: dict | None = None):
     data = json.dumps(body).encode("utf-8")
     request = urllib.request.Request(base + path, data=data, method="POST", headers={"Content-Type": "application/json", **(headers or {})})
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:
+        with urllib.request.urlopen(request, timeout=REPLY_TIMEOUT_SECONDS) as response:
             return response.status, json.loads(response.read())
     except urllib.error.HTTPError as error:
         return error.code, json.loads(error.read())

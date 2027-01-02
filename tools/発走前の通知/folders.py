@@ -23,6 +23,9 @@ CENTRAL_FOLDER = DEFAULT_FOLDER / "中央"
 #: 中央の通知の記録（通知した型・印・買い目・金額と、その時の版・時刻・投稿できたか。``<開催日>/<通知ID>.json``）を置く場所。
 #: その日の結果は、この記録を精算する。
 NOTICE_RECORD_FOLDER = DEFAULT_FOLDER / "通知の記録" / "中央"
+#: 中央のレースの、発走の 30 分前と 20 分前の全券種のオッズ（元の記録のまま）と、取った回の一覧を置く場所。予想には使わない。
+#: 10 分前の分は、通知の取り込みが元DB に残している。
+ODDS_SNAPSHOT_FOLDER = PROJECT / "reports" / "中央のオッズの記録"
 #: 今週の予想の入口（別プロセスで動かす）。
 FORECAST_SCRIPT = PROJECT / "tools" / "今週の予想" / "forecast.py"
 #: 地方の速報を取り込む nvdata-store（keiba-yosou の隣）。
