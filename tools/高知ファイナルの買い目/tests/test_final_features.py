@@ -33,17 +33,17 @@ def test_近走の材料は_今回より前の走だけから作る() -> None:
     assert horse["prev_is_final"].tolist() == [0, 1, 1, 1, 1, 1]
 
 
-def test_その日の傾向は_そのレースより前のレースだけから作る() -> None:
+def test_その日の傾向は_2つ前までのレースだけから作る() -> None:
     table = _table(SAMPLE.build())
     day = table[table["race_date"] == table["race_date"].max()].drop_duplicates("race_no").set_index("race_no")
-    assert day["day_races"].tolist() == [0, 1, 2] and np.isnan(day.loc[1, "day_c4"]) and not np.isnan(day.loc[3, "day_c4"])
+    assert day["day_races"].tolist() == [0, 0, 1] and day["day_c4"].isna().tolist() == [True, True, False]
 
 
 def test_これから走るレースにも材料が付き_結果の列を見ない() -> None:
     runs = SAMPLE.build(unrun=LAST_FINAL)
     runs.loc[runs["race_id"] == LAST_FINAL, "win_odds"] = [2.0 + no for no in range(HORSES)]
     table = _table(runs, focus=LAST_FINAL)
-    assert len(table) == HORSES and table["day_races"].eq(2).all() and table["f_runs"].eq(5).all()
+    assert len(table) == HORSES and table["day_races"].eq(1).all() and table["f_runs"].eq(5).all()
     assert table["pop_now"].tolist() == sorted(table["pop_now"]) or set(table["pop_now"]) == set(range(1, HORSES + 1))
     finished = _table(SAMPLE.build(), focus=LAST_FINAL)
     same = [column for column in FEATURES if column not in ("lm", "pop_now", "lm_gap", "pop_gap")]

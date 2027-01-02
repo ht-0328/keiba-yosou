@@ -21,9 +21,7 @@ _OWN_PACE = "そのレース自身のペースを測る値で、後のレース�
 ALLOWED: dict[str, tuple[int, str]] = {
     "src/yosou/race_development/feature/early_field_comparison_features.py": (1, _KNOWN),
     "src/yosou/shared/feature/ability/race_pace.py": (2, _OWN_PACE),
-    "tools/高知ファイナルの買い目/day_trend.py": (2, _COUNT),
     "tools/高知ファイナルの買い目/pair_form.py": (2, _COUNT),
-    "tools/高知ファイナルの買い目/trainer_form.py": (3, _COUNT),
     "research/G1の危険な人気馬のサイン/analysis/gate_bias_features.py": (2, _COUNT),
     "research/G1の危険な人気馬のサイン/analysis/horse_history_features.py": (2, _COUNT),
     "research/WIN5で人気薄の勝ち馬を狙う/analysis/enrichment/runner_history.py": (2, _COUNT),
