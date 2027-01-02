@@ -26,7 +26,8 @@ class PriorRaceBias:
         for source, target in (("内の傾き", "prior_inner"), ("前の傾き", "prior_front")):
             value = frame[source].fillna(0.0)
             seen = frame[source].notna().astype(float)
-            total = value.groupby(keys, sort=False).cumsum() - value
+            # 累計から自分のレースの分を引くと、小数の丸めの誤差に自分のレースの結果が残るので、累計を1行ずらす（数は整数なので引いてよい）
+            total = value.groupby(keys, sort=False).cumsum().groupby(keys, sort=False).shift(1)
             known = seen.groupby(keys, sort=False).cumsum() - seen
             result[target] = (total / known).where(known > 0)
         return result

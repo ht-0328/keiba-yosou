@@ -43,6 +43,28 @@ def test_自分の結果は自分の特徴量に入らない() -> None:
     assert hit.iloc[2] == pytest.approx(miss.iloc[2])
 
 
+def test_今回の市場の期待を変えても1桁も動かない() -> None:
+    """累計から今回の分を引くと、小数の丸めの誤差に今回の値が残る（完全一致で比べる）。"""
+    made = {MarketExcessRate(shrink=1.0).build(_runs([1, 0, 1], [0.1, 0.2, last]), "jockey_code", "placed", "期待").iloc[2]
+            for last in (0.0, 0.3, 0.77, 0.9, 0.123)}
+    assert made == {(1 - (0.1 + 0.2)) / (2 + 1.0)}
+
+
+def test_市場の期待が無い出走があっても_前の出走までの合計は途切れない() -> None:
+    excess = MarketExcessRate(shrink=1.0).build(_runs([1, 0, 1], [0.1, float("nan"), 0.3]), "jockey_code", "placed", "期待")
+    assert excess.iloc[2] == (1 - 0.1) / (2 + 1.0)
+
+
+def test_同じ日の別の出走の結果は入らない() -> None:
+    """同じレースに同じ調教師の馬が2頭いるとき、先に並んだ馬の結果が、後の馬の値に入らない。"""
+    def second_horse(first_horse_placed: int) -> float:
+        runs = _runs([1, first_horse_placed, 0], [0.3, 0.3, 0.3], rider="調教師A").assign(
+            race_date=pd.to_datetime(["2026-01-01", "2026-01-02", "2026-01-02"]), horse_no=[1, 1, 2])
+        return MarketExcessRate(shrink=1.0).build(runs, "jockey_code", "placed", "期待").iloc[2]
+
+    assert second_horse(1) == second_horse(0) == (1 - 0.3) / (1 + 1.0)
+
+
 def test_騎手が違えば別々に数える() -> None:
     frame = pd.concat([_runs([1, 1], [0.2, 0.2], rider="A"),
                        _runs([0, 0], [0.5, 0.5], rider="B")], ignore_index=True)

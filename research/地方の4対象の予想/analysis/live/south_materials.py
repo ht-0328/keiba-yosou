@@ -209,10 +209,12 @@ def with_abilities(rows: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
     return out, used
 
 
-def build(race: LiveRace) -> tuple[pd.DataFrame, list[str]]:
-    """判断するレースの、特徴量の表の行（全部の列）に能力の予想を付けたものと、使った能力のモデルの置き場。出走取消の馬は入らない。"""
+def build(race: LiveRace) -> tuple[pd.DataFrame, list[str], dict[str, object]]:
+    """判断するレースの、特徴量の表の行（全部の列）に能力の予想を付けたもの・使った能力のモデルの置き場・その日の前のレースの結果がどこまで届いていたか。出走取消の馬は入らない。"""
     today = today_rows(race)
     rows = feature_rows(race, today)
     if rows.empty:
         raise LookupError(f"{race.race_id}: 出馬表から、特徴量の行を作れませんでした")
-    return with_abilities(south_day_bias.filled(rows, today, int(race.race_id[14:16])))
+    race_no = int(race.race_id[14:16])
+    table, used = with_abilities(south_day_bias.filled(rows, today, race_no))
+    return table, used, south_day_bias.arrived(today, str(rows["venue_code"].iloc[0]), race_no)

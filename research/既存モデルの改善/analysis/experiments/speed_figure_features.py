@@ -53,9 +53,11 @@ class SpeedFigureFeatures:
         """条件 × 年 → 前の年までの標準タイム（走の数が足りなければ欠損値）。"""
         ordered = yearly.sort_values([*_KEY, "year"])
         grouped = ordered.groupby(_KEY, sort=False)
-        weighted = (ordered["median"] * ordered["runs"]).groupby([ordered[key] for key in _KEY]).cumsum()
+        keys = [ordered[key] for key in _KEY]
+        weighted = (ordered["median"] * ordered["runs"]).groupby(keys).cumsum()
         counted = grouped["runs"].cumsum()
-        prior_weighted = weighted - ordered["median"] * ordered["runs"]
+        # 累計から今年の分を引くと、小数の丸めの誤差に今年の時計が残るので、前の年までの累計をずらして使う
+        prior_weighted = weighted.groupby(keys).shift(1)
         prior_runs = counted - ordered["runs"]
         standard = (prior_weighted / prior_runs).where(prior_runs >= _MIN_RUNS)
         return ordered[[*_KEY, "year"]].assign(standard=standard)

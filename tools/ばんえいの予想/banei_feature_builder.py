@@ -78,7 +78,16 @@ class BaneiFeatureBuilder:
         return frame
 
     @staticmethod
-    def _history(frame: pd.DataFrame) -> pd.DataFrame:
+    def _sum_before(values: pd.Series, keys: list[pd.Series]) -> pd.Series:
+        """同じ ``keys`` の、これより前の行の合計（欠損値は 0 として足す。前の行が無ければ 0）。
+
+        累計を1行ずらして取る。「累計 − 今回の値」にすると、今回の値を足してから引くので、丸めの誤差に今回の結果が残る。
+        """
+        total = values.fillna(0.0).groupby(keys, sort=False).cumsum()
+        return total.groupby(keys, sort=False).shift(1).fillna(0.0)
+
+    @classmethod
+    def _history(cls, frame: pd.DataFrame) -> pd.DataFrame:
         """馬ごとの過去走から近走の値を作る（今回の走は入れない）。"""
         frame = frame.sort_values(["hid", "date", "race_no"]).reset_index(drop=True)
         key = frame["hid"]
@@ -101,8 +110,8 @@ class BaneiFeatureBuilder:
         new["spd_max10"] = rolled(last_speed, 10, "max")
         new["spd_sd10"] = rolled(last_speed, 10, "std", 3)
         new["starts"] = horse.cumcount()
-        new["career_win"] = horse["win"].cumsum() - frame["win"]
-        new["career_top3"] = horse["top3"].cumsum() - frame["top3"]
+        new["career_win"] = cls._sum_before(frame["win"], [key])
+        new["career_top3"] = cls._sum_before(frame["top3"], [key])
         new["days_since"] = (frame["date"] - horse["date"].shift(1)).dt.days
         new["days_since2"] = (horse["date"].shift(1) - horse["date"].shift(2)).dt.days
         for column in ("load", "water", "prize1", "jockey", "heads"):
@@ -110,15 +119,15 @@ class BaneiFeatureBuilder:
         new["load_prev2"] = horse["load"].shift(2)
         new["bw_m5"] = rolled(horse["bw"].shift(1), 5, "mean")
         for name, mask in (("wet", frame["water"] >= _WET_WATER), ("dry", frame["water"] < _WET_WATER)):
-            count = mask.astype(float).groupby(key, sort=False).cumsum() - mask.astype(float)
+            count = cls._sum_before(mask.astype(float), [key])
             new[f"n_{name}"] = count
             for column in ("fin_ratio", "spd"):
                 value = frame[column].where(mask).fillna(0)
-                total = value.groupby(key, sort=False).cumsum() - value
+                total = cls._sum_before(value, [key])
                 new[f"{column}_{name}"] = total / count.where(count > 0)
         pair = frame.groupby(["hid", "jockey"], sort=False)
         new["pair_n"] = pair.cumcount()
-        new["pair_top3"] = (pair["top3"].cumsum() - frame["top3"]) / new["pair_n"].where(new["pair_n"] > 0)
+        new["pair_top3"] = cls._sum_before(frame["top3"], [key, frame["jockey"]]) / new["pair_n"].where(new["pair_n"] > 0)
         frame = pd.concat([frame, pd.DataFrame(new)], axis=1)
         starts = frame["starts"].where(frame["starts"] > 0)
         frame["career_win_rate"] = frame["career_win"] / starts

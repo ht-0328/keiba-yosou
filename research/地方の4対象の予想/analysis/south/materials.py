@@ -71,11 +71,16 @@ def residuals(table: pd.DataFrame) -> pd.Series:
 
 
 def past_mean(table: pd.DataFrame, keys: list[str], value: str, days: bool = True) -> pd.Series:
-    """同じ ``keys`` の、前の日までの ``value`` の平均（少ない数は 0 に寄せる）。"""
+    """同じ ``keys`` の、前の日までの ``value`` の平均（少ない数は 0 に寄せる）。
+
+    前の日までの合計は、その日の合計を計算に通さずに作る（積み上げた合計を、同じ ``keys`` の中で1行ずらす）。
+    「積み上げた合計 − その日の合計」で作ると、その日の結果が丸めの誤差（1e-16 ほど）として値に残る。
+    """
     daily = table.groupby([*keys, "race_date"])[value].agg(["sum", "count"]).reset_index().sort_values("race_date")
     grouped = daily.groupby(keys)
-    daily["before_sum"] = grouped["sum"].cumsum() - daily["sum"]
-    daily["before_count"] = grouped["count"].cumsum() - daily["count"]
+    daily["total"] = grouped["sum"].cumsum()
+    daily["before_sum"] = daily.groupby(keys)["total"].shift(1).fillna(0.0)
+    daily["before_count"] = grouped["count"].cumsum() - daily["count"]          # 数は整数なので、引き直しても誤差は出ない
     daily["mean"] = daily["before_sum"] / (daily["before_count"] + SHRINK)
     return table[[*keys, "race_date"]].merge(daily[[*keys, "race_date", "mean"]], on=[*keys, "race_date"], how="left")["mean"].fillna(0.0)
 

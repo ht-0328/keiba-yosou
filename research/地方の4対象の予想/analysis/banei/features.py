@@ -6,7 +6,7 @@
 - 止まった疑い: 走った馬の中で勝ち馬から大きく離された走（時計の差がレースの中央の差の 2 倍 かつ 25 秒以上）と、競走中止・失格。
 - 障害と重さへの強さ: 重い荷（自分のこれまでの平均より重い）・乾いた馬場（水分の少ない日）での指数。
 - 競り合いの強さ: 勝ち馬から 3 秒以内だった走のうち、勝ち切った割合。
-過去の走の値は、その走より前の日の分だけ。当日の傾向は、発走の 30 分より前に発走したレースの分だけ。
+過去の走の値は、その走より前の日の分だけ。当日の傾向は、発走の 45 分以上前に発走したレースの分だけ。
 """
 
 from __future__ import annotations
@@ -17,8 +17,19 @@ import pandas as pd
 GONE = (1, 2, 3)                      # 取消・発走除外・競走除外
 WET = 2.0                             # 軽い馬場の境（水分 %）
 STOP_SECONDS, CLOSE_SECONDS = 25.0, 3.0
-SEEN_AFTER = 30                       # 当日のレースの結果が使える、発走の時刻の差（分）
+#: 当日のレースの結果が使える、発走の時刻の差（分）。買い目を決めるのは発走の 10 分前なので、そのレースの発走から 35 分たっている。
+#: 通知の記録で数えると、全馬の着順は、発走から 20 分では1度も届いておらず、25 分で約半分、30 分で全部届いていた（30 分は数が少ないので、余裕を見る）。
+SEEN_AFTER = 45
 RESULT = ["fin_ratio", "tdiff", "index", "logodds", "top3", "win", "gap", "stop", "surprise"]
+
+
+def sum_before(values: pd.Series, keys: list[pd.Series]) -> pd.Series:
+    """同じ ``keys`` の、これより前の行の合計（欠損値は 0 として足す。前の行が無ければ 0）。
+
+    累計を1行ずらして取る。「累計 − 今回の値」にすると、今回の値を足してから引くので、丸めの誤差に今回の結果が残る。
+    """
+    total = values.fillna(0.0).groupby(keys, sort=False).cumsum()
+    return total.groupby(keys, sort=False).shift(1).fillna(0.0)
 
 
 def level_of(cond: pd.Series, kind: pd.Series, grade: pd.Series) -> pd.Series:
@@ -95,8 +106,7 @@ def history(runs: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, list[str]]]:
 
     def before(values: pd.Series) -> pd.Series:
         """その走より前の合計。"""
-        filled = values.fillna(0.0)
-        return filled.groupby(runs["hid"], sort=False).cumsum() - filled
+        return sum_before(values, [runs["hid"]])
 
     where = {"index": "時計の指数", "tdiff": "着順と着差", "fin_ratio": "着順と着差", "top3": "着順と着差", "win": "着順と着差", "logodds": "過去の人気", "gap": "過去の人気", "surprise": "過去の人気",
              "stop": "障害の近似"}
@@ -177,8 +187,9 @@ def history(runs: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, list[str]]]:
     pair = runs.groupby(["hid", "jockey"], sort=False)
     met = pair.cumcount()
     put("騎手と馬の組", "pair_n", met)
-    put("騎手と馬の組", "pair_top3", (pair["top3"].cumsum() - runs["top3"] + 0.33 * 3) / (met + 3))
-    put("騎手と馬の組", "pair_surprise", (pair["surprise"].cumsum() - runs["surprise"]) / (met + 5))
+    pair_keys = [runs["hid"], runs["jockey"]]
+    put("騎手と馬の組", "pair_top3", (sum_before(runs["top3"], pair_keys).where(runs["top3"].notna()) + 0.33 * 3) / (met + 3))
+    put("騎手と馬の組", "pair_surprise", sum_before(runs["surprise"], pair_keys).where(runs["surprise"].notna()) / (met + 5))
     put("騎手と馬の組", "jockey_changed", (runs["jockey"] != horse["jockey"].shift(1)).astype(float).where(starts > 0))
     return pd.concat([runs.drop(columns=[name for name in new if name in runs]), pd.DataFrame(new)], axis=1), groups
 
@@ -200,7 +211,8 @@ def water_people(runs: pd.DataFrame, groups: dict[str, list[str]]) -> pd.DataFra
     """騎手の、今日と同じ側の馬場（軽い・重い）での、人気と比べた勝ち（その日より前の全部）。"""
     wet = (runs["water"].fillna(2.0) >= WET).astype(int)
     daily = runs.assign(wet=wet, n=1.0).groupby(["jockey", "wet", "date"])[["n", "surprise"]].sum().reset_index().sort_values(["jockey", "wet", "date"])
-    sums = daily.groupby(["jockey", "wet"])[["n", "surprise"]].cumsum() - daily[["n", "surprise"]]
+    person = [daily["jockey"], daily["wet"]]
+    sums = pd.DataFrame({name: sum_before(daily[name], person) for name in ("n", "surprise")})
     daily["jockey_water_surprise"] = sums["surprise"] / (sums["n"] + 50)
     out = runs.assign(wet=wet).merge(daily[["jockey", "wet", "date", "jockey_water_surprise"]], on=["jockey", "wet", "date"], how="left").drop(columns=["wet"])
     groups["騎手"].append("jockey_water_surprise")
@@ -236,7 +248,7 @@ def rating(runs: pd.DataFrame, groups: dict[str, list[str]], step: float = 0.22,
 
 
 def today(runs: pd.DataFrame, groups: dict[str, list[str]]) -> pd.DataFrame:
-    """当日の、発走の 30 分より前に発走したレースの結果から: 馬場の速さ・内外・人気どおりか・騎手の当日の成績。"""
+    """当日の、発走の 45 分以上前（``SEEN_AFTER``）に発走したレースの結果から: 馬場の速さ・内外・人気どおりか・騎手の当日の成績。"""
     minutes = runs["post"].str[:2].astype(int) * 60 + runs["post"].str[2:].astype(int)
     runs = runs.assign(minutes=minutes)
     logt = np.log(runs["time"])

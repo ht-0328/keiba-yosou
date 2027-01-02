@@ -15,7 +15,8 @@ class MarketExcessRate:
     市場の確率をあらかじめ引いてあるので、残るのは市場が見落としている分だけになる。
     これは「人・血統を特徴量から外す」のではなく、**表し方を変える**ということである。
 
-    その出走より前の結果だけを使う（同じ開催日でも、前のレースの結果は買う時点で分かっている）。
+    前の開催日までの結果だけを使う。行の順（レース番号・馬番）で前の行まで足すと、同じレースに同じ調教師や同じ父の馬が
+    いるときに、買う時点では分からない、そのレースの別の馬の結果が入る。
     出走数の少ない区分は値が暴れるので、``shrink`` の分だけ 0 に引き寄せる。
     """
 
@@ -24,16 +25,16 @@ class MarketExcessRate:
 
     def build(self, frame: pd.DataFrame, group_column: str, actual_column: str,
               expected_column: str) -> pd.Series:
-        """``group_column`` ごとの、これまでの「実際 − 市場の期待」の平均。
+        """``group_column`` ごとの、前の開催日までの「実際 − 市場の期待」の平均。
 
-        ``frame`` は ``race_date``・``race_no``・``horse_no`` を持つ表。
+        ``frame`` は ``race_date`` を持つ表。
         ``actual_column`` は結果（3着以内なら 1）、``expected_column`` は市場が付けた確率。
         """
-        order = frame.sort_values(["race_date", "race_no", "horse_no"]).index
-        ordered = frame.loc[order, [group_column, actual_column, expected_column]]
-        grouped = ordered.groupby(group_column, observed=True)
-        actual_before = grouped[actual_column].cumsum() - ordered[actual_column]
-        expected_before = grouped[expected_column].cumsum() - ordered[expected_column]
-        count_before = grouped.cumcount()
-        excess = (actual_before - expected_before) / (count_before + self._shrink)
-        return excess.reindex(frame.index)
+        keys = [group_column, "race_date"]
+        daily = frame.groupby(keys, observed=True).agg(
+            actual=(actual_column, "sum"), expected=(expected_column, "sum"), runs=(actual_column, "size"))
+        # 累計を1日ずらして、前の開催日までの合計にする（累計からその日の分を引くと、小数の丸めの誤差にその日の値が残る）
+        groups = daily.index.get_level_values(group_column)
+        before = daily.groupby(groups, observed=True).cumsum().groupby(groups, observed=True).shift(1).fillna(0.0)
+        excess = (before["actual"] - before["expected"]) / (before["runs"] + self._shrink)
+        return pd.Series(excess.reindex(pd.MultiIndex.from_frame(frame[keys])).to_numpy(), index=frame.index)

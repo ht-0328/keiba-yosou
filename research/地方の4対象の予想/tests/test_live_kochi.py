@@ -30,6 +30,8 @@ from arrival import Arrival  # noqa: E402
 from live_race import LiveRace  # noqa: E402
 from material import Material  # noqa: E402
 
+from 高知ファイナルの買い目 import same_day  # noqa: E402
+
 RACE = "2026122954120412"
 
 
@@ -126,10 +128,15 @@ def test_まだ走っていないレースの当日の傾向は_走り終えた�
         waiting = a01_features.load()
     assert (waiting.loc[waiting["race_id"] == "r3", "finish"] == 1).sum() == 1
     found, wanted = today_values(waiting), today_values(day_frame(finished=True))
-    assert set(found) == set(wanted) and found["today_races_before"].tolist() == [2.0] * 4
+    assert set(found) == set(wanted) and found["today_races_before"].tolist() == [1.0] * 4          # 2つ前（1R）まで
     for name in wanted:
         np.testing.assert_allclose(found[name], wanted[name], rtol=1e-12, err_msg=name)
     assert np.isnan(today_values(a01_features.load())["today_races_before"]).all()          # 抜けたら元に戻る
+
+
+def test_当日の傾向に使うのは_土台の材料でも道具の材料でも_同じ2つ前までのレース():
+    """高知ファイナルの予想は、両方の材料を使う。片方だけを変えると、学習と本番で、数えるレースがずれる。"""
+    assert same_day.KNOWN_BEFORE == a01_features.KNOWN_BEFORE == 2
 
 
 def test_過去走の材料は_そのレースの馬だけに絞って読み_終わったら元に戻す(tmp_path: Path):

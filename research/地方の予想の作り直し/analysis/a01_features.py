@@ -6,7 +6,7 @@
 
 未来の情報を混ぜないための決まり:
 - 馬・騎手・調教師の過去の成績は、そのレースの開催日より前のレースだけから作る（同じ日のほかのレースの結果は、当日の傾向の材料だけに使い、
-  それも同じ競馬場の、レース番号が前のレースだけ）。
+  それも同じ競馬場の、2つ前までのレースだけ。直前のレースの結果は、買い目を決める時刻に届いていないことが多い）。
 - スピード指数の基準（コースごとの平均と散らばり）は、そのレースの年より前の年だけから作る（2018 年までは、始めの数年をまとめて使う。
   2018 年までの行は、学習の材料の「過去走」にしかならない）。
 - その日の馬場差（その日の時計の出方）は、過去走の指数にだけ使う（過去の開催日のものは、今日の時点で全部分かっている）。
@@ -37,6 +37,10 @@ WARMUP_UNTIL = 2018
 PERSON_DAYS = 365
 #: 逃げ・先行と見る、最初のコーナーの位置（頭数に対する割合）の線。
 FRONT_SHARE = 0.2
+#: 当日の傾向に使うのは、このレース番号だけ前のレースまで（2 = 2つ前まで）。買い目を決めるのは発走の 10 分前で、直前のレースの発走から 20〜25 分しか
+#: たっていないことが多い。通知の記録で数えると、直前のレースの結果は、発走から 20 分では1度も届いておらず、25 分でも半分より少なかった。
+#: 届くかどうかがレースで変わる値を使うと、過去の確かめだけが「届いている」前提の良い材料で数えることになる。
+KNOWN_BEFORE = 2
 
 AREA = {"浦和": "南関東", "船橋": "南関東", "大井": "南関東", "川崎": "南関東", "小林": "南関東", "門別": "北海道", "北海道": "北海道",
         "盛岡": "岩手", "水沢": "岩手", "金沢": "石川", "名古屋": "東海", "笠松": "東海", "園田": "兵庫", "姫路": "兵庫", "西脇": "兵庫",
@@ -60,6 +64,14 @@ def load(facts: Path = common.FACTS) -> pd.DataFrame:
     return frame
 
 
+def totals_before(yearly: pd.DataFrame) -> pd.DataFrame:
+    """コースと年の表（古い年から順）の、その年より前の年の合計（走の数・タイム・タイムの2乗）。前の年が無ければ欠損値。
+
+    累計から今年の分を引くと、小数の丸めの誤差に今年の時計が残るので、前の年までの累計をずらして使う。
+    """
+    return yearly.groupby("unit")[["n", "s", "ss"]].cumsum().groupby(yearly["unit"]).shift(1)
+
+
 def speed_figures(frame: pd.DataFrame) -> pd.Series:
     """スピード指数: コース（競馬場・トラック・距離）の基準より、散らばり何個ぶん速く走ったか。その日の馬場差を引く。大きいほど速い。"""
     timed = frame["ran"] & frame["finish_time"].gt(0) & frame["finish"].notna()
@@ -70,8 +82,7 @@ def speed_figures(frame: pd.DataFrame) -> pd.Series:
     runs = runs[(runs["finish_time"] - middle).abs() <= middle * 0.12]
     yearly = runs.groupby(["unit", "year"])["finish_time"].agg(n="size", s="sum", ss=lambda v: float((v * v).sum())).reset_index()
     yearly = yearly.sort_values(["unit", "year"])
-    cumulative = yearly.groupby("unit")[["n", "s", "ss"]].cumsum()
-    before = cumulative - yearly[["n", "s", "ss"]].to_numpy()          # その年より前の年の合計
+    before = totals_before(yearly)
     warm = yearly[yearly["year"] <= WARMUP_UNTIL].groupby("unit")[["n", "s", "ss"]].sum()
     warm = warm.reindex(yearly["unit"]).to_numpy()
     use_warm = (yearly["year"] <= WARMUP_UNTIL).to_numpy()[:, None]
@@ -322,23 +333,33 @@ def pace(frame: pd.DataFrame, out: dict[str, np.ndarray]) -> None:
     out["inside_and_fast"] = (1 - out["post_share"]) * (1 - np.nan_to_num(out["early_share_mean3"], nan=0.5))
 
 
+def known_total(values: pd.DataFrame) -> pd.DataFrame:
+    """行が開催日と競馬場、列がレース番号（1 から欠けなく並ぶ）の表から、``KNOWN_BEFORE`` つ前のレースまでの合計。無い値は足さない。
+
+    累計をずらして取る。「累計 − 後ろのレースの値」にすると、小数の丸めの誤差に、後ろのレースの結果が残る。
+    """
+    return values.fillna(0.0).cumsum(axis=1).shift(KNOWN_BEFORE, axis=1).fillna(0.0)
+
+
 def day_bias(frame: pd.DataFrame, out: dict[str, np.ndarray]) -> None:
-    """当日の傾向: 同じ日・同じ競馬場の、レース番号が前のレースの勝ち馬の位置取りと枠（前のレースが無ければ欠損）。"""
+    """当日の傾向: 同じ日・同じ競馬場の、2つ前（``KNOWN_BEFORE``）までのレースの勝ち馬の位置取りと枠（そのレースが無ければ欠損）。
+
+    4コーナーの位置の無い勝ち馬（当日の速報で、着順だけが先に届いたレース）は、位置取りの平均に数えない。
+    """
     field = frame["field"].astype(float)
     winners = frame[(frame["finish"] == 1) & frame["ran"]].assign(
         w_corner=lambda t: t["corner4"] / field[t.index], w_post=lambda t: t["horse_no"] / field[t.index])
-    races = winners.groupby(["race_date", "venue_code", "race_no"], sort=True)[["w_corner", "w_post"]].mean().reset_index()
-    group = races.groupby(["race_date", "venue_code"], sort=False)
-    for name in ("w_corner", "w_post"):
-        total = group[name].cumsum() - races[name]
-        count = group.cumcount()
-        races[f"{name}_before"] = np.where(count > 0, total / np.maximum(count, 1), np.nan)
-    races["races_before"] = group.cumcount().astype(float)
-    merged = frame[["race_date", "venue_code", "race_no"]].merge(races[["race_date", "venue_code", "race_no", "w_corner_before", "w_post_before", "races_before"]],
-                                                              on=["race_date", "venue_code", "race_no"], how="left")
-    out["today_winner_corner4"] = merged["w_corner_before"].to_numpy(dtype=float)
-    out["today_winner_post"] = merged["w_post_before"].to_numpy(dtype=float)
-    out["today_races_before"] = merged["races_before"].to_numpy(dtype=float)
+    day, keys = ["race_date", "venue_code"], ["race_date", "venue_code", "race_no"]
+    races = winners.groupby(keys, sort=True)[["w_corner", "w_post"]].mean().reset_index()
+    numbers = pd.RangeIndex(1, int(frame["race_no"].max()) + 1, name="race_no")
+    wide = {name: races.pivot(index=day, columns="race_no", values=name).astype(float).reindex(columns=numbers) for name in ("w_corner", "w_post")}
+    counts = {name: known_total(values.notna().astype(float)) for name, values in wide.items()}
+    before = pd.DataFrame({name: (known_total(values) / counts[name].where(counts[name] > 0)).stack() for name, values in wide.items()})
+    before["races"] = counts["w_post"].stack()          # 勝ち馬には必ず馬番があるので、結果の届いたレースの数になる
+    found = frame[keys].merge(races[keys].merge(before.reset_index(), on=keys, how="left"), on=keys, how="left")
+    out["today_winner_corner4"] = found["w_corner"].to_numpy(dtype=float)
+    out["today_winner_post"] = found["w_post"].to_numpy(dtype=float)
+    out["today_races_before"] = found["races"].to_numpy(dtype=float)
     out["today_front_fit"] = (0.5 - out["today_winner_corner4"]) * (0.5 - np.nan_to_num(out["early_share_mean3"], nan=0.5))
     out["today_post_fit"] = (0.5 - out["today_winner_post"]) * (0.5 - out["post_share"])
 
