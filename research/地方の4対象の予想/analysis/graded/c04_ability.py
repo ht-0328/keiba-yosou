@@ -53,12 +53,20 @@ def saved_year(table: pd.DataFrame, year: int, tag: str) -> pd.DataFrame:
     return pd.read_parquet(path)
 
 
+def years(table: pd.DataFrame, tag: str) -> range:
+    """予想を付ける年。交流重賞の走った、いちばん新しい年まで。
+
+    年の初めは、ほかの種類の重賞だけが先に走る。その年をそのまま渡すと、当てる行が 0 行になり、木のモデルが止まる。
+    """
+    last = int(table.loc[wanted(table), "race_date"].max()[:4])
+    return range(int(base.FINAL_FROM[:4]) if tag else 2018, last + 1)
+
+
 def main() -> None:
     common.lower_priority()
     tag = "-最後" if len(sys.argv) > 1 and sys.argv[1] == "最後" else ""
     table = pd.read_parquet(g.DATA / f"features{tag}.parquet")
-    last = int(table["race_date"].max()[:4])
-    parts = [saved_year(table, year, tag) for year in range(int(base.FINAL_FROM[:4]) if tag else 2018, last + 1)]
+    parts = [saved_year(table, year, tag) for year in years(table, tag)]
     out = pd.concat(parts, ignore_index=True).drop(columns="code")
     out.to_parquet(g.DATA / f"ability{tag}.parquet", index=False)
     if tag:
