@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Protocol
@@ -83,6 +83,14 @@ class AutoBuy(Protocol):
     """自動購入の見張り（``AutoBuyWatcher``）。``start`` は、その開催日の見張りを裏で始めてすぐ戻る（始められなければ例外）。"""
 
     def start(self, day: str) -> None: ...
+
+
+class OddsWatch(Protocol):
+    """発走の 30 分前・20 分前のオッズを残す見張り（``OddsSnapshotWatch``）。``start`` は別の糸で始めてすぐ戻る。``races`` は、いまのレースの一覧を返す。"""
+
+    def start(self, races: Callable[[], Sequence[ScheduledRace]]) -> None: ...
+
+    def stop(self) -> None: ...
 
 
 class DayResults(Protocol):

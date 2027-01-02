@@ -6,6 +6,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
+from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
 
 from 発走前の通知.folders import LOCAL_STORE_DB, LOCAL_STORE_PROJECT, STORE_DB, STORE_PROJECT
@@ -46,12 +47,14 @@ class StoreFetcher:
     発走前は開催日単位の速報 5 種類とそのレースのオッズ（``jvstore rt``。合わせて 10 秒ほど）。
     WIN5 の前は、速報の WIN5（0B51）と、開催日単位の速報と対象レース5つのオッズ（中央だけ）。
     失敗したら、出力の最後の数行を添えて ``RuntimeError``。
+    ``link`` は、JV-Link を使う順番（同じ糸の中で重ねて取れる ``threading.RLock``）。別の糸でオッズを残すとき（``OddsSnapshotWatch``）に同じものを渡し、
+    2つの取り込みを同時に動かさない。発走前の取り込みは、終わるまで順番を離さない（間に別の取り込みを挟ませない）。
     """
 
     def __init__(self, *, store_project: Path = STORE_PROJECT, db_name: str = STORE_DB,
                  log: Callable[[str], None] = _stderr, run: Callable[..., subprocess.CompletedProcess] = subprocess.run, uv: str | None = None,
                  tool: str = "jvstore", day_dataspecs: tuple[str, ...] = DAY_DATASPECS, sync_arguments: tuple[str, ...] = (),
-                 eve_odds: bool = True, history: Callable[[str], Path] | None = None) -> None:
+                 eve_odds: bool = True, history: Callable[[str], Path] | None = None, link: AbstractContextManager | None = None) -> None:
         self._project = store_project
         self._db = db_name
         self._tool = tool
@@ -59,6 +62,7 @@ class StoreFetcher:
         self._sync_arguments = sync_arguments
         self._eve_odds = eve_odds
         self._history = history
+        self._link = link if link is not None else nullcontext()
         self._log = log
         self._run_process = run
         self._uv = uv
@@ -90,11 +94,12 @@ class StoreFetcher:
         開催日単位の速報は、1種類が取れなくても残りを取って続ける（前に取り込んだ分で予想する）。
         レースのオッズが取れないときは止める。"""
         key = day.replace("-", "")
-        for dataspec in self._day_dataspecs:
-            self._fetch_day_dataspec(dataspec, key, day)
-        for rid in rids:
-            self._run(["rt", "--dataspec", RACE_DATASPEC, "--key", rid, "--db", self._db], f"速報 {RACE_DATASPEC}（{rid}）")
-            self._fetch_history(rid)
+        with self._link:
+            for dataspec in self._day_dataspecs:
+                self._fetch_day_dataspec(dataspec, key, day)
+            for rid in rids:
+                self._run(["rt", "--dataspec", RACE_DATASPEC, "--key", rid, "--db", self._db], f"速報 {RACE_DATASPEC}（{rid}）")
+                self._fetch_history(rid)
 
     def _fetch_day_dataspec(self, dataspec: str, key: str, day: str) -> None:
         """開催日単位の速報を1種類取り直す。失敗しても通知は止めない（提供元がその種類だけ返さない日がある）。"""
@@ -127,9 +132,10 @@ class StoreFetcher:
 
     def _run(self, arguments: list[str], label: str) -> None:
         command = [self._uv or uv_command(), "run", "--project", str(self._project), self._tool, *arguments]
-        started = time.monotonic()
-        result = self._run_process(command, cwd=self._project, env=child_env(), capture_output=True, text=True,
-                                   encoding="utf-8", errors="replace", check=False)
+        with self._link:
+            started = time.monotonic()
+            result = self._run_process(command, cwd=self._project, env=child_env(), capture_output=True, text=True,
+                                       encoding="utf-8", errors="replace", check=False)
         if result.returncode != 0:
             tail = "\n".join((result.stdout + result.stderr).strip().splitlines()[-_TAIL_LINES:])
             raise RuntimeError(f"{label}に失敗しました:\n{tail}")
