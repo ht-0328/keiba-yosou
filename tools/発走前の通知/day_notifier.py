@@ -10,7 +10,9 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 
 from 発走前の通知.day_closing import DayClosing
-from 発走前の通知.day_notifier_protocols import AutoBuy, DayResults, Fetcher, Message, Poster, Prepared, Runner, SavedAt, Schedule, Win5
+from 発走前の通知.day_notifier_protocols import (
+    AutoBuy, DayResults, Fetcher, Message, OddsWatch, Poster, Prepared, Runner, SavedAt, Schedule, Win5,
+)
 from 発走前の通知.idle_prepare import IdlePrepare
 from 発走前の通知.notice_delivery import LOCK_RETRY, LOCK_WORDS, WARNING, NoticeDelivery
 from 発走前の通知.posted_results import PostedResults
@@ -57,6 +59,9 @@ class DayNotifier:
 
     ``auto_buy`` を渡すと（中央だけ）、レースのある日は、朝の準備の前に自動購入の見張りを裏で始める（``AutoBuyWatcher``。通知の記録に
     買い目の出たレースを見つけるたびに買う、このリポジトリの外の道具）。始められなければ、その旨を投稿して通知は続ける。
+
+    ``odds_watch`` を渡すと（中央だけ）、発走の 30 分前と 20 分前の全券種のオッズを、別の糸で残す（``OddsSnapshotWatch``）。予想・印・買い目には
+    使わず、元DB にも書かない。この流れの順番と時刻は変わらない。始められなければ、記録に残して通知は続ける。
     """
 
     def __init__(self, *, minutes_before: int, schedule: Schedule, fetcher: Fetcher, runner: Runner,
@@ -65,7 +70,7 @@ class DayNotifier:
                  sleep: Callable[[float], None] = time.sleep, log: Callable[[str], None] = _stderr,
                  win5: Win5 | None = None, win5_minutes: int = DEFAULT_WIN5_MINUTES,
                  results: DayResults | None = None, posted: PostedResults | None = None,
-                 prepared: Prepared | None = None, auto_buy: AutoBuy | None = None) -> None:
+                 prepared: Prepared | None = None, auto_buy: AutoBuy | None = None, odds_watch: OddsWatch | None = None) -> None:
         self._minutes = minutes_before
         self._schedule = schedule
         self._fetcher = fetcher
@@ -79,6 +84,7 @@ class DayNotifier:
         self._sleep = sleep
         self._log = log
         self._auto_buy = auto_buy
+        self._odds_watch = odds_watch
         self._delivery = NoticeDelivery(poster, now, sleep, log)
         #: 最後に読めたレースの一覧（元DB が使用中で読み直せないときに使う）。
         self._races: list[ScheduledRace] | None = None
@@ -96,6 +102,7 @@ class DayNotifier:
             self._log(f"{day} に予想するレースがありません（出馬表が DB に無ければ、jvstore sync か nvstore sync で取り込む）")
             return 1
         self._begin_auto_buy(day)
+        self._begin_odds_watch()
         if prepare:
             self._prepare(day)
         done: set[str] = set()
@@ -117,6 +124,8 @@ class DayNotifier:
             notified += int(self.notify(race))
             done.add(race.rid)
         self._log(f"{day} の通知を終えました（{notified} レース）")
+        if self._odds_watch is not None:
+            self._odds_watch.stop()
         self._close(day)
         return 0
 
@@ -141,6 +150,16 @@ class DayNotifier:
             self._auto_buy.start(day)
         except Exception as error:  # noqa: BLE001 — 見張りを始められなくても、レースの通知は続ける
             self._delivery.warn("自動購入", f"自動購入の見張りを始められませんでした。今日は自動では買いません（レースの通知は続けます）。\n{error}")
+
+    def _begin_odds_watch(self) -> None:
+        """発走の 30 分前・20 分前のオッズを残す見張りを、別の糸で始める（``odds_watch`` を渡したときだけ）。見張りは、この流れが読み直したレースの一覧を見る。"""
+        if self._odds_watch is None:
+            return
+        try:
+            self._odds_watch.start(lambda: self._races or [])
+            self._log("発走の 30 分前と 20 分前のオッズの記録を、裏で始めました")
+        except Exception as error:  # noqa: BLE001 — 記録を始められなくても、レースの通知は続ける
+            self._log(f"オッズの記録を始められませんでした（レースの通知は続けます）。{error}")
 
     def _catch_up(self, day: str) -> None:
         """成績を投稿していない前の日があれば、先に投稿する（``results`` を渡したときだけ）。"""

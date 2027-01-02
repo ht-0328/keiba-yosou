@@ -8,6 +8,7 @@
     uv run python tools/発走前の通知/notify.py --no-win5             # WIN5 を飛ばす（レースの通知だけ）
     uv run python tools/発走前の通知/notify.py --no-results          # その日の成績の投稿を飛ばす（レースの通知だけ）
     uv run python tools/発走前の通知/notify.py --no-auto-buy         # 自動購入の見張りを始めない（レースの通知だけ）
+    uv run python tools/発走前の通知/notify.py --no-odds-watch       # 発走の 30 分前・20 分前のオッズを残さない（レースの通知だけ）
     uv run python tools/発走前の通知/notify.py --test                # 短い文を投稿して、ウェブフックがつながるかを確かめる
     uv run python tools/発走前の通知/notify.py --dry-run             # Discord に投稿せず標準出力に出す
     uv run python tools/発走前の通知/notify.py --no-prepare          # 朝の準備を飛ばす（週末の予想を済ませてあるとき）
@@ -50,6 +51,9 @@ WIN5 の予算と線は、予想のパッケージの formation/buying_defaults.
 記録は reports/発走前の通知/logs/自動購入-<開催日>.log）。見張りは通知の記録（reports/発走前の通知/通知の記録/中央/<開催日>/）に買い目の出たレースを見つけるたびに買う。
 買う金額の上限・締め切り・二重に買わない決まりは見張りの道具の側にあり、このリポジトリには入っていない。設定が無い・地方（--local）・--dry-run・--no-auto-buy・
 1レースだけ（--rid）・WIN5 だけ（--win5）のときは始めない。始められなくても、レースの通知は続ける。
+中央の通知は、発走の 30 分前と 20 分前の全券種のオッズも残す（速報の提供は1週間で、あとから取り直せないため）。通知の流れとは別の糸で取り、元DB には入れずに、
+元の記録のまま reports/中央のオッズの記録/<開催日>/0B30-<rid>-30分前.rtd に置く（取った回の一覧は同じフォルダの takes.csv、出力は reports/発走前の通知/logs/オッズの記録-<開催日>.log）。
+予想・印・買い目には使わない。通知の取り込みと重なる時刻には取らず、取れなくてもレースの通知は続ける。地方（--local）・--dry-run・--no-odds-watch・--rid・--win5 のときは残さない。
 ダブルクリックなら同じフォルダの run.bat。毎日自動で動かすなら register_task.bat（中央は 8:30、地方は 8:35 の2つのタスク。解除は unregister_task.bat）。
 """
 
@@ -97,6 +101,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--no-win5", action="store_true", help="WIN5 を飛ばす（レースの通知だけ）")
     parser.add_argument("--no-results", action="store_true", help="その日の成績の投稿（最後のレースのあとと、朝のさかのぼり）を飛ばす")
     parser.add_argument("--no-auto-buy", action="store_true", help="自動購入の見張り（設定ファイルの auto_buy_project）を始めない")
+    parser.add_argument("--no-odds-watch", action="store_true", help="発走の 30 分前・20 分前のオッズを残さない")
     return parser
 
 
@@ -113,16 +118,19 @@ def main() -> int:
     print(f"通知を始めます（{' '.join(sys.argv[1:]) or '引数なし'}）", file=sys.stderr)
     if not ProcessPriority().raise_to_normal():
         print("通知の優先度を「通常」に上げられませんでした（通知は続けます）", file=sys.stderr)
-    parts = NotifierParts.local() if args.local else NotifierParts.jra()
+    minutes_before = args.minutes or settings.minutes_before
+    parts = NotifierParts.local() if args.local else NotifierParts.jra(minutes_before)
     win5 = None if args.no_win5 else parts.win5
     results = None if args.no_results else parts.results
     # 自動購入の見張りは、中央の本番の通知（投稿する・その日を通して動かす）だけが始める
     auto_buy = None if args.local or args.dry_run or args.no_auto_buy else AutoBuyWatcher.from_settings(settings)
+    # オッズの記録も同じ（試しの通知を本番の通知と同時に動かしても、同じファイルに書かないように）
+    odds_watch = None if args.dry_run or args.no_odds_watch else parts.odds_watch
     posted = PostedResults(POSTED_RESULTS_FOLDER, LOCAL_LOG_NAME if args.local else CENTRAL_LOG_NAME, keep=not args.dry_run)
-    notifier = DayNotifier(minutes_before=args.minutes or settings.minutes_before, schedule=parts.schedule, fetcher=parts.fetcher,
+    notifier = DayNotifier(minutes_before=minutes_before, schedule=parts.schedule, fetcher=parts.fetcher,
                            runner=parts.runner, message=parts.message, poster=poster, store=parts.store, sync=not args.no_sync,
                            win5=win5, win5_minutes=settings.win5_minutes_before, results=results, posted=posted,
-                           prepared=parts.prepared, auto_buy=auto_buy)
+                           prepared=parts.prepared, auto_buy=auto_buy, odds_watch=odds_watch)
     if args.win5:
         return _notify_win5(notifier, win5, day)
     if args.rid:
